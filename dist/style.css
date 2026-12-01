@@ -2609,12 +2609,8 @@ button.advanced-chip-row.selected {
 }
 
 #toast {
-    right: calc(var(--editor-inspector) + 18px);
-    bottom: 44px;
-}
-
-#container:not(:has(#panelSelected:not(:empty))) #toast {
     right: 18px;
+    bottom: 44px;
 }
 
 .jsPanel.comments-dock-panel {

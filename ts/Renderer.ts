@@ -1,5 +1,5 @@
 import { Canvas } from './Canvas';
-import { Camera } from './Camera';
+import { Projection2D } from './scene/Projection2D';
 import { Transform } from './util/Transform';
 import { Size } from './util/Size';
 import { ScreenRect } from './util/ScreenRect';
@@ -24,6 +24,10 @@ export class Renderer {
         this.context.fillRect(0, 0, this.canvasElement.width, this.canvasElement.height);
     }
 
+    public clearTransparent(): void {
+        this.context.clearRect(0, 0, this.canvasElement.width, this.canvasElement.height);
+    }
+
     public setColor(color: string) {
         this.context.fillStyle = color;
         this.context.strokeStyle = color;
@@ -35,10 +39,10 @@ export class Renderer {
         this.context.strokeStyle = color;
     }
 
-    public calculateLineWidth(camera: Camera, lineWidth?: Size): number {
+    public calculateLineWidth(projection: Projection2D, lineWidth?: Size): number {
         if (!lineWidth) return 1;
         let onScreen = lineWidth.onScreen;
-        let onCanvas = camera.canvasSizeToScreen(lineWidth.onCanvas);
+        let onCanvas = projection.sizeToScreen(lineWidth.onCanvas);
         return onScreen + onCanvas;
     }
 
@@ -51,9 +55,9 @@ export class Renderer {
     //---------------------------------------------
     //polyline
 
-    public renderPolylinePath(camera: Camera, path: Path2D, fill: boolean, stroke: boolean, lineWidth?: Size): void {
+    public renderPolylinePath(projection: Projection2D, path: Path2D, fill: boolean, stroke: boolean, lineWidth?: Size): void {
         if (!path) return;
-        const { scale, tx, ty } = camera.getTransform();
+        const { scale, tx, ty } = projection.getTransform();
         if (!(scale > 0)) return;
 
         this.context.setTransform(scale, 0, 0, scale, tx, ty);
@@ -65,7 +69,7 @@ export class Renderer {
                 this.context.fill(path);
             }
             if (stroke) {
-                this.context.lineWidth = this.calculateLineWidth(camera, lineWidth) / scale;
+                this.context.lineWidth = this.calculateLineWidth(projection, lineWidth) / scale;
                 this.context.stroke(path);
             }
         } finally {
@@ -73,18 +77,18 @@ export class Renderer {
         }
     }
 
-    public renderPolyline(camera: Camera, points: Point[], closed: boolean, fill: boolean, stroke: boolean, lineWidth?: Size) {
+    public renderPolyline(projection: Projection2D, points: Point[], closed: boolean, fill: boolean, stroke: boolean, lineWidth?: Size) {
         if (points.length === 0) return;
 
-        this.context.lineWidth = this.calculateLineWidth(camera, lineWidth);
+        this.context.lineWidth = this.calculateLineWidth(projection, lineWidth);
         this.context.beginPath();
         this.context.lineCap = "round";
         this.context.lineJoin = "round";
 
-        let start = camera.canvasToScreen(points[0].x, points[0].y);
+        let start = projection.toScreen(points[0].x, points[0].y);
         this.context.moveTo(start.x, start.y);
         for (let i = 1; i < points.length; i++) {
-            let point = camera.canvasToScreen(points[i].x, points[i].y);
+            let point = projection.toScreen(points[i].x, points[i].y);
             this.context.lineTo(point.x, point.y);
         }
         if (closed) {
@@ -106,11 +110,11 @@ export class Renderer {
     //---------------------------------------------
     //image
 
-    public testImageVisibility(camera: Camera, transform: Transform, width: number, height: number, range: number): ScreenRect {
+    public testImageVisibility(projection: Projection2D, transform: Transform, width: number, height: number, range: number): ScreenRect {
         //transform to screen space
-        let point = camera.canvasToScreen(transform.position.x, transform.position.y);
-        let targetW = camera.canvasSizeToScreen(width);
-        let targetH = camera.canvasSizeToScreen(height);
+        let point = projection.toScreen(transform.position.x, transform.position.y);
+        let targetW = projection.sizeToScreen(width);
+        let targetH = projection.sizeToScreen(height);
 
         //skip out-of-screen images
         if (point.x - range > this.canvas.getWidth() || point.y - range > this.canvas.getHeight()) return null;
@@ -119,8 +123,8 @@ export class Renderer {
         return new ScreenRect(point.x, point.y, targetW, targetH);
     }
 
-    public renderImage(camera: Camera, image: HTMLImageElement, transform: Transform, width: number, height: number) {
-        let rect = this.testImageVisibility(camera, transform, width, height, 0);
+    public renderImage(projection: Projection2D, image: HTMLImageElement, transform: Transform, width: number, height: number) {
+        let rect = this.testImageVisibility(projection, transform, width, height, 0);
         this.drawImage(image, rect);
     }
 
@@ -141,10 +145,10 @@ export class Renderer {
     //---------------------------------------------
     //shape
 
-    public renderCircle(camera: Camera, x: number, y: number, radius: number, fill: boolean, stroke: boolean, lineWidth?: Size) {
-        let position = camera.canvasToScreen(x, y);
-        let size = camera.canvasSizeToScreen(radius);
-        this.drawCircle(position.x, position.y, size, fill, stroke, this.calculateLineWidth(camera, lineWidth));
+    public renderCircle(projection: Projection2D, x: number, y: number, radius: number, fill: boolean, stroke: boolean, lineWidth?: Size) {
+        let position = projection.toScreen(x, y);
+        let size = projection.sizeToScreen(radius);
+        this.drawCircle(position.x, position.y, size, fill, stroke, this.calculateLineWidth(projection, lineWidth));
     }
 
     public drawCircle(x: number, y: number, radius: number, fill: boolean, stroke: boolean, lineWidth?: number) {
@@ -187,9 +191,9 @@ export class Renderer {
     //---------------------------------------------
     //text
 
-    public measureText(camera: Camera, text: string, fontSize: Size) {
+    public measureText(projection: Projection2D, text: string, fontSize: Size) {
         let lines = this.splitTextLines(text);
-        let size = this.calculateLineWidth(camera, fontSize);
+        let size = this.calculateLineWidth(projection, fontSize);
         this.context.font = size + "px Arial";
         let maxWidth = 0;
         for (let line of lines) {
@@ -199,8 +203,8 @@ export class Renderer {
         return {width: maxWidth, totalHeight: size * lines.length, fontSize: size};
     }
 
-    public renderText(camera: Camera, text: string, fontSize: number, x: number, y: number, anchorX: CanvasTextAlign, anchorY: CanvasTextBaseline) {
-        let position = camera.canvasToScreen(x, y);
+    public renderText(projection: Projection2D, text: string, fontSize: number, x: number, y: number, anchorX: CanvasTextAlign, anchorY: CanvasTextBaseline) {
+        let position = projection.toScreen(x, y);
         let lines = this.splitTextLines(text);
         let offsetY = (lines.length - 1) * fontSize / 2;
         for (let i = 0; i < lines.length; i++) {

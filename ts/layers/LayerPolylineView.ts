@@ -5,10 +5,9 @@ import {DrawablePolyline, Point} from "../editable/DrawablePolyline";
 import {AnnotationData} from "../data/Annotation";
 import {LayerName} from "./Layers";
 import {Env} from "../Env";
+import {ChipNode} from "../scene/ChipNode";
 
 export class LayerPolylineView extends Layer {
-
-    private polylines: DrawablePolyline[] = [];
 
     public constructor(canvas: Canvas) {
         super(LayerName.POLYLINE_VIEW, canvas);
@@ -18,7 +17,6 @@ export class LayerPolylineView extends Layer {
     }
 
     loadData(env: Env): void {
-        this.polylines = env.polylines;
     }
 
     public addPolyline(polyline: DrawablePolyline) {
@@ -29,13 +27,13 @@ export class LayerPolylineView extends Layer {
         return this.canvas.env.removePolyline(polyline);
     }
     public containPolyline(polyline: DrawablePolyline): boolean {
-        return this.polylines.indexOf(polyline) >= 0;
+        return this.canvas.env.polylines.indexOf(polyline) >= 0;
     }
 
     public tryAlignPoint(point: Point, fromPolyline: DrawablePolyline, radius: number): Point | undefined {
         let r = radius;
         let p = undefined;
-        for (let polyline of this.polylines) {
+        for (let polyline of this.canvas.env.polylines) {
             if (polyline !== fromPolyline) {
                 polyline.editor.forEachPoint((x, y) => {
                     let d = Math.hypot(x - point.x, y - point.y);
@@ -51,14 +49,14 @@ export class LayerPolylineView extends Layer {
 
     public saveData(data: AnnotationData): void {
         data.polylines = [];
-        for (const polyline of this.polylines) {
+        for (const polyline of this.canvas.env.polylines) {
             data.polylines.push(polyline.pack());
         }
     }
 
-    public render(renderer: Renderer): void {
-        for (const polyline of this.polylines) {
-            polyline.render(this.canvas, renderer, this.camera);
+    public renderNode(renderer: Renderer, node: ChipNode): void {
+        for (const polyline of node.polylines) {
+            polyline.render(this.canvas, renderer, node.projection);
         }
     }
 

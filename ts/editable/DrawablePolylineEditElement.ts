@@ -53,7 +53,7 @@ export class PolylineEdit extends LitElement {
     }
 
     copyPolyline() {
-        const offset = this.canvas.getCamera().screenSizeToCanvas(20);
+        const offset = this.canvas.getActiveProjection().sizeToLocal(20);
         annotationHistory.cloneDrawables(this.canvas, this.polylines, offset, offset, "polyline.clone");
     }
 

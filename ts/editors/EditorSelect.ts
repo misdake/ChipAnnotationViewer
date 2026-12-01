@@ -9,7 +9,7 @@ import { Renderer } from "../Renderer";
 import { DrawableText } from "../editable/DrawableText";
 import { Drawable } from "../drawable/Drawable";
 import { EditablePick, EditableMove, EditableDeleteClone, EditableColor, editableMultiple } from "../editable/Editable";
-import { Camera } from "../Camera";
+import { Projection2D } from "../scene/Projection2D";
 import { annotationHistory, HistoryTransaction } from "../history/AnnotationHistory";
 
 export class EditorSelect extends Editor {
@@ -72,7 +72,7 @@ export class EditorSelect extends Editor {
     private isPointOnSelectedDrawable(x: number, y: number): boolean {
         let selected = Selection.getSelected();
         if (!selected.type) return false;
-        let radius = this.camera.screenSizeToCanvas(5);
+        let radius = this.canvas.getActiveProjection().sizeToLocal(5);
         if (selected.type === SelectType.MULTIPLE) {
             let items = <(Drawable & EditablePick)[]>selected.item;
             for (let item of items) {
@@ -100,7 +100,7 @@ export class EditorSelect extends Editor {
         this._mouseListener = new class extends MouseListener {
             onmousedown(event: MouseIn): boolean {
                 if (event.button === 0) {
-                    let canvasXY = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+                    let canvasXY = self.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
                     let x = canvasXY.x, y = canvasXY.y;
 
                     if (!self.measurementOnly && self.isPointOnSelectedDrawable(x, y)) {
@@ -153,7 +153,7 @@ export class EditorSelect extends Editor {
                     return false;
                 }
                 if (event.button === 0) {
-                    let canvasXY = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+                    let canvasXY = self.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
                     let x = canvasXY.x, y = canvasXY.y;
 
                     if (self.isDraggingSelected) {
@@ -165,9 +165,13 @@ export class EditorSelect extends Editor {
                         }
                         self.moveTransaction = null;
                         self.canvas.getElement().style.cursor = "";
-                        if (selectInsteadOfDrag) self.selectAtPoint(x, y, env, false);
-                        else self.resetPickCycle();
-                        self.canvas.requestRender();
+                        if (selectInsteadOfDrag) {
+                            self.selectAtPoint(x, y, env, false);
+                            self.canvas.requestOverlayRender();
+                        } else {
+                            self.resetPickCycle();
+                            self.canvas.requestRender();
+                        }
                         return true;
                     }
 
@@ -219,7 +223,7 @@ export class EditorSelect extends Editor {
                         self.isBoxSelecting = false;
                         self.dragging = false;
                         self.previewSelection = [];
-                        self.canvas.requestRender();
+                        self.canvas.requestOverlayRender();
                         if (!self.measurementOnly && self.getSelectedDrawables().length > 0 && self.isPointOnSelectedDrawable(x, y)) {
                             self.canvas.getElement().style.cursor = "grab";
                         } else {
@@ -231,7 +235,7 @@ export class EditorSelect extends Editor {
                 return false;
             }
             onmousemove(event: MouseIn): boolean {
-                let canvasXY = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+                let canvasXY = self.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
                 let x = canvasXY.x, y = canvasXY.y;
 
                 if ((event.buttons & 2) && !self.isRightClickDragging) {
@@ -302,7 +306,7 @@ export class EditorSelect extends Editor {
                             }
                         }
 
-                        self.canvas.requestRender();
+                        self.canvas.requestOverlayRender();
                         return true;
                     }
                 }
@@ -320,7 +324,7 @@ export class EditorSelect extends Editor {
             }
             ondblclick(event: MouseIn): boolean {
                 if (event.button === 0) {
-                    let canvasXY = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+                    let canvasXY = self.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
                     let x = canvasXY.x, y = canvasXY.y;
                     let { item, type } = self.pickAny(x, y, env);
                     if (type === SelectType.TEXT) {
@@ -356,11 +360,12 @@ export class EditorSelect extends Editor {
         }
 
         let index = 0;
-        const zoom = this.camera.getZoom();
+        const proj = this.canvas.getActiveProjection();
+        const zoom = proj.getZoom();
         if (ordered.length > 1 && this.pickCycle) {
             const sameItems = ordered.length === this.pickCycle.items.length
                 && ordered.every((item, itemIndex) => item === this.pickCycle.items[itemIndex]);
-            const nearby = this.camera.canvasSizeToScreen(Math.hypot(x - this.pickCycle.x, y - this.pickCycle.y))
+            const nearby = proj.sizeToScreen(Math.hypot(x - this.pickCycle.x, y - this.pickCycle.y))
                 <= EditorSelect.PICK_CYCLE_NEAR_PX;
             const sameZoom = Math.abs(zoom - this.pickCycle.zoom) <= EditorSelect.PICK_CYCLE_ZOOM_EPSILON;
             if (sameItems && nearby && sameZoom) index = (this.pickCycle.index + 1) % ordered.length;
@@ -416,8 +421,8 @@ export class EditorSelect extends Editor {
 
     //pick
 
-    private static pickPolyline(x: number, y: number, camera: Camera, polylines: DrawablePolyline[]): DrawablePolyline {
-        let radius = camera.screenSizeToCanvas(5);
+    private static pickPolyline(x: number, y: number, projection: Projection2D, polylines: DrawablePolyline[]): DrawablePolyline {
+        let radius = projection.sizeToLocal(5);
         let picked: DrawablePolyline = null;
         for (let polyline of polylines) {
             let pickPointIndex = polyline.picker.pickPoint(x, y, radius);
@@ -430,8 +435,8 @@ export class EditorSelect extends Editor {
         return picked;
     }
 
-    private static pickText(x: number, y: number, camera: Camera, texts: DrawableText[]): DrawableText {
-        let radius = camera.screenSizeToCanvas(5);
+    private static pickText(x: number, y: number, projection: Projection2D, texts: DrawableText[]): DrawableText {
+        let radius = projection.sizeToLocal(5);
         let picked: DrawableText = null;
         for (let text of texts) {
             let pick = text.pick(x, y, radius);
@@ -457,7 +462,7 @@ export class EditorSelect extends Editor {
         }
 
         let result = [];
-        let radius = env.camera.screenSizeToCanvas(5);
+        let radius = env.activeProjection.sizeToLocal(5);
 
         for (let text of texts) if (text.pick(x, y, radius)) result.push(text);
         for (let polyline of polylines) if (polyline.pick(x, y, radius)) result.push(polyline);
@@ -485,14 +490,16 @@ export class EditorSelect extends Editor {
             }
         }
 
+        const projection = env.activeProjection;
+
         //text first
-        let text = EditorSelect.pickText(x, y, env.camera, texts);
+        let text = EditorSelect.pickText(x, y, projection, texts);
         if (text) {
             return { item: text, type: SelectType.TEXT };
         }
 
         //polyline next
-        let polyline = EditorSelect.pickPolyline(x, y, env.camera, polylines);
+        let polyline = EditorSelect.pickPolyline(x, y, projection, polylines);
         if (polyline) {
             return { item: polyline, type: SelectType.POLYLINE };
         }
@@ -504,7 +511,7 @@ export class EditorSelect extends Editor {
         switch (item.pickType) {
             case SelectType.TEXT:
                 let text = <DrawableText>item;
-                return text.validateCanvasAABB(this.camera, null);
+                return text.validateCanvasAABB(this.canvas.getActiveProjection(), this.canvas.env.renderer);
             case SelectType.POLYLINE:
                 let polyline = <DrawablePolyline>item;
                 let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
@@ -522,24 +529,25 @@ export class EditorSelect extends Editor {
 
     //render
 
-    render(env: Env): void {
+    render(env: Env, renderer: Renderer): void {
+        const proj = this.canvas.getActiveProjection();
         let { item: item, type: type } = Selection.getSelected();
         switch (type) {
             case SelectType.POLYLINE:
             case SelectType.POLYLINE_CREATE:
-                this.drawSelectedPolyline(<DrawablePolyline>item, env.renderer);
+                this.drawPolylineHandles(<DrawablePolyline>item, renderer, proj);
                 break;
             case SelectType.TEXT:
-                this.drawSelectedText(<DrawableText>item, env.renderer);
+                this.drawTextBounds(<DrawableText>item, renderer, proj);
                 break;
             case SelectType.MULTIPLE:
                 for (let drawable of (<EditablePick[]><unknown>item)) {
                     switch (drawable.pickType) {
                         case SelectType.POLYLINE:
-                            this.drawSelectedPolyline(<DrawablePolyline>drawable, env.renderer);
+                            this.drawPolylineHandles(<DrawablePolyline>drawable, renderer, proj);
                             break;
                         case SelectType.TEXT:
-                            this.drawSelectedText(<DrawableText>drawable, env.renderer);
+                            this.drawTextBounds(<DrawableText>drawable, renderer, proj);
                             break;
                     }
                 }
@@ -547,72 +555,45 @@ export class EditorSelect extends Editor {
         }
 
         if (this.dragging) {
-            let p1 = this.camera.canvasToScreen(this.dragStartX, this.dragStartY);
-            let p2 = this.camera.canvasToScreen(this.dragCurrentX, this.dragCurrentY);
+            let p1 = proj.toScreen(this.dragStartX, this.dragStartY);
+            let p2 = proj.toScreen(this.dragCurrentX, this.dragCurrentY);
             let x1 = Math.min(p1.x, p2.x);
             let y1 = Math.min(p1.y, p2.y);
             let x2 = Math.max(p1.x, p2.x);
             let y2 = Math.max(p1.y, p2.y);
-            env.renderer.setColor("rgba(100, 149, 237, 0.2)");
-            env.renderer.drawRect(x1, y1, x2, y2, true, false);
-            env.renderer.setColor("rgba(100, 149, 237, 1)");
-            env.renderer.drawRect(x1, y1, x2, y2, false, true, Renderer.cssLineWidth());
+            renderer.setColor("rgba(100, 149, 237, 0.2)");
+            renderer.drawRect(x1, y1, x2, y2, true, false);
+            renderer.setColor("rgba(100, 149, 237, 1)");
+            renderer.drawRect(x1, y1, x2, y2, false, true, Renderer.cssLineWidth());
 
             for (let drawable of this.previewSelection) {
                 switch (drawable.pickType) {
                     case SelectType.POLYLINE:
-                        this.drawPreviewPolyline(<DrawablePolyline>drawable, env.renderer);
+                        this.drawPolylineHandles(<DrawablePolyline>drawable, renderer, proj);
                         break;
                     case SelectType.TEXT:
-                        this.drawPreviewText(<DrawableText>drawable, env.renderer);
+                        this.drawTextBounds(<DrawableText>drawable, renderer, proj);
                         break;
                 }
             }
         }
     }
 
-    private drawSelectedPolyline(polyline: DrawablePolyline, renderer: Renderer) {
-        let drawPointCircle = (x: number, y: number, renderer: Renderer) => {
-            let position = this.camera.canvasToScreen(x, y);
-            renderer.setColor("rgba(255,255,255,1)");
-            renderer.drawCircle(position.x, position.y, 5, false, true, 1);
-            renderer.setColor("rgba(0,0,0,0.5)");
-            renderer.drawCircle(position.x, position.y, 4, true, false);
-        };
+    private drawPolylineHandles(polyline: DrawablePolyline, renderer: Renderer, proj: Projection2D) {
         polyline.editor.forEachPoint((x, y) => {
-            drawPointCircle(x, y, renderer);
-        });
-    }
-
-    private drawSelectedText(text: DrawableText, renderer: Renderer) {
-        renderer.setColor(text.colorString);
-        let aabb = text.validateCanvasAABB(this.camera, renderer);
-        let p1 = this.camera.canvasToScreen(aabb.x1, aabb.y1);
-        let p2 = this.camera.canvasToScreen(aabb.x2, aabb.y2);
-        renderer.drawRect(
-            p1.x - 5, p1.y - 5, p2.x + 5, p2.y + 5,
-            false, true, 2
-        );
-    }
-
-    private drawPreviewPolyline(polyline: DrawablePolyline, renderer: Renderer) {
-        let drawPointCircle = (x: number, y: number, renderer: Renderer) => {
-            let position = this.camera.canvasToScreen(x, y);
+            let position = proj.toScreen(x, y);
             renderer.setColor("rgba(255,255,255,1)");
             renderer.drawCircle(position.x, position.y, 5, false, true, 1);
             renderer.setColor("rgba(0,0,0,0.5)");
             renderer.drawCircle(position.x, position.y, 4, true, false);
-        };
-        polyline.editor.forEachPoint((x: number, y: number) => {
-            drawPointCircle(x, y, renderer);
         });
     }
 
-    private drawPreviewText(text: DrawableText, renderer: Renderer) {
+    private drawTextBounds(text: DrawableText, renderer: Renderer, proj: Projection2D) {
         renderer.setColor(text.colorString);
-        let aabb = text.validateCanvasAABB(this.camera, renderer);
-        let p1 = this.camera.canvasToScreen(aabb.x1, aabb.y1);
-        let p2 = this.camera.canvasToScreen(aabb.x2, aabb.y2);
+        let aabb = text.validateCanvasAABB(proj, renderer);
+        let p1 = proj.toScreen(aabb.x1, aabb.y1);
+        let p2 = proj.toScreen(aabb.x2, aabb.y2);
         renderer.drawRect(
             p1.x - 5, p1.y - 5, p2.x + 5, p2.y + 5,
             false, true, 2

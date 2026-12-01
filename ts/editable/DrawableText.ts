@@ -1,7 +1,7 @@
 import { Drawable } from "../drawable/Drawable";
 import { Canvas } from "../Canvas";
 import { Renderer } from "../Renderer";
-import { Camera } from "../Camera";
+import { Projection2D } from "../scene/Projection2D";
 import { Size } from "../util/Size";
 import { alphaOf, Rgba, rgbaToCss, rgbOf, withAlpha, withRgb } from "../util/Color";
 import { AABB } from "../util/AABB";
@@ -98,8 +98,8 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this._multiline = next;
         this.text = this._sourceText;
     }
-    public validateCanvasAABB(camera: Camera, renderer: Renderer): AABB {
-        this.validate(camera, renderer);
+    public validateCanvasAABB(projection: Projection2D, renderer: Renderer): AABB {
+        this.validate(projection, renderer);
         return this._canvasAABB;
     }
 
@@ -240,17 +240,17 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this.invalidate();
     }
 
-    public render(canvas: Canvas, renderer: Renderer, camera: Camera): void {
+    public render(canvas: Canvas, renderer: Renderer, projection: Projection2D): void {
         renderer.setColor(this.colorString);
-        this.validate(camera, renderer);
+        this.validate(projection, renderer);
         if (this.screenFontSize < 3) return;
-        let inScreen = camera.canvasAABBInScreen(this._canvasAABB);
+        let inScreen = projection.localAABBInScreen(this._canvasAABB);
         if (inScreen) {
-            renderer.renderText(camera, this.renderText, this.screenFontSize, this._x, this._y, "center", "middle");
+            renderer.renderText(projection, this.renderText, this.screenFontSize, this._x, this._y, "center", "middle");
 
             if (this._link) { //draw underline
-                let p1 = camera.canvasToScreen(this._canvasAABB.x1, this._canvasAABB.y1);
-                let p2 = camera.canvasToScreen(this._canvasAABB.x2, this._canvasAABB.y2);
+                let p1 = projection.toScreen(this._canvasAABB.x1, this._canvasAABB.y1);
+                let p2 = projection.toScreen(this._canvasAABB.x2, this._canvasAABB.y2);
                 renderer.drawRect(
                     p1.x, p2.y, p2.x, p2.y,
                     false, true, 2
@@ -259,13 +259,14 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         }
     }
 
-    private validate(camera: Camera, renderer: Renderer) {
-        if (!this.sizeValid || this.canvasScale !== camera.getScale()) {
+    private validate(projection: Projection2D, renderer: Renderer) {
+        if (!this.sizeValid || this.canvasScale !== projection.getScale()) {
+            if (!renderer) return;
             this.sizeValid = true;
 
-            let { width, totalHeight, fontSize } = renderer.measureText(camera, this.renderText, this.fontSize);
-            let ratio = camera.screenSizeToCanvas(1);
-            this.canvasScale = camera.getScale();
+            let { width, totalHeight, fontSize } = renderer.measureText(projection, this.renderText, this.fontSize);
+            let ratio = projection.sizeToLocal(1);
+            this.canvasScale = projection.getScale();
             this.canvasWidth = width * ratio / 2;
             this.canvasHeight = totalHeight * ratio / 2;
             this.screenWidth = width;

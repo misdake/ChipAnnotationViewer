@@ -1,5 +1,5 @@
 import {KeyboardIn, KeyboardListener} from "../KeyboardListener";
-import {Camera} from "../Camera";
+import {Projection2D} from "../scene/Projection2D";
 import {Canvas} from "../Canvas";
 import {EditableDeleteClone, EditableMove} from "../editable/Editable";
 
@@ -9,10 +9,10 @@ export class Ui {
         return (/Mobi|Android/i.test(navigator.userAgent));
     }
 
-    static createKeyboardListener(canvas: Canvas, camera: Camera, drawable: EditableMove & EditableDeleteClone, ondelete: () => void, onmove?: (dx: number, dy: number) => void) {
+    static createKeyboardListener(canvas: Canvas, getProjection: () => Projection2D, drawable: EditableMove & EditableDeleteClone, ondelete: () => void, onmove?: (dx: number, dy: number) => void) {
         return new class extends KeyboardListener {
             public onkeydown(event: KeyboardIn): boolean {
-                let scale = camera.screenSizeToCanvas(1);
+                let scale = getProjection().sizeToLocal(1);
                 let {dx, dy} = Ui.getMove(event, scale);
                 if (dx !== 0 || dy !== 0) {
                     if (onmove) onmove(dx, dy);

@@ -69,9 +69,9 @@ function enterEditingEditors(...editors: EditorName[]) {
 enterBaseEditors();
 
 Selection.register(() => {
-    canvas.requestRender();
+    canvas.requestOverlayRender();
 }, () => {
-    canvas.requestRender();
+    canvas.requestOverlayRender();
 });
 
 type PolylineCreateMode = "polyline" | "rect";

@@ -1,7 +1,10 @@
 import {Layer} from "./layers/Layer";
 import {ChipContent} from "./data/Chip";
 import {Renderer} from "./Renderer";
-import {Camera} from "./Camera";
+import {BoardViewport} from "./scene/BoardViewport";
+import {ChipNode} from "./scene/ChipNode";
+import {ChipTransform} from "./scene/ChipTransform";
+import {Projection2D} from "./scene/Projection2D";
 import {AnnotationData} from "./data/Annotation";
 import {Ui} from "./util/Ui";
 import "hammerjs";
@@ -17,9 +20,12 @@ import {Drawable} from "./drawable/Drawable";
 export class Canvas {
     private readonly domElement: HTMLElement;
     private readonly canvasElement: HTMLCanvasElement;
+    private readonly overlayCanvasElement: HTMLCanvasElement;
     private readonly context: CanvasRenderingContext2D;
+    private readonly overlayContext: CanvasRenderingContext2D;
     private readonly renderer: Renderer;
-    private readonly camera: Camera;
+    private readonly overlayRenderer: Renderer;
+    private readonly viewport: BoardViewport;
 
     private width: number;
     private height: number;
@@ -27,22 +33,40 @@ export class Canvas {
     private lastDpr: number = window.devicePixelRatio || 1;
     private _isDragging: boolean = false;
 
+    private nodes: ChipNode[] = [];
+    private activeNode: ChipNode = null;
+
+    private sceneDirty: boolean = true;
+    private overlayDirty: boolean = true;
+
     public constructor(domElement: HTMLElement, id: string) {
         this.domElement = domElement;
-        this.domElement.innerHTML += "<canvas id=\"" + id + "\" tabindex='0' style='width:100%;height:100%;overflow:hidden;display:inline-block;'></canvas>";
 
         this.domElement.oncontextmenu = function (ev) {
             return false; //disable context menu
         };
 
-        this.canvasElement = document.getElementById(id) as HTMLCanvasElement;
+        this.canvasElement = document.createElement("canvas");
+        this.canvasElement.id = id;
+        this.canvasElement.tabIndex = 0;
+        this.domElement.appendChild(this.canvasElement);
+
+        this.overlayCanvasElement = document.createElement("canvas");
+        this.overlayCanvasElement.id = `${id}-overlay`;
+        this.overlayCanvasElement.setAttribute("aria-hidden", "true");
+        this.domElement.appendChild(this.overlayCanvasElement);
+
         this.context = this.canvasElement.getContext("2d");
-        this.camera = new Camera();
+        this.overlayContext = this.overlayCanvasElement.getContext("2d");
+
+        this.viewport = new BoardViewport();
+        this.viewport.attach(this);
         this.renderer = new Renderer(this, this.canvasElement, this.context);
+        this.overlayRenderer = new Renderer(this, this.overlayCanvasElement, this.overlayContext);
 
         this.updateSize();
 
-        this.env.loadCanvas(this, this.renderer);
+        this.env.loadCanvas(this, this.renderer, this.overlayRenderer);
 
         if (typeof ResizeObserver !== 'undefined') {
             const observer = new ResizeObserver(() => {
@@ -57,8 +81,17 @@ export class Canvas {
         });
     }
 
-    public getCamera(): Camera {
-        return this.camera;
+    public getViewport(): BoardViewport {
+        return this.viewport;
+    }
+    public getNodes(): readonly ChipNode[] {
+        return this.nodes;
+    }
+    public getActiveNode(): ChipNode {
+        return this.activeNode;
+    }
+    public getActiveProjection(): Projection2D {
+        return this.activeNode ? this.activeNode.projection : this.viewport.worldProjection;
     }
     public getElement(): HTMLCanvasElement {
         return this.canvasElement;
@@ -268,7 +301,7 @@ export class Canvas {
             });
         }
 
-        render(html`<zoom-element .canvas="${this}" .camera="${this.camera}"></zoom-element>`, document.getElementById("cameraPanel"));
+        render(html`<zoom-element .canvas="${this}" .viewport="${this.viewport}"></zoom-element>`, document.getElementById("cameraPanel"));
     }
 
     //layers
@@ -313,71 +346,127 @@ export class Canvas {
 
 
     private renderNext = false;
-    public requestRender(): void {
+    private scheduleRender(): void {
         if (this.renderNext) return;
         this.renderNext = true;
         let self = this;
         requestAnimationFrame(function () {
             self.renderNext = false;
             self.render();
-        })
+        });
+    }
+    public requestRender(): void {
+        this.sceneDirty = true;
+        this.overlayDirty = true;
+        this.scheduleRender();
+    }
+    public requestOverlayRender(): void {
+        this.overlayDirty = true;
+        this.scheduleRender();
     }
 
-
-    private chip: ChipContent = null;
-    private data: AnnotationData = null;
 
     public readonly env: Env = new Env();
 
     public loadChip(chip: ChipContent): void {
-        if (!this.chip || this.chip.name !== chip.name) {
-            this.chip = chip;
+        if (!this.activeNode || this.activeNode.chip.name !== chip.name) {
+            for (const oldNode of this.nodes) {
+                for (const layer of this.layers) {
+                    layer.unloadNode(oldNode);
+                }
+            }
+
+            const node = new ChipNode(chip);
+            this.nodes = [node];
+            this.activeNode = node;
+
             this.ensureSize();
-            this.camera.load(this, chip);
+            this.viewport.updateBounds(this.nodes);
+            this.viewport.fitAll();
 
-            this.env.loadChip(chip);
-
-            for (let layer of this.layers) {
+            this.env.setNodes(this.nodes, node);
+            for (const layer of this.layers) {
                 layer.loadChip(this.env);
             }
+            this.requestRender();
         }
     }
-    public loadData(data: AnnotationData): void {
-        if (this.data !== data) {
-            this.data = data;
 
+    public addChipNode(chip: ChipContent, transform: ChipTransform = new ChipTransform()): ChipNode {
+        const node = new ChipNode(chip, transform);
+        this.nodes.push(node);
+        if (!this.activeNode) this.activeNode = node;
+        this.env.setNodes(this.nodes, this.activeNode);
+        this.viewport.updateBounds(this.nodes);
+        for (const layer of this.layers) {
+            layer.loadChip(this.env);
+        }
+        this.requestRender();
+        return node;
+    }
+
+    public removeChipNode(node: ChipNode): boolean {
+        const index = this.nodes.indexOf(node);
+        if (index < 0) return false;
+        this.nodes.splice(index, 1);
+        for (const layer of this.layers) {
+            layer.unloadNode(node);
+        }
+        if (this.activeNode === node) {
+            this.activeNode = this.nodes[0] || null;
+        }
+        this.env.setNodes(this.nodes, this.activeNode);
+        this.viewport.updateBounds(this.nodes);
+        this.requestRender();
+        return true;
+    }
+
+    public setChipTransform(node: ChipNode, x: number, y: number, scale?: number): void {
+        node.transform.setPosition(x, y);
+        if (scale !== undefined) node.transform.setScale(scale);
+        this.viewport.updateBounds(this.nodes);
+        this.requestRender();
+    }
+
+    public loadData(data: AnnotationData): void {
+        if (this.activeNode && this.activeNode.data !== data) {
             this.env.loadData(data);
 
             for (let layer of this.layers) {
                 layer.loadData(this.env);
             }
+            this.requestRender();
         }
     }
     public focusData(padding: number = 48): boolean {
         return this.focusDrawables([...(this.env.polylines || []), ...(this.env.texts || [])], padding);
     }
     public getDrawablesAABB(drawables: Drawable[]): AABB {
-        const included = new Set(drawables || []);
-        const bounds: AABB[] = [];
-        for (const polyline of this.env.polylines || []) {
-            if (included.has(polyline)) bounds.push(polyline.aabb());
-        }
-        for (const text of this.env.texts || []) {
-            if (included.has(text)) bounds.push(text.validateCanvasAABB(this.camera, this.renderer));
-        }
-        return bounds.length ? AABB.combineAll(bounds) : null;
+        if (!this.activeNode) return null;
+        this.viewport.sync();
+        this.activeNode.syncProjection(this.viewport);
+        return this.activeNode.getDrawablesLocalAABB(drawables, this.renderer);
     }
     public focusDrawables(drawables: Drawable[], padding: number = 48): boolean {
         const bounds = this.getDrawablesAABB(drawables);
         return bounds ? this.focusAABB(bounds, padding) : false;
     }
     public focusAABB(bounds: AABB, padding: number = 48): boolean {
-        const focused = this.camera.fitToAABB(bounds, padding);
+        if (!bounds) return false;
+        const worldBounds = this.activeNode ? this.activeNode.transform.localAABBToWorld(bounds) : bounds;
+        return this.focusWorldAABB(worldBounds, padding);
+    }
+    public focusWorldAABB(bounds: AABB, padding: number = 48): boolean {
+        const focused = this.viewport.fitToWorldAABB(bounds, padding);
         if (focused) this.requestRender();
         return focused;
     }
     public getVisibleAABB(): AABB {
-        return this.camera.getVisibleAABB();
+        if (!this.activeNode) return this.viewport.getVisibleWorldAABB();
+        return this.activeNode.getVisibleLocalAABB(this.viewport);
+    }
+    public getVisibleWorldAABB(): AABB {
+        return this.viewport.getVisibleWorldAABB();
     }
 
     public save(): AnnotationData {
@@ -426,6 +515,7 @@ export class Canvas {
             }
         }
         document.getElementById("hint").innerHTML = html;
+        this.requestOverlayRender();
     }
     public exitEditors() {
         for (let e of this.currentEditors) {
@@ -433,6 +523,7 @@ export class Canvas {
             e.resetRuntimeState();
         }
         this.currentEditors = [];
+        this.requestOverlayRender();
     }
 
 
@@ -459,22 +550,46 @@ export class Canvas {
         this.height = Math.max(1, Math.round(this.canvasElement.clientHeight * dpr));
         if (this.canvasElement.width !== this.width) this.canvasElement.width = this.width;
         if (this.canvasElement.height !== this.height) this.canvasElement.height = this.height;
+        if (this.overlayCanvasElement.width !== this.width) this.overlayCanvasElement.width = this.width;
+        if (this.overlayCanvasElement.height !== this.height) this.overlayCanvasElement.height = this.height;
+        this.sceneDirty = true;
+        this.overlayDirty = true;
     }
 
     public render(): void {
         this.ensureSize();
 
-        this.camera.action();
+        this.viewport.sync();
+        for (const node of this.nodes) {
+            node.syncProjection(this.viewport);
+        }
 
-        this.renderer.clear();
-        for (let layer of this.layers) {
-            layer.render(this.renderer);
+        const didScene = this.sceneDirty;
+        const didOverlay = this.overlayDirty;
+
+        if (didScene) {
+            this.sceneDirty = false;
+            this.renderer.clear();
+            for (const node of this.nodes) {
+                if (!this.viewport.worldProjection.localAABBInScreen(node.getWorldAABB())) continue;
+                for (const layer of this.layers) {
+                    layer.renderNode(this.renderer, node);
+                }
+            }
         }
-        for (let editor of this.currentEditors) {
-            editor.render(this.env);
+
+        if (didOverlay) {
+            this.overlayDirty = false;
+            this.overlayRenderer.clearTransparent();
+            for (const editor of this.currentEditors) {
+                editor.render(this.env, this.overlayRenderer);
+            }
         }
-        for (let callback of this.afterRenderList) {
-            callback();
+
+        if (didScene || didOverlay) {
+            for (const callback of this.afterRenderList) {
+                callback();
+            }
         }
     }
 

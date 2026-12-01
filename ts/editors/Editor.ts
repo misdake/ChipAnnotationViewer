@@ -1,5 +1,6 @@
 import {Canvas} from "../Canvas";
-import {Camera} from "../Camera";
+import {BoardViewport} from "../scene/BoardViewport";
+import {Renderer} from "../Renderer";
 import {MouseListener} from "../MouseListener";
 import {KeyboardListener} from "../KeyboardListener";
 import {EditorName} from "./Editors";
@@ -22,7 +23,7 @@ export abstract class Editor {
     public readonly name: EditorName;
 
     protected readonly canvas: Canvas;
-    protected readonly camera: Camera;
+    protected readonly viewport: BoardViewport;
 
     protected _mouseListener?: MouseListener = null;
     protected _keyboardListener?: KeyboardListener = null;
@@ -36,7 +37,7 @@ export abstract class Editor {
     protected constructor(name: EditorName, canvas: Canvas) {
         this.name = name;
         this.canvas = canvas;
-        this.camera = canvas.getCamera();
+        this.viewport = canvas.getViewport();
     }
 
     public static usage(content: string, type: UsageType = UsageType.NONE): Usage {
@@ -53,6 +54,6 @@ export abstract class Editor {
 
     public abstract exit(env: Env): void;
 
-    public abstract render(env: Env): void;
+    public abstract render(env: Env, renderer: Renderer): void;
 
 }

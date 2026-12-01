@@ -1,7 +1,7 @@
 import {Drawable} from "../drawable/Drawable";
 import {Canvas} from "../Canvas";
 import {Renderer} from "../Renderer";
-import {Camera} from "../Camera";
+import {Projection2D} from "../scene/Projection2D";
 import {Size} from "../util/Size";
 import {Rgba, rgbaToCss, withAlpha, withRgb} from "../util/Color";
 import {AABB} from "../util/AABB";
@@ -687,17 +687,17 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
         return this.cachedPath;
     }
 
-    public render(canvas: Canvas, renderer: Renderer, camera: Camera): void {
+    public render(canvas: Canvas, renderer: Renderer, projection: Projection2D): void {
         this.validate();
-        let inScreen = camera.canvasAABBInScreen(this.canvasAABB);
+        let inScreen = projection.localAABBInScreen(this.canvasAABB);
         if (inScreen) {
             renderer.setFillColor(this.style.fillString);
             renderer.setStrokeColor(this.style.strokeString);
             const path = this.getPath2D();
             if (path) {
-                renderer.renderPolylinePath(camera, path, this.style.fill, this.style.stroke, this.style.lineWidth);
+                renderer.renderPolylinePath(projection, path, this.style.fill, this.style.stroke, this.style.lineWidth);
             } else {
-                renderer.renderPolyline(camera, this.points, this.style.closed, this.style.fill, this.style.stroke, this.style.lineWidth);
+                renderer.renderPolyline(projection, this.points, this.style.closed, this.style.fill, this.style.stroke, this.style.lineWidth);
             }
         }
     }

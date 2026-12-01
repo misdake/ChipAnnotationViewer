@@ -3,6 +3,7 @@ import {MouseIn, MouseListener} from "../MouseListener";
 import {EditorName} from "./Editors";
 import {Canvas} from "../Canvas";
 import {Env} from "../Env";
+import {Renderer} from "../Renderer";
 import {Selection, SelectType} from "../layers/Selection";
 import {Ui} from "../util/Ui";
 import {DrawableText} from "../editable/DrawableText";
@@ -42,8 +43,9 @@ export class EditorTextEdit extends Editor {
                     this.drag = false;
 
                     //test
-                    let position = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
-                    let pick = text.pick(position.x, position.y, self.camera.screenSizeToCanvas(5));
+                    const proj = self.canvas.getActiveProjection();
+                    let position = proj.toLocal(event.offsetX, event.offsetY);
+                    let pick = text.pick(position.x, position.y, proj.sizeToLocal(5));
                     if (pick && event.altKey) { //start dragging
                         this.transaction = annotationHistory.begin(self.canvas, [text], event.ctrlKey ? "text.clone.drag" : "text.move");
                         if (event.ctrlKey) {
@@ -80,7 +82,7 @@ export class EditorTextEdit extends Editor {
                         this.transaction = null;
                         return false;
                     }
-                    let position = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+                    let position = self.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
                     text.setPosition(position.x - this.dragX, position.y - this.dragY);
                     self.canvas.requestRender();
                     return true;
@@ -89,7 +91,7 @@ export class EditorTextEdit extends Editor {
             }
         };
 
-        this._keyboardListener = Ui.createKeyboardListener(self.canvas, self.camera, text, () => {
+        this._keyboardListener = Ui.createKeyboardListener(self.canvas, () => self.canvas.getActiveProjection(), text, () => {
             annotationHistory.removeDrawables(env.canvas, [text], "text.delete");
         }, (dx, dy) => {
             annotationHistory.mutateText(env.canvas, text, "text.move.keyboard", draft => {
@@ -102,7 +104,7 @@ export class EditorTextEdit extends Editor {
         annotationHistory.commitActive(env.canvas);
     }
 
-    render(env: Env): void {
+    render(env: Env, renderer: Renderer): void {
     }
 
 }

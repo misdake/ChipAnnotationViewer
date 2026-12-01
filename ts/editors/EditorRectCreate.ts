@@ -3,6 +3,7 @@ import { MouseIn, MouseListener } from "../MouseListener";
 import { EditorName } from "./Editors";
 import { Canvas } from "../Canvas";
 import { Env } from "../Env";
+import { Renderer } from "../Renderer";
 import { DrawablePolyline } from "../editable/DrawablePolyline";
 import { Selection, SelectType } from "../layers/Selection";
 import { Ui } from "../util/Ui";
@@ -57,7 +58,7 @@ export class EditorRectCreate extends Editor {
         };
 
         const updateRectPreview = (event: MouseIn) => {
-            const position = this.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+            const position = this.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
             let x2 = position.x;
             let y2 = position.y;
             if (event.shiftKey) {
@@ -75,10 +76,13 @@ export class EditorRectCreate extends Editor {
             this.canvas.requestRender();
         };
 
+        const thisCanvas = this.canvas;
+        const selectedRef = this;
+
         this._mouseListener = new class extends MouseListener {
             onmousedown(event: MouseIn): boolean {
                 if (event.button === 0) {
-                    const p = thisCamera.screenXyToCanvas(event.offsetX, event.offsetY);
+                    const p = thisCanvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
                     anchorX = p.x;
                     anchorY = p.y;
                     started = true;
@@ -120,10 +124,7 @@ export class EditorRectCreate extends Editor {
             }
         };
 
-        const thisCanvas = this.canvas;
-        const thisCamera = this.camera;
-        const selectedRef = this;
-        this._keyboardListener = Ui.createKeyboardListener(this.canvas, this.camera, polyline, () => {
+        this._keyboardListener = Ui.createKeyboardListener(this.canvas, () => this.canvas.getActiveProjection(), polyline, () => {
             layerView.deletePolyline(polyline);
             this.selected = undefined;
             Selection.deselect(SelectType.POLYLINE_CREATE);
@@ -141,6 +142,6 @@ export class EditorRectCreate extends Editor {
         }
     }
 
-    render(env: Env): void {
+    render(env: Env, renderer: Renderer): void {
     }
 }

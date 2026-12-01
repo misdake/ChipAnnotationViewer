@@ -1,91 +1,114 @@
 import { Layer } from './Layer';
-import { Camera } from '../Camera';
 import { Canvas } from '../Canvas';
 import { ChipContent } from '../data/Chip';
+import { ChipNode } from '../scene/ChipNode';
 import { Renderer } from '../Renderer';
-import { DrawableImage, clearPinnedTiles, getCachedTile, pinTile } from '../drawable/DrawableImage';
+import { DrawableImage, getCachedTile, pinTile, unpinTiles } from '../drawable/DrawableImage';
 import { LayerName } from './Layers';
 import { Env } from '../Env';
 import { ScreenRect } from '../util/ScreenRect';
 
+interface ChipTileState {
+    chip: ChipContent;
+    maxLevel: number;
+    baseFolder: string;
+    pinnedSrcs: string[];
+    currentZoom: number;
+    xCount: number;
+    yCount: number;
+    imageMatrix: DrawableImage[][];
+    xVertices: number[];
+    yVertices: number[];
+}
+
 export class LayerImage extends Layer {
 
-    private chip: ChipContent;
-    private maxLevel: number;
-    private baseFolder: string; // without final '/'
+    private readonly tileStates: Map<ChipNode, ChipTileState> = new Map();
 
     public constructor(canvas: Canvas) {
         super(LayerName.IMAGE, canvas);
     }
 
     public loadChip(env: Env): void {
-        let chip = env.chip;
-        this.chip = chip;
-        this.maxLevel = chip.maxLevel;
-
-        const stripTrailingSlash = (input: string) => input ? input.replace(/\/+$/, '') : '';
-        this.baseFolder = stripTrailingSlash(chip.baseUrl);
-        this.currentZoom = -1;
-
-        clearPinnedTiles();
-        let topLevel = chip.levels[this.maxLevel];
-        for (let i = 0; i < topLevel.xMax; i++) {
-            for (let j = 0; j < topLevel.yMax; j++) {
-                let src = `${this.baseFolder}/${this.maxLevel}/${i}_${j}.jpg`;
-                pinTile(src, chip.tileSize, () => this.canvas.requestRender());
-            }
+        for (const node of env.nodes) {
+            this.ensureNodeState(node);
         }
     }
 
-    loadData(env: Env): void {
+    public loadData(env: Env): void {
     }
 
-    private currentZoom: number;
-    private xCount: number;
-    private yCount: number;
-    private imageMatrix: DrawableImage[][];
-    private xVertices: number[] = [];
-    private yVertices: number[] = [];
+    private ensureNodeState(node: ChipNode): ChipTileState {
+        const existing = this.tileStates.get(node);
+        if (existing) return existing;
 
-    private prepare(camera: Camera, canvas: Canvas) {
-        if (!this.chip) return;
+        const chip = node.chip;
+        const stripTrailingSlash = (input: string) => input ? input.replace(/\/+$/, '') : '';
+        const baseFolder = stripTrailingSlash(chip.baseUrl);
+        const maxLevel = chip.maxLevel;
+        const pinnedSrcs: string[] = [];
 
-        let zoom = camera.getTileLevel();
+        const topLevel = chip.levels[maxLevel];
+        for (let i = 0; i < topLevel.xMax; i++) {
+            for (let j = 0; j < topLevel.yMax; j++) {
+                const src = `${baseFolder}/${maxLevel}/${i}_${j}.jpg`;
+                pinnedSrcs.push(src);
+                pinTile(src, chip.tileSize, () => this.canvas.requestRender());
+            }
+        }
 
-        if (this.currentZoom === zoom) return;
-        this.currentZoom = zoom;
+        const state: ChipTileState = {
+            chip,
+            maxLevel,
+            baseFolder,
+            pinnedSrcs,
+            currentZoom: -1,
+            xCount: 0,
+            yCount: 0,
+            imageMatrix: null,
+            xVertices: [],
+            yVertices: [],
+        };
+        this.tileStates.set(node, state);
+        return state;
+    }
 
-        if (this.imageMatrix) {
-            for (let line of this.imageMatrix) {
-                for (let image of line) {
+    private prepare(state: ChipTileState, node: ChipNode): void {
+        const zoom = node.getTileLevel();
+        if (state.currentZoom === zoom) return;
+        state.currentZoom = zoom;
+
+        if (state.imageMatrix) {
+            for (const line of state.imageMatrix) {
+                for (const image of line) {
                     image.unloadIfNotCached();
                 }
             }
         }
 
-        let levelData = this.chip.levels[zoom];
-        this.xCount = levelData.xMax;
-        this.yCount = levelData.yMax;
-        this.xVertices.length = this.xCount + 1;
-        this.yVertices.length = this.yCount + 1;
-        this.imageMatrix = [];
-        for (let i = 0; i < this.xCount; i++) {
-            this.imageMatrix[i] = [];
-            for (let j = 0; j < this.yCount; j++) {
-                this.imageMatrix[i][j] = new DrawableImage(
-                    `${this.baseFolder}/${zoom}/${i}_${j}.jpg`,
-                    _ => canvas.requestRender(),
-                    this.chip.tileSize,
+        const levelData = state.chip.levels[zoom];
+        state.xCount = levelData.xMax;
+        state.yCount = levelData.yMax;
+        state.xVertices.length = state.xCount + 1;
+        state.yVertices.length = state.yCount + 1;
+        state.imageMatrix = [];
+        for (let i = 0; i < state.xCount; i++) {
+            state.imageMatrix[i] = [];
+            for (let j = 0; j < state.yCount; j++) {
+                state.imageMatrix[i][j] = new DrawableImage(
+                    `${state.baseFolder}/${zoom}/${i}_${j}.jpg`,
+                    _ => this.canvas.requestRender(),
+                    state.chip.tileSize,
                 );
             }
         }
     }
 
-    private updateScreenVertices(vertices: number[], count: number, targetSize: number, horizontal: boolean): void {
+    private updateScreenVertices(node: ChipNode, vertices: number[], count: number, targetSize: number, horizontal: boolean): void {
         for (let i = 0; i <= count; i++) {
-            let point = horizontal
-                ? this.camera.canvasToScreen(i * targetSize, 0)
-                : this.camera.canvasToScreen(0, i * targetSize);
+            const point = horizontal
+                ? node.projection.toScreen(i * targetSize, 0)
+                : node.projection.toScreen(0, i * targetSize);
             vertices[i] = horizontal ? Math.round(point.x) : Math.round(point.y);
         }
     }
@@ -96,53 +119,54 @@ export class LayerImage extends Layer {
         return true;
     }
 
-    public render(renderer: Renderer): void {
-        this.prepare(this.camera, this.canvas);
-        if (!this.imageMatrix) return;
+    public renderNode(renderer: Renderer, node: ChipNode): void {
+        const state = this.ensureNodeState(node);
+        this.prepare(state, node);
+        if (!state.imageMatrix) return;
 
-        let targetSize = this.chip.tileSize * Math.pow(2, this.currentZoom);
-        this.updateScreenVertices(this.xVertices, this.xCount, targetSize, true);
-        this.updateScreenVertices(this.yVertices, this.yCount, targetSize, false);
+        const targetSize = state.chip.tileSize * Math.pow(2, state.currentZoom);
+        this.updateScreenVertices(node, state.xVertices, state.xCount, targetSize, true);
+        this.updateScreenVertices(node, state.yVertices, state.yCount, targetSize, false);
 
-        for (let i = 0; i < this.xCount; i++) {
-            for (let j = 0; j < this.yCount; j++) {
-                let destRect = new ScreenRect(
-                    this.xVertices[i],
-                    this.yVertices[j],
-                    this.xVertices[i + 1] - this.xVertices[i],
-                    this.yVertices[j + 1] - this.yVertices[j],
+        for (let i = 0; i < state.xCount; i++) {
+            for (let j = 0; j < state.yCount; j++) {
+                const destRect = new ScreenRect(
+                    state.xVertices[i],
+                    state.yVertices[j],
+                    state.xVertices[i + 1] - state.xVertices[i],
+                    state.yVertices[j + 1] - state.yVertices[j],
                 );
                 if (!this.isVisible(destRect, 100)) continue;
 
-                let tile = this.imageMatrix[i][j];
+                const tile = state.imageMatrix[i][j];
                 tile.render(renderer, destRect);
                 if (!tile.isLoaded() && this.isVisible(destRect, 0)) {
-                    this.renderFallbackTile(renderer, i, j, destRect);
+                    this.renderFallbackTile(state, renderer, i, j, destRect);
                 }
             }
         }
     }
 
-    private renderFallbackTile(renderer: Renderer, tileX: number, tileY: number, destRect: ScreenRect) {
-        let zoom = this.currentZoom;
+    private renderFallbackTile(state: ChipTileState, renderer: Renderer, tileX: number, tileY: number, destRect: ScreenRect): void {
+        const zoom = state.currentZoom;
 
-        for (let k = 1; zoom + k <= this.maxLevel; k++) {
-            let fallbackZoom = zoom + k;
-            let scale = Math.pow(2, k);
-            let parentX = Math.floor(tileX / scale);
-            let parentY = Math.floor(tileY / scale);
+        for (let k = 1; zoom + k <= state.maxLevel; k++) {
+            const fallbackZoom = zoom + k;
+            const scale = Math.pow(2, k);
+            const parentX = Math.floor(tileX / scale);
+            const parentY = Math.floor(tileY / scale);
 
-            let src = `${this.baseFolder}/${fallbackZoom}/${parentX}_${parentY}.jpg`;
-            let cached = getCachedTile(src);
+            const src = `${state.baseFolder}/${fallbackZoom}/${parentX}_${parentY}.jpg`;
+            const cached = getCachedTile(src);
             if (cached && cached.loaded) {
-                let srcTileX = tileX - parentX * scale;
-                let srcTileY = tileY - parentY * scale;
-                let srcPixelSize = this.chip.tileSize / scale;
+                const srcTileX = tileX - parentX * scale;
+                const srcTileY = tileY - parentY * scale;
+                const srcPixelSize = state.chip.tileSize / scale;
 
-                let sx = srcTileX * srcPixelSize;
-                let sy = srcTileY * srcPixelSize;
-                let sw = srcPixelSize;
-                let sh = srcPixelSize;
+                const sx = srcTileX * srcPixelSize;
+                const sy = srcTileY * srcPixelSize;
+                const sw = srcPixelSize;
+                const sh = srcPixelSize;
 
                 renderer.drawCroppedImage(cached.img, sx, sy, sw, sh, destRect.left, destRect.top, destRect.width, destRect.height);
                 return;
@@ -150,8 +174,24 @@ export class LayerImage extends Layer {
         }
     }
 
-    public unload(): void {
+    public unloadNode(node: ChipNode): void {
+        const state = this.tileStates.get(node);
+        if (!state) return;
+        if (state.imageMatrix) {
+            for (const line of state.imageMatrix) {
+                for (const image of line) {
+                    image.unloadIfNotCached();
+                }
+            }
+        }
+        unpinTiles(state.pinnedSrcs);
+        this.tileStates.delete(node);
+    }
 
+    public unload(): void {
+        for (const node of Array.from(this.tileStates.keys())) {
+            this.unloadNode(node);
+        }
     }
 
 }

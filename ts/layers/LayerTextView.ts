@@ -5,10 +5,9 @@ import {DrawableText} from "../editable/DrawableText";
 import {AnnotationData} from "../data/Annotation";
 import {LayerName} from "./Layers";
 import {Env} from "../Env";
+import {ChipNode} from "../scene/ChipNode";
 
 export class LayerTextView extends Layer {
-
-    private texts: DrawableText[] = [];
 
     public constructor(canvas: Canvas) {
         super(LayerName.TEXT_VIEW, canvas);
@@ -18,7 +17,6 @@ export class LayerTextView extends Layer {
     }
 
     loadData(env : Env): void {
-        this.texts = env.texts;
     }
 
     public addText(text: DrawableText) {
@@ -31,14 +29,14 @@ export class LayerTextView extends Layer {
 
     public saveData(data: AnnotationData): void {
         data.texts = [];
-        for (const text of this.texts) {
+        for (const text of this.canvas.env.texts) {
             data.texts.push(text.pack());
         }
     }
 
-    public render(renderer: Renderer): void {
-        for (const text of this.texts) {
-            text.render(this.canvas, renderer, this.camera);
+    public renderNode(renderer: Renderer, node: ChipNode): void {
+        for (const text of node.texts) {
+            text.render(this.canvas, renderer, node.projection);
         }
     }
 

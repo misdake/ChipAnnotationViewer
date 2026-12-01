@@ -1,5 +1,5 @@
-import {css, customElement, html, LitElement, property} from "lit-element";
-import {Camera} from "../Camera";
+import {customElement, html, LitElement, property} from "lit-element";
+import {BoardViewport} from "../scene/BoardViewport";
 import {Canvas} from "../Canvas";
 
 @customElement('zoom-element')
@@ -8,7 +8,7 @@ export class ZoomElement extends LitElement {
     @property()
     canvas: Canvas;
     @property()
-    camera: Camera;
+    viewport: BoardViewport;
 
     protected firstUpdated(_changedProperties: Map<PropertyKey, unknown>): void {
         super.firstUpdated(_changedProperties);
@@ -22,33 +22,33 @@ export class ZoomElement extends LitElement {
         this.zoomButtonTo(false);
     }
     private zoomButtonTo(zoomIn: boolean) {
-        this.camera.setScaleAroundScreenPoint(this.getNextButtonScale(zoomIn), this.canvas.getWidth() / 2, this.canvas.getHeight() / 2);
-        this.camera.action();
+        this.viewport.setScaleAroundScreenPoint(this.getNextButtonScale(zoomIn), this.canvas.getWidth() / 2, this.canvas.getHeight() / 2);
+        this.viewport.sync();
         this.canvas.requestRender();
     }
     private getNextButtonScale(zoomIn: boolean): number {
-        let exponent = Math.log(this.camera.getScale()) / Math.log(Camera.ZOOM_STEP);
+        let exponent = Math.log(this.viewport.getScale()) / Math.log(BoardViewport.ZOOM_STEP);
         let nearest = Math.round(exponent);
         let isOnStep = Math.abs(exponent - nearest) < 0.000001;
         let targetExponent = zoomIn
             ? (isOnStep ? nearest + 1 : Math.ceil(exponent))
             : (isOnStep ? nearest - 1 : Math.floor(exponent));
-        return Math.pow(Camera.ZOOM_STEP, targetExponent);
+        return Math.pow(BoardViewport.ZOOM_STEP, targetExponent);
     }
     private fitToScreen() {
-        this.camera.fitToScreen();
-        this.camera.action();
+        this.viewport.fitAll();
+        this.viewport.sync();
         this.canvas.requestRender();
     }
     private actualSize() {
-        this.camera.setScaleAroundScreenPoint(1, this.canvas.getWidth() / 2, this.canvas.getHeight() / 2);
-        this.camera.action();
+        this.viewport.setScaleAroundScreenPoint(1, this.canvas.getWidth() / 2, this.canvas.getHeight() / 2);
+        this.viewport.sync();
         this.canvas.requestRender();
     }
     private onSliderInput(event: Event) {
         let value = Number((event.target as HTMLInputElement).value);
-        this.camera.setScaleAroundScreenPoint(this.sliderToScale(value), this.canvas.getWidth() / 2, this.canvas.getHeight() / 2);
-        this.camera.action();
+        this.viewport.setScaleAroundScreenPoint(this.sliderToScale(value), this.canvas.getWidth() / 2, this.canvas.getHeight() / 2);
+        this.viewport.sync();
         this.canvas.requestRender();
     }
 
@@ -59,8 +59,8 @@ export class ZoomElement extends LitElement {
     private readonly sliderMin: number = 0;
     private readonly sliderMax: number = 1000;
     private refreshState() {
-        let newText = this.formatScale(this.camera.getScale());
-        let newSliderValue = this.scaleToSlider(this.camera.getScale());
+        let newText = this.formatScale(this.viewport.getScale());
+        let newSliderValue = this.scaleToSlider(this.viewport.getScale());
         if (this.zoomText !== newText) {
             this.zoomText = newText;
         }
@@ -78,13 +78,13 @@ export class ZoomElement extends LitElement {
         return `${Math.round(scale * 100)}%`;
     }
     private scaleToSlider(scale: number): number {
-        let min = Math.log(this.camera.getScaleMin());
-        let max = Math.log(this.camera.getScaleMax());
+        let min = Math.log(this.viewport.getScaleMin());
+        let max = Math.log(this.viewport.getScaleMax());
         return Math.round((Math.log(scale) - min) / (max - min) * this.sliderMax);
     }
     private sliderToScale(value: number): number {
-        let min = Math.log(this.camera.getScaleMin());
-        let max = Math.log(this.camera.getScaleMax());
+        let min = Math.log(this.viewport.getScaleMin());
+        let max = Math.log(this.viewport.getScaleMax());
         let ratio = (value - this.sliderMin) / (this.sliderMax - this.sliderMin);
         return Math.exp(min + (max - min) * ratio);
     }

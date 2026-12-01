@@ -36,7 +36,7 @@ export class TextEdit extends LitElement {
         });
     }
     copyText() {
-        const offset = this.canvas.getCamera().screenSizeToCanvas(20);
+        const offset = this.canvas.getActiveProjection().sizeToLocal(20);
         annotationHistory.cloneDrawables(this.canvas, this.texts, offset, offset, "text.clone");
     }
 

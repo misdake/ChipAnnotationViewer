@@ -22,7 +22,7 @@ export class MultipleEditElement extends LitElement {
     }
 
     private cloneSelection() {
-        const offset = this.canvas.getCamera().screenSizeToCanvas(20);
+        const offset = this.canvas.getActiveProjection().sizeToLocal(20);
         annotationHistory.cloneDrawables(this.canvas, this.drawables, offset, offset, "selection.clone");
     }
 

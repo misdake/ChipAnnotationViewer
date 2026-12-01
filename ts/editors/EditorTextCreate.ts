@@ -3,6 +3,7 @@ import {MouseIn, MouseListener} from "../MouseListener";
 import {EditorName} from "./Editors";
 import {Canvas} from "../Canvas";
 import {Env} from "../Env";
+import {Renderer} from "../Renderer";
 import {Selection, SelectType} from "../layers/Selection";
 import {Ui} from "../util/Ui";
 import {LayerName} from "../layers/Layers";
@@ -49,7 +50,7 @@ export class EditorTextCreate extends Editor {
             onmouseup(event: MouseIn): boolean {
                 if (event.button === 0) { //left button up => update last point
                     this.down = false;
-                    let position = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+                    let position = self.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
                     text.setPosition(position.x, position.y);
                     self.selected = undefined;
                     annotationHistory.recordCreated(env.canvas, [text], "text.create");
@@ -65,7 +66,7 @@ export class EditorTextCreate extends Editor {
             }
         };
 
-        this._keyboardListener = Ui.createKeyboardListener(self.canvas, self.camera, text, () => {
+        this._keyboardListener = Ui.createKeyboardListener(self.canvas, () => self.canvas.getActiveProjection(), text, () => {
             layerView.deleteText(text);
             this.selected = undefined;
             Selection.deselect(SelectType.TEXT_CREATE);
@@ -83,7 +84,7 @@ export class EditorTextCreate extends Editor {
         }
     }
 
-    render(env: Env): void {
+    render(env: Env, renderer: Renderer): void {
     }
 
 }

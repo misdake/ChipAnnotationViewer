@@ -3,7 +3,7 @@ import { MouseIn, MouseListener, WheelIn } from "../MouseListener";
 import { EditorName } from "./Editors";
 import { Canvas } from "../Canvas";
 import { Env } from "../Env";
-import { Camera } from "../Camera";
+import { BoardViewport } from "../scene/BoardViewport";
 import { AABB } from "../util/AABB";
 import { Renderer } from "../Renderer";
 
@@ -47,9 +47,9 @@ export class EditorCameraControl extends Editor {
             private lastPinchCenterX = 0;
             private lastPinchCenterY = 0;
             onwheel(event: WheelIn): boolean {
-                let camera = self.canvas.getCamera();
-                let ratio = Math.pow(Camera.ZOOM_STEP, -event.deltaY / 100);
-                camera.changeScaleAroundScreenPoint(ratio, event.offsetX, event.offsetY);
+                let viewport = self.viewport;
+                let ratio = Math.pow(BoardViewport.ZOOM_STEP, -event.deltaY / 100);
+                viewport.changeScaleAroundScreenPoint(ratio, event.offsetX, event.offsetY);
                 self.canvas.requestRender();
                 return true;
             }
@@ -86,19 +86,19 @@ export class EditorCameraControl extends Editor {
                         return true;
                     }
                     self.clearZoomBox();
-                    self.canvas.requestRender();
+                    self.canvas.requestOverlayRender();
                 }
                 if (this.down && (event.buttons & this.buttonMask)) {
                     self.canvas.getElement().style.cursor = "grabbing";
-                    let camera = self.canvas.getCamera();
-                    camera.action();
+                    let viewport = self.viewport;
+                    viewport.sync();
                     let offsetX = event.offsetX;
                     let offsetY = event.offsetY;
-                    let point1 = camera.screenXyToCanvas(this.lastX, this.lastY);
-                    let point2 = camera.screenXyToCanvas(offsetX, offsetY);
+                    let point1 = viewport.worldProjection.toLocal(this.lastX, this.lastY);
+                    let point2 = viewport.worldProjection.toLocal(offsetX, offsetY);
                     let dx = point1.x - point2.x;
                     let dy = point1.y - point2.y;
-                    camera.moveXy(dx, dy);
+                    viewport.moveWorld(dx, dy);
                     this.lastX = offsetX;
                     this.lastY = offsetY;
                     self.canvas.requestRender();
@@ -136,9 +136,7 @@ export class EditorCameraControl extends Editor {
                 }
                 let dx = event.deltaX - this.lastPanX;
                 let dy = event.deltaY - this.lastPanY;
-                let camera = self.canvas.getCamera();
-                let scale = camera.screenSizeToCanvas(1);
-                camera.moveXy(-dx * scale, -dy * scale);
+                self.viewport.panByScreenDelta(dx, dy);
                 self.canvas.requestRender();
                 this.lastPanX = event.deltaX;
                 this.lastPanY = event.deltaY;
@@ -149,7 +147,7 @@ export class EditorCameraControl extends Editor {
                 return true;
             }
             onpinch(event: HammerInput): boolean {
-                let camera = self.canvas.getCamera();
+                let viewport = self.viewport;
                 let rect = self.canvas.getElement().getBoundingClientRect();
                 let centerX = (event.center.x - rect.left) * window.devicePixelRatio;
                 let centerY = (event.center.y - rect.top) * window.devicePixelRatio;
@@ -164,11 +162,10 @@ export class EditorCameraControl extends Editor {
                     return true;
                 }
                 let ratio = event.scale / this.lastPinchScale;
-                camera.changeScaleAroundScreenPoint(ratio, this.lastPinchCenterX, this.lastPinchCenterY);
+                viewport.changeScaleAroundScreenPoint(ratio, this.lastPinchCenterX, this.lastPinchCenterY);
                 let dx = centerX - this.lastPinchCenterX;
                 let dy = centerY - this.lastPinchCenterY;
-                let scale = camera.screenSizeToCanvas(1);
-                camera.moveXy(-dx * scale, -dy * scale);
+                viewport.panByScreenDelta(dx, dy);
                 self.canvas.requestRender();
                 this.lastPinchScale = event.scale;
                 this.lastPinchCenterX = centerX;
@@ -193,21 +190,22 @@ export class EditorCameraControl extends Editor {
 
     exit(env: Env): void {
         this.clearZoomBox();
+        this.canvas.requestOverlayRender();
     }
 
-    render(env: Env): void {
+    render(env: Env, renderer: Renderer): void {
         if (!this.zoomBoxVisible) return;
-        const p1 = this.camera.canvasToScreen(this.zoomBoxStartX, this.zoomBoxStartY);
-        const p2 = this.camera.canvasToScreen(this.zoomBoxCurrentX, this.zoomBoxCurrentY);
-        env.renderer.setColor("rgba(245, 158, 11, .2)");
-        env.renderer.drawRect(p1.x, p1.y, p2.x, p2.y, true, false);
-        env.renderer.setColor("rgba(245, 158, 11, .95)");
-        env.renderer.drawRect(p1.x, p1.y, p2.x, p2.y, false, true, Renderer.cssLineWidth());
+        const p1 = this.viewport.worldProjection.toScreen(this.zoomBoxStartX, this.zoomBoxStartY);
+        const p2 = this.viewport.worldProjection.toScreen(this.zoomBoxCurrentX, this.zoomBoxCurrentY);
+        renderer.setColor("rgba(245, 158, 11, .2)");
+        renderer.drawRect(p1.x, p1.y, p2.x, p2.y, true, false);
+        renderer.setColor("rgba(245, 158, 11, .95)");
+        renderer.drawRect(p1.x, p1.y, p2.x, p2.y, false, true, Renderer.cssLineWidth());
     }
 
     private beginZoomBox(event: MouseIn) {
-        this.camera.action();
-        const point = this.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+        this.viewport.sync();
+        const point = this.viewport.worldProjection.toLocal(event.offsetX, event.offsetY);
         this.zoomBoxDown = true;
         this.zoomBoxVisible = false;
         this.zoomBoxStartX = point.x;
@@ -220,14 +218,14 @@ export class EditorCameraControl extends Editor {
     }
 
     private updateZoomBox(event: MouseIn) {
-        const point = this.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+        const point = this.viewport.worldProjection.toLocal(event.offsetX, event.offsetY);
         this.zoomBoxCurrentX = point.x;
         this.zoomBoxCurrentY = point.y;
         this.zoomBoxVisible = Math.hypot(
             event.offsetX - this.zoomBoxStartScreenX,
             event.offsetY - this.zoomBoxStartScreenY,
         ) >= EditorCameraControl.ZOOM_BOX_MIN_DRAG_PX;
-        this.canvas.requestRender();
+        this.canvas.requestOverlayRender();
     }
 
     private finishZoomBox(event: MouseIn) {
@@ -240,8 +238,12 @@ export class EditorCameraControl extends Editor {
             Math.max(this.zoomBoxStartY, this.zoomBoxCurrentY),
         );
         this.clearZoomBox();
-        if (shouldFocus) this.camera.fitToAABB(bounds, 0);
-        this.canvas.requestRender();
+        if (shouldFocus) {
+            this.viewport.fitToWorldAABB(bounds, 0);
+            this.canvas.requestRender();
+        } else {
+            this.canvas.requestOverlayRender();
+        }
     }
 
     private clearZoomBox() {

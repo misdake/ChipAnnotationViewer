@@ -3,6 +3,7 @@ import { MouseIn, MouseListener } from "../MouseListener";
 import { EditorName } from "./Editors";
 import { Canvas } from "../Canvas";
 import { Env } from "../Env";
+import { Renderer } from "../Renderer";
 import { Selection, SelectType } from "../layers/Selection";
 import { Ui } from "../util/Ui";
 import { Drawable } from "../drawable/Drawable";
@@ -44,7 +45,7 @@ export class EditorMultiple extends Editor {
 
             onmousedown(event: MouseIn): boolean {
                 if (event.button === 0) { //left button down => check pick => get ready to move
-                    let position = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+                    let position = self.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
 
                     this.down = true;
                     this.drag = false;
@@ -89,7 +90,7 @@ export class EditorMultiple extends Editor {
                         this.transaction = null;
                         return false;
                     }
-                    let position = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+                    let position = self.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
 
                     let dx = position.x - this.dragX;
                     let dy = position.y - this.dragY;
@@ -104,7 +105,7 @@ export class EditorMultiple extends Editor {
             }
         };
 
-        this._keyboardListener = Ui.createKeyboardListener(self.canvas, self.camera, editable, () => {
+        this._keyboardListener = Ui.createKeyboardListener(self.canvas, () => self.canvas.getActiveProjection(), editable, () => {
             annotationHistory.removeDrawables(env.canvas, drawables, "selection.delete");
         }, (dx, dy) => {
             annotationHistory.mutateDrawables(env.canvas, drawables, "selection.move.keyboard", (items) => {
@@ -118,7 +119,7 @@ export class EditorMultiple extends Editor {
         annotationHistory.commitActive(env.canvas);
     }
 
-    render(env: Env): void {
+    render(env: Env, renderer: Renderer): void {
     }
 
 }

@@ -1,5 +1,6 @@
 import {Canvas} from "../Canvas";
-import {Camera} from "../Camera";
+import {BoardViewport} from "../scene/BoardViewport";
+import {ChipNode} from "../scene/ChipNode";
 import {Renderer} from "../Renderer";
 import {LayerName} from "./Layers";
 import {Env} from "../Env";
@@ -10,19 +11,23 @@ export abstract class Layer {
     public readonly name: LayerName;
 
     protected readonly canvas: Canvas;
-    protected readonly camera: Camera;
+    protected readonly viewport: BoardViewport;
 
     public constructor(name: LayerName, canvas: Canvas) {
         this.name = name;
         this.canvas = canvas;
-        this.camera = canvas.getCamera();
+        this.viewport = canvas.getViewport();
     }
 
     public abstract loadChip(env: Env): void;
 
     public abstract loadData(env: Env): void;
 
-    public abstract render(renderer: Renderer): void;
+    public abstract renderNode(renderer: Renderer, node: ChipNode): void;
+
+    public unloadNode(node: ChipNode): void {
+
+    }
 
     public abstract unload(): void;
 

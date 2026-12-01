@@ -71,11 +71,21 @@ const pinnedTileCache = new Map<string, ImageCacheItem>();
 export function clearPinnedTiles(): void {
     for (const item of pinnedTileCache.values()) {
         if (!item.loaded) {
-            // mark cancelled indirectly via clear and src reset
             item.img.src = '';
         }
     }
     pinnedTileCache.clear();
+}
+
+export function unpinTiles(srcs: Iterable<string>): void {
+    for (const src of srcs) {
+        const item = pinnedTileCache.get(src);
+        if (!item) continue;
+        if (!item.loaded) {
+            item.img.src = '';
+        }
+        pinnedTileCache.delete(src);
+    }
 }
 
 export function pinTile(src: string, tileSize: number = 512, onloaded?: () => void): ImageCacheItem {

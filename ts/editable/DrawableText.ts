@@ -243,6 +243,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
     public render(canvas: Canvas, renderer: Renderer, camera: Camera): void {
         renderer.setColor(this.colorString);
         this.validate(camera, renderer);
+        if (this.screenFontSize < 3) return;
         let inScreen = camera.canvasAABBInScreen(this._canvasAABB);
         if (inScreen) {
             renderer.renderText(camera, this.renderText, this.screenFontSize, this._x, this._y, "center", "middle");

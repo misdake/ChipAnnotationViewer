@@ -204,6 +204,7 @@ export class DrawablePolylineEditor {
         for (const point of this.points) {
             point.x = xx - point.x;
         }
+        this.polyline.invalidate();
     }
     public flipY(centerY?: number) {
         if (centerY === undefined) {
@@ -219,6 +220,7 @@ export class DrawablePolylineEditor {
         for (const point of this.points) {
             point.y = yy - point.y;
         }
+        this.polyline.invalidate();
     }
     public rotateCW(centerX?: number, centerY?: number) {
         if(centerX === undefined || centerY === undefined) {
@@ -232,6 +234,7 @@ export class DrawablePolylineEditor {
             point.x = centerX - dy;
             point.y = centerY + dx;
         }
+        this.polyline.invalidate();
     }
     public rotateCCW(centerX?: number, centerY?: number) {
         if(centerX === undefined || centerY === undefined) {
@@ -245,6 +248,7 @@ export class DrawablePolylineEditor {
             point.x = centerX + dy;
             point.y = centerY - dx;
         }
+        this.polyline.invalidate();
     }
 }
 
@@ -609,7 +613,8 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
         this.editor.move(dx, dy);
     }
     public aabb(): AABB {
-        return this.calculator.aabb();
+        this.validate();
+        return new AABB(this.canvasAABB.x1, this.canvasAABB.y1, this.canvasAABB.x2, this.canvasAABB.y2);
     }
     public flipX(centerX: number): void {
         this.editor.flipX(centerX);
@@ -653,13 +658,33 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
 
     public invalidate() {
         this.valid = false;
+        this.cachedPath = null;
     }
     private canvasAABB: AABB = new AABB();
     private valid: boolean = false;
+    private cachedPath: Path2D = null;
+    private cachedPathClosed: boolean = false;
     private validate() {
         if (!this.valid) {
             this.calculator.aabb(this.canvasAABB);
+            this.valid = true;
         }
+    }
+    private getPath2D(): Path2D {
+        if (typeof Path2D === 'undefined' || this.points.length === 0) return null;
+        if (!this.cachedPath || this.cachedPathClosed !== this.style.closed) {
+            const path = new Path2D();
+            path.moveTo(this.points[0].x, this.points[0].y);
+            for (let i = 1; i < this.points.length; i++) {
+                path.lineTo(this.points[i].x, this.points[i].y);
+            }
+            if (this.style.closed) {
+                path.closePath();
+            }
+            this.cachedPath = path;
+            this.cachedPathClosed = this.style.closed;
+        }
+        return this.cachedPath;
     }
 
     public render(canvas: Canvas, renderer: Renderer, camera: Camera): void {
@@ -668,7 +693,12 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
         if (inScreen) {
             renderer.setFillColor(this.style.fillString);
             renderer.setStrokeColor(this.style.strokeString);
-            renderer.renderPolyline(camera, this.points, this.style.closed, this.style.fill, this.style.stroke, this.style.lineWidth);
+            const path = this.getPath2D();
+            if (path) {
+                renderer.renderPolylinePath(camera, path, this.style.fill, this.style.stroke, this.style.lineWidth);
+            } else {
+                renderer.renderPolyline(camera, this.points, this.style.closed, this.style.fill, this.style.stroke, this.style.lineWidth);
+            }
         }
     }
 

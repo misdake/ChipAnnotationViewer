@@ -51,6 +51,28 @@ export class Renderer {
     //---------------------------------------------
     //polyline
 
+    public renderPolylinePath(camera: Camera, path: Path2D, fill: boolean, stroke: boolean, lineWidth?: Size): void {
+        if (!path) return;
+        const { scale, tx, ty } = camera.getTransform();
+        if (!(scale > 0)) return;
+
+        this.context.setTransform(scale, 0, 0, scale, tx, ty);
+        try {
+            this.context.lineCap = "round";
+            this.context.lineJoin = "round";
+
+            if (fill) {
+                this.context.fill(path);
+            }
+            if (stroke) {
+                this.context.lineWidth = this.calculateLineWidth(camera, lineWidth) / scale;
+                this.context.stroke(path);
+            }
+        } finally {
+            this.context.setTransform(1, 0, 0, 1, 0, 0);
+        }
+    }
+
     public renderPolyline(camera: Camera, points: Point[], closed: boolean, fill: boolean, stroke: boolean, lineWidth?: Size) {
         if (points.length === 0) return;
 
@@ -188,14 +210,27 @@ export class Renderer {
     }
 
     public drawText(text: string, fontSize: number, x: number, y: number, anchorX: CanvasTextAlign, anchorY: CanvasTextBaseline) {
+        if (fontSize < 3) return;
         this.context.textAlign = anchorX;
         this.context.textBaseline = anchorY;
         this.context.font = fontSize + "px Arial";
 
-        this.context.shadowColor = "black";
-        this.context.shadowBlur = fontSize * 0.2;
+        const prevStrokeStyle = this.context.strokeStyle;
+        const prevLineWidth = this.context.lineWidth;
+        const prevLineJoin = this.context.lineJoin;
+        const prevMiterLimit = this.context.miterLimit;
+
+        this.context.lineJoin = "round";
+        this.context.miterLimit = 2;
+        this.context.strokeStyle = "rgba(0, 0, 0, 0.92)";
+        this.context.lineWidth = Math.min(2.2 * Renderer.cssLineWidth(), fontSize * 0.35);
+        this.context.strokeText(text, x, y);
         this.context.fillText(text, x, y);
-        this.context.shadowBlur = 0;
+
+        this.context.strokeStyle = prevStrokeStyle;
+        this.context.lineWidth = prevLineWidth;
+        this.context.lineJoin = prevLineJoin;
+        this.context.miterLimit = prevMiterLimit;
     }
 
     //text

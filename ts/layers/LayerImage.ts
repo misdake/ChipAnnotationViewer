@@ -3,7 +3,7 @@ import { Camera } from '../Camera';
 import { Canvas } from '../Canvas';
 import { ChipContent } from '../data/Chip';
 import { Renderer } from '../Renderer';
-import { DrawableImage, ImageCacheItem, imageCache } from '../drawable/DrawableImage';
+import { DrawableImage, clearPinnedTiles, getCachedTile, pinTile } from '../drawable/DrawableImage';
 import { LayerName } from './Layers';
 import { Env } from '../Env';
 import { ScreenRect } from '../util/ScreenRect';
@@ -27,11 +27,12 @@ export class LayerImage extends Layer {
         this.baseFolder = stripTrailingSlash(chip.baseUrl);
         this.currentZoom = -1;
 
+        clearPinnedTiles();
         let topLevel = chip.levels[this.maxLevel];
         for (let i = 0; i < topLevel.xMax; i++) {
             for (let j = 0; j < topLevel.yMax; j++) {
                 let src = `${this.baseFolder}/${this.maxLevel}/${i}_${j}.jpg`;
-                imageCache.getOrInsert(src, () => ImageCacheItem.load(src));
+                pinTile(src, chip.tileSize, () => this.canvas.requestRender());
             }
         }
     }
@@ -74,6 +75,7 @@ export class LayerImage extends Layer {
                 this.imageMatrix[i][j] = new DrawableImage(
                     `${this.baseFolder}/${zoom}/${i}_${j}.jpg`,
                     _ => canvas.requestRender(),
+                    this.chip.tileSize,
                 );
             }
         }
@@ -131,7 +133,7 @@ export class LayerImage extends Layer {
             let parentY = Math.floor(tileY / scale);
 
             let src = `${this.baseFolder}/${fallbackZoom}/${parentX}_${parentY}.jpg`;
-            let cached = imageCache.getOrInsert(src, () => ImageCacheItem.load(src));
+            let cached = getCachedTile(src);
             if (cached && cached.loaded) {
                 let srcTileX = tileX - parentX * scale;
                 let srcTileY = tileY - parentY * scale;

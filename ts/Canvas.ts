@@ -23,6 +23,8 @@ export class Canvas {
 
     private width: number;
     private height: number;
+    private sizeDirty: boolean = true;
+    private lastDpr: number = window.devicePixelRatio || 1;
     private _isDragging: boolean = false;
 
     public constructor(domElement: HTMLElement, id: string) {
@@ -42,7 +44,15 @@ export class Canvas {
 
         this.env.loadCanvas(this, this.renderer);
 
+        if (typeof ResizeObserver !== 'undefined') {
+            const observer = new ResizeObserver(() => {
+                this.sizeDirty = true;
+                this.requestRender();
+            });
+            observer.observe(this.canvasElement);
+        }
         window.addEventListener('resize', () => {
+            this.sizeDirty = true;
             this.requestRender();
         });
     }
@@ -322,7 +332,7 @@ export class Canvas {
     public loadChip(chip: ChipContent): void {
         if (!this.chip || this.chip.name !== chip.name) {
             this.chip = chip;
-            this.updateSize();
+            this.ensureSize();
             this.camera.load(this, chip);
 
             this.env.loadChip(chip);
@@ -434,15 +444,25 @@ export class Canvas {
         return this.height;
     }
 
+    private ensureSize(): void {
+        const dpr = window.devicePixelRatio || 1;
+        if (this.sizeDirty || dpr !== this.lastDpr || !this.width || !this.height) {
+            this.updateSize();
+        }
+    }
+
     private updateSize(): void {
-        this.width = this.canvasElement.clientWidth * window.devicePixelRatio;
-        this.height = this.canvasElement.clientHeight * window.devicePixelRatio;
+        const dpr = window.devicePixelRatio || 1;
+        this.lastDpr = dpr;
+        this.sizeDirty = false;
+        this.width = Math.max(1, Math.round(this.canvasElement.clientWidth * dpr));
+        this.height = Math.max(1, Math.round(this.canvasElement.clientHeight * dpr));
         if (this.canvasElement.width !== this.width) this.canvasElement.width = this.width;
         if (this.canvasElement.height !== this.height) this.canvasElement.height = this.height;
     }
 
     public render(): void {
-        this.updateSize();
+        this.ensureSize();
 
         this.camera.action();
 

@@ -132,8 +132,12 @@ export class Camera {
         return Math.log2(1.0 / scale);
     }
 
-    private tx: number;
-    private ty: number;
+    private tx: number = 0;
+    private ty: number = 0;
+
+    public getTransform(): { scale: number; tx: number; ty: number } {
+        return { scale: this.scale, tx: this.tx, ty: this.ty };
+    }
 
     public action() {
         if (!this.canvas) return;

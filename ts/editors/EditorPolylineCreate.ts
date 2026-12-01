@@ -51,7 +51,7 @@ export class EditorPolylineCreate extends Editor {
             private preview(position: Position, magnetic: boolean): void {
                 polyline.editor.setPoint(-1, position.x, position.y);
                 if (magnetic) {
-                    let radius = self.canvas.getActiveProjection().sizeToLocal(EditorPolylineCreate.MAG_RADIUS);
+                    let radius = self.canvas.getActiveProjection().sizeToLocal(Renderer.cssPx(EditorPolylineCreate.MAG_RADIUS));
                     let result = undefined;
                     if (!result) {
                         let p = polyline.editor.getPoint(-1);

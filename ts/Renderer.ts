@@ -40,15 +40,23 @@ export class Renderer {
     }
 
     public calculateLineWidth(projection: Projection2D, lineWidth?: Size): number {
-        if (!lineWidth) return 1;
-        let onScreen = lineWidth.onScreen;
-        let onCanvas = projection.sizeToScreen(lineWidth.onCanvas);
+        if (!lineWidth) return Renderer.cssPx(1);
+        const onScreen = Renderer.cssPx(lineWidth.onScreen);
+        const onCanvas = projection.sizeToScreen(lineWidth.onCanvas);
         return onScreen + onCanvas;
+    }
+
+    public static dpr(): number {
+        return Math.max(1, window.devicePixelRatio || 1);
+    }
+
+    public static cssPx(px: number): number {
+        return px * Renderer.dpr();
     }
 
     // a crisp 1 CSS pixel stroke, expressed in device pixels (the canvas is dpr-scaled)
     public static cssLineWidth(): number {
-        return Math.max(1, window.devicePixelRatio || 1);
+        return Renderer.dpr();
     }
 
 
@@ -227,7 +235,7 @@ export class Renderer {
         this.context.lineJoin = "round";
         this.context.miterLimit = 2;
         this.context.strokeStyle = "rgba(0, 0, 0, 0.92)";
-        this.context.lineWidth = Math.min(2.2 * Renderer.cssLineWidth(), fontSize * 0.35);
+        this.context.lineWidth = Math.min(Renderer.cssPx(2.2), fontSize * 0.35);
         this.context.strokeText(text, x, y);
         this.context.fillText(text, x, y);
 

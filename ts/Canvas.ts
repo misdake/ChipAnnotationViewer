@@ -457,7 +457,7 @@ export class Canvas {
         return this.focusWorldAABB(worldBounds, padding);
     }
     public focusWorldAABB(bounds: AABB, padding: number = 48): boolean {
-        const focused = this.viewport.fitToWorldAABB(bounds, padding);
+        const focused = this.viewport.fitToWorldAABB(bounds, Renderer.cssPx(padding));
         if (focused) this.requestRender();
         return focused;
     }

@@ -2,6 +2,7 @@ import { customElement, html, LitElement, property, TemplateResult } from "lit-e
 import { DrawablePolyline } from "./DrawablePolyline";
 import { DrawableText } from "./DrawableText";
 import { Canvas } from "../Canvas";
+import { Renderer } from "../Renderer";
 import { ChipContent } from "../data/Chip";
 import { alphaOf, rgbOf } from "../util/Color";
 import "../elements/ColorAlphaElement";
@@ -53,7 +54,7 @@ export class PolylineEdit extends LitElement {
     }
 
     copyPolyline() {
-        const offset = this.canvas.getActiveProjection().sizeToLocal(20);
+        const offset = this.canvas.getActiveProjection().sizeToLocal(Renderer.cssPx(20));
         annotationHistory.cloneDrawables(this.canvas, this.polylines, offset, offset, "polyline.clone");
     }
 

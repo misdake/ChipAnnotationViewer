@@ -45,7 +45,7 @@ export class EditorTextEdit extends Editor {
                     //test
                     const proj = self.canvas.getActiveProjection();
                     let position = proj.toLocal(event.offsetX, event.offsetY);
-                    let pick = text.pick(position.x, position.y, proj.sizeToLocal(5));
+                    let pick = text.pick(position.x, position.y, proj.sizeToLocal(Renderer.cssPx(5)));
                     if (pick && event.altKey) { //start dragging
                         this.transaction = annotationHistory.begin(self.canvas, [text], event.ctrlKey ? "text.clone.drag" : "text.move");
                         if (event.ctrlKey) {

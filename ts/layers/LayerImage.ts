@@ -136,7 +136,7 @@ export class LayerImage extends Layer {
                     state.xVertices[i + 1] - state.xVertices[i],
                     state.yVertices[j + 1] - state.yVertices[j],
                 );
-                if (!this.isVisible(destRect, 100)) continue;
+                if (!this.isVisible(destRect, Renderer.cssPx(100))) continue;
 
                 const tile = state.imageMatrix[i][j];
                 tile.render(renderer, destRect);

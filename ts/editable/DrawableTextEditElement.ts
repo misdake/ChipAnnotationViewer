@@ -1,6 +1,7 @@
 import { customElement, html, LitElement, property, TemplateResult } from "lit-element";
 import { DrawableText } from "./DrawableText";
 import { Canvas } from "../Canvas";
+import { Renderer } from "../Renderer";
 import { alphaOf, rgbOf } from "../util/Color";
 import "../elements/ColorAlphaElement"
 import "../elements/NumberInputElement"
@@ -36,7 +37,7 @@ export class TextEdit extends LitElement {
         });
     }
     copyText() {
-        const offset = this.canvas.getActiveProjection().sizeToLocal(20);
+        const offset = this.canvas.getActiveProjection().sizeToLocal(Renderer.cssPx(20));
         annotationHistory.cloneDrawables(this.canvas, this.texts, offset, offset, "text.clone");
     }
 

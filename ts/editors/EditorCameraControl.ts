@@ -224,7 +224,7 @@ export class EditorCameraControl extends Editor {
         this.zoomBoxVisible = Math.hypot(
             event.offsetX - this.zoomBoxStartScreenX,
             event.offsetY - this.zoomBoxStartScreenY,
-        ) >= EditorCameraControl.ZOOM_BOX_MIN_DRAG_PX;
+        ) >= Renderer.cssPx(EditorCameraControl.ZOOM_BOX_MIN_DRAG_PX);
         this.canvas.requestOverlayRender();
     }
 

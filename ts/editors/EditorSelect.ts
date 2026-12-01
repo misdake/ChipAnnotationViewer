@@ -72,7 +72,7 @@ export class EditorSelect extends Editor {
     private isPointOnSelectedDrawable(x: number, y: number): boolean {
         let selected = Selection.getSelected();
         if (!selected.type) return false;
-        let radius = this.canvas.getActiveProjection().sizeToLocal(5);
+        let radius = this.canvas.getActiveProjection().sizeToLocal(Renderer.cssPx(5));
         if (selected.type === SelectType.MULTIPLE) {
             let items = <(Drawable & EditablePick)[]>selected.item;
             for (let item of items) {
@@ -241,7 +241,8 @@ export class EditorSelect extends Editor {
                 if ((event.buttons & 2) && !self.isRightClickDragging) {
                     let dx = Math.abs(event.offsetX - self.rightClickStartX);
                     let dy = Math.abs(event.offsetY - self.rightClickStartY);
-                    if (dx > 5 || dy > 5) {
+                    const threshold = Renderer.cssPx(5);
+                    if (dx > threshold || dy > threshold) {
                         self.isRightClickDragging = true;
                     }
                 }
@@ -267,7 +268,7 @@ export class EditorSelect extends Editor {
                 if (self.isBoxSelecting && (event.buttons & 1)) {
                     let dx = event.offsetX - self.dragStartScreenX;
                     let dy = event.offsetY - self.dragStartScreenY;
-                    if (Math.hypot(dx, dy) >= EditorSelect.BOX_SELECT_MIN_DRAG_PX) {
+                    if (Math.hypot(dx, dy) >= Renderer.cssPx(EditorSelect.BOX_SELECT_MIN_DRAG_PX)) {
                         if (!self.dragging && !event.ctrlKey) Selection.deselectAny();
                         self.dragging = true;
                     }
@@ -366,7 +367,7 @@ export class EditorSelect extends Editor {
             const sameItems = ordered.length === this.pickCycle.items.length
                 && ordered.every((item, itemIndex) => item === this.pickCycle.items[itemIndex]);
             const nearby = proj.sizeToScreen(Math.hypot(x - this.pickCycle.x, y - this.pickCycle.y))
-                <= EditorSelect.PICK_CYCLE_NEAR_PX;
+                <= Renderer.cssPx(EditorSelect.PICK_CYCLE_NEAR_PX);
             const sameZoom = Math.abs(zoom - this.pickCycle.zoom) <= EditorSelect.PICK_CYCLE_ZOOM_EPSILON;
             if (sameItems && nearby && sameZoom) index = (this.pickCycle.index + 1) % ordered.length;
         }
@@ -422,7 +423,7 @@ export class EditorSelect extends Editor {
     //pick
 
     private static pickPolyline(x: number, y: number, projection: Projection2D, polylines: DrawablePolyline[]): DrawablePolyline {
-        let radius = projection.sizeToLocal(5);
+        let radius = projection.sizeToLocal(Renderer.cssPx(5));
         let picked: DrawablePolyline = null;
         for (let polyline of polylines) {
             let pickPointIndex = polyline.picker.pickPoint(x, y, radius);
@@ -436,7 +437,7 @@ export class EditorSelect extends Editor {
     }
 
     private static pickText(x: number, y: number, projection: Projection2D, texts: DrawableText[]): DrawableText {
-        let radius = projection.sizeToLocal(5);
+        let radius = projection.sizeToLocal(Renderer.cssPx(5));
         let picked: DrawableText = null;
         for (let text of texts) {
             let pick = text.pick(x, y, radius);
@@ -462,7 +463,7 @@ export class EditorSelect extends Editor {
         }
 
         let result = [];
-        let radius = env.activeProjection.sizeToLocal(5);
+        let radius = env.activeProjection.sizeToLocal(Renderer.cssPx(5));
 
         for (let text of texts) if (text.pick(x, y, radius)) result.push(text);
         for (let polyline of polylines) if (polyline.pick(x, y, radius)) result.push(polyline);
@@ -580,12 +581,15 @@ export class EditorSelect extends Editor {
     }
 
     private drawPolylineHandles(polyline: DrawablePolyline, renderer: Renderer, proj: Projection2D) {
+        const outerRadius = Renderer.cssPx(5);
+        const innerRadius = Renderer.cssPx(4);
+        const strokeWidth = Renderer.cssLineWidth();
         polyline.editor.forEachPoint((x, y) => {
             let position = proj.toScreen(x, y);
             renderer.setColor("rgba(255,255,255,1)");
-            renderer.drawCircle(position.x, position.y, 5, false, true, 1);
+            renderer.drawCircle(position.x, position.y, outerRadius, false, true, strokeWidth);
             renderer.setColor("rgba(0,0,0,0.5)");
-            renderer.drawCircle(position.x, position.y, 4, true, false);
+            renderer.drawCircle(position.x, position.y, innerRadius, true, false);
         });
     }
 
@@ -594,9 +598,10 @@ export class EditorSelect extends Editor {
         let aabb = text.validateCanvasAABB(proj, renderer);
         let p1 = proj.toScreen(aabb.x1, aabb.y1);
         let p2 = proj.toScreen(aabb.x2, aabb.y2);
+        const pad = Renderer.cssPx(5);
         renderer.drawRect(
-            p1.x - 5, p1.y - 5, p2.x + 5, p2.y + 5,
-            false, true, 2
+            p1.x - pad, p1.y - pad, p2.x + pad, p2.y + pad,
+            false, true, Renderer.cssPx(2)
         );
     }
 

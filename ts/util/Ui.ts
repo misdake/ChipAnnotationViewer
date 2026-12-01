@@ -1,6 +1,7 @@
 import {KeyboardIn, KeyboardListener} from "../KeyboardListener";
 import {Projection2D} from "../scene/Projection2D";
 import {Canvas} from "../Canvas";
+import {Renderer} from "../Renderer";
 import {EditableDeleteClone, EditableMove} from "../editable/Editable";
 
 export class Ui {
@@ -12,7 +13,7 @@ export class Ui {
     static createKeyboardListener(canvas: Canvas, getProjection: () => Projection2D, drawable: EditableMove & EditableDeleteClone, ondelete: () => void, onmove?: (dx: number, dy: number) => void) {
         return new class extends KeyboardListener {
             public onkeydown(event: KeyboardIn): boolean {
-                let scale = getProjection().sizeToLocal(1);
+                let scale = getProjection().sizeToLocal(Renderer.cssPx(1));
                 let {dx, dy} = Ui.getMove(event, scale);
                 if (dx !== 0 || dy !== 0) {
                     if (onmove) onmove(dx, dy);

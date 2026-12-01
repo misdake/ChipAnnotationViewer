@@ -68,6 +68,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
     private _canvasAABB: AABB = new AABB();
     private sizeValid: boolean = false;
     private canvasScale: number = -1;
+    private canvasDpr: number = 0;
     private canvasWidth: number = 0;
     private canvasHeight: number = 0;
     private screenWidth: number = 0;
@@ -253,20 +254,22 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
                 let p2 = projection.toScreen(this._canvasAABB.x2, this._canvasAABB.y2);
                 renderer.drawRect(
                     p1.x, p2.y, p2.x, p2.y,
-                    false, true, 2
+                    false, true, Renderer.cssPx(2)
                 );
             }
         }
     }
 
     private validate(projection: Projection2D, renderer: Renderer) {
-        if (!this.sizeValid || this.canvasScale !== projection.getScale()) {
+        const dpr = Renderer.dpr();
+        if (!this.sizeValid || this.canvasScale !== projection.getScale() || this.canvasDpr !== dpr) {
             if (!renderer) return;
             this.sizeValid = true;
 
             let { width, totalHeight, fontSize } = renderer.measureText(projection, this.renderText, this.fontSize);
             let ratio = projection.sizeToLocal(1);
             this.canvasScale = projection.getScale();
+            this.canvasDpr = dpr;
             this.canvasWidth = width * ratio / 2;
             this.canvasHeight = totalHeight * ratio / 2;
             this.screenWidth = width;

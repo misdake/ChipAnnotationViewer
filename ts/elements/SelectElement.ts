@@ -129,7 +129,11 @@ export class SelectElement extends LitElement {
     @property({type: Number})
     private annotationCommentTargetId: number = 0;
     @property({type: Boolean})
+    showCreateAnnotation: boolean = false;
+    @property({type: Boolean})
     canCreateAnnotation: boolean = false;
+    @property({type: Boolean})
+    highlightCreateAnnotation: boolean = false;
 
     @property()
     annotation_current: Annotation;
@@ -703,7 +707,11 @@ export class SelectElement extends LitElement {
     }
 
     private requestNewAnnotation() {
-        if (!this.canCreateAnnotation || !this.chip_content_current) return;
+        if (!this.chip_content_current) return;
+        if (!this.canCreateAnnotation) {
+            notifyToast('Please log in to create a new annotation', 'warning');
+            return;
+        }
         window.dispatchEvent(new CustomEvent('chipannotation-new-annotation-requested'));
     }
     private selectedAnnotation(annotation: Annotation) {
@@ -1143,8 +1151,21 @@ export class SelectElement extends LitElement {
                         </span>
                         <button class="topBarIconButton" title="Refresh annotations" aria-label="Refresh annotations" @click="${() => this.refreshAnnotationList()}">${refreshIcon}</button>
                         ${this.renderCommentButton(this.annotationCommentTargetId, this.annotationCommentCount, 'Annotation comments', this.annotationCommentTargetId <= 0)}
-                        ${this.canCreateAnnotation && this.chip_content_current
-                            ? html`<button class="topBarIconButton" title="New annotation" aria-label="New annotation" @click=${() => this.requestNewAnnotation()}>${newAnnotationIcon}</button>`
+                        ${this.showCreateAnnotation && this.chip_content_current
+                            ? html`<button
+                                type="button"
+                                class="topBarIconButton ${this.canCreateAnnotation
+                                    ? (this.highlightCreateAnnotation ? 'newAnnotationHighlighted' : '')
+                                    : (this.highlightCreateAnnotation
+                                        ? 'topBarIconButtonDisabled newAnnotationLoginRequired newAnnotationPendingLogin'
+                                        : 'topBarIconButtonDisabled newAnnotationLoginRequired')}"
+                                aria-disabled=${this.canCreateAnnotation ? 'false' : 'true'}
+                                title=${this.canCreateAnnotation
+                                    ? (this.highlightCreateAnnotation ? 'Save temporary items as a new annotation' : 'New annotation')
+                                    : (this.highlightCreateAnnotation ? 'Log in to save temporary items as a new annotation' : 'Log in to create a new annotation')}
+                                aria-label=${this.canCreateAnnotation ? 'New annotation' : 'New annotation (log in required)'}
+                                @click=${() => this.requestNewAnnotation()}
+                            >${newAnnotationIcon}</button>`
                             : html``}
                     </span>
                 </label>

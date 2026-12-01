@@ -1451,6 +1451,27 @@ body {
     cursor: default;
 }
 
+.topBarIconButtonDisabled.newAnnotationLoginRequired {
+    cursor: not-allowed;
+}
+
+.topBarIconButton.newAnnotationHighlighted {
+    border-color: var(--brand);
+    background: var(--brand);
+    color: #fff;
+}
+
+.topBarIconButton.newAnnotationHighlighted:hover {
+    border-color: var(--brand-hover);
+    background: var(--brand-hover);
+    color: #fff;
+}
+
+.topBarIconButtonDisabled.newAnnotationLoginRequired.newAnnotationPendingLogin {
+    border-color: rgba(79, 140, 255, .65);
+    color: #a9c7ff;
+}
+
 .topBarIconButton.recentUpdatesButton {
     flex: 0 0 auto;
     gap: 6px;
@@ -2002,9 +2023,9 @@ button.advanced-chip-row.selected {
 }
 
 #annotationTitle {
-    flex: 0 1 350px;
+    flex: 0 1 420px;
     min-width: 250px;
-    max-width: 350px;
+    max-width: 440px;
     margin-left: auto;
 }
 
@@ -2013,6 +2034,64 @@ button.advanced-chip-row.selected {
     justify-content: flex-end;
     align-items: flex-end;
     gap: 8px;
+}
+
+#annotationTitle .annotationTitleDisplay {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 29px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+    margin-right: 4px;
+}
+
+#annotationTitle .annotationTitleText {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 29px;
+    letter-spacing: -.01em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#annotationTitle .annotationTitleRenameButton {
+    flex: 0 0 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--ink-muted);
+    opacity: .38;
+    cursor: pointer;
+    transition: opacity .15s ease, border-color .15s ease, background-color .15s ease, color .15s ease;
+}
+
+#annotationTitle .annotationTitleRenameButton svg {
+    width: 13px;
+    height: 13px;
+}
+
+#annotationTitle .annotationTitleField:hover .annotationTitleRenameButton,
+#annotationTitle .annotationTitleRenameButton:focus-visible {
+    opacity: 1;
+}
+
+#annotationTitle .annotationTitleRenameButton:hover,
+#annotationTitle .annotationTitleRenameButton:focus-visible {
+    border-color: var(--line);
+    outline: 0;
+    background: rgba(79, 140, 255, .14);
+    color: var(--ink);
 }
 
 #annotationTitle .annotationTitleField {
@@ -2028,10 +2107,16 @@ button.advanced-chip-row.selected {
     padding: 0 9px;
     border: 1px solid var(--line);
     border-radius: 5px;
+    outline: 0;
     background: var(--panel-2);
     color: var(--ink);
     font: inherit;
     font-size: 12px;
+}
+
+#annotationTitle .annotationTitleField input:focus {
+    border-color: var(--brand);
+    box-shadow: 0 0 0 2px rgba(79, 140, 255, .15);
 }
 
 #annotationTitle .loginInput {

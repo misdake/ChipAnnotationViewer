@@ -3,7 +3,7 @@ import { Annotation, AnnotationData } from '../data/Annotation';
 import { ChipContent } from '../data/Chip';
 import { Canvas } from '../Canvas';
 import { ClientApi } from '../data/ClientApi';
-import { deleteIcon, saveIcon } from '../util/Icons';
+import { deleteIcon, renameIcon, saveIcon } from '../util/Icons';
 import { notifyToast, ToastKind } from '../util/Toast';
 import { AppModal, AppModalContext } from '../util/AppModal';
 import { Selection, SelectType } from '../layers/Selection';
@@ -50,8 +50,11 @@ export class TitleElement extends LitElement {
     userName: string;
     @property()
     menuOpen: boolean = false;
+    @property({ type: Boolean })
+    editingTitle: boolean = false;
 
     userId: number;
+    private titleBeforeRename: string = '';
     private createdAnnotationIdToSelect = 0;
     private annotationDataToCreate: AnnotationData = null;
     private readonly closeUserMenuOnOutsideClick = (event: PointerEvent) => {
@@ -138,11 +141,22 @@ export class TitleElement extends LitElement {
         window.addEventListener('chipannotation-new-annotation-requested', () => this.openCreateAnnotationModal());
     }
 
-    private getData(): string {
+    private getData(nextTitle?: string): string {
         let data = this.canvas.save();
-        this.annotation.title = (document.getElementById('inputTitle') as HTMLInputElement).value;
-        if (!this.annotation.title) this.annotation.title = 'untitled';
+        if (nextTitle !== undefined) {
+            this.annotation.title = nextTitle;
+        } else {
+            const resolved = this.getResolvedTitle().trim();
+            if (resolved) this.annotation.title = resolved;
+        }
         return JSON.stringify(data);
+    }
+
+    private getResolvedTitle(): string {
+        const inputTitle = this.querySelector('#inputTitle') as HTMLInputElement;
+        if (inputTitle) return inputTitle.value;
+        if (this.titleValue !== undefined && this.titleValue !== null) return this.titleValue;
+        return this.annotation ? (this.annotation.title || '') : '';
     }
 
     private uploadAnnotation() {
@@ -154,7 +168,13 @@ export class TitleElement extends LitElement {
         }
         if (this.editMode === 'none') return;
 
-        let dataString = this.getData();
+        const nextTitle = this.getResolvedTitle().trim();
+        if (!nextTitle) {
+            this.toast('Title cannot be empty', 'warning');
+            return;
+        }
+
+        let dataString = this.getData(nextTitle);
         this.toast('Saving...', 'saving');
         if (this.editMode === 'create') {
             ClientApi.createAnnotation(this.chipContent.name, this.annotation.title, dataString).then(r => {
@@ -566,8 +586,77 @@ export class TitleElement extends LitElement {
         });
     }
 
+    protected updated(changedProperties: Map<PropertyKey, unknown>): void {
+        super.updated(changedProperties);
+        if (changedProperties.has('annotation') || changedProperties.has('editMode')) {
+            this.editingTitle = false;
+        }
+    }
+
+    private startRename() {
+        if (this.editMode === 'none') return;
+        const current = this.titleValue !== undefined && this.titleValue !== null
+            ? this.titleValue
+            : (this.annotation ? (this.annotation.title || '') : '');
+        this.titleBeforeRename = current;
+        this.editingTitle = true;
+        this.updateComplete.then(() => {
+            const input = this.querySelector('#inputTitle') as HTMLInputElement;
+            if (input) {
+                input.focus();
+                input.select();
+            }
+        });
+    }
+
+    private commitRename() {
+        if (!this.editingTitle) return;
+        const input = this.querySelector('#inputTitle') as HTMLInputElement;
+        if (input) {
+            const trimmed = input.value.trim();
+            if (!trimmed) {
+                this.editingTitle = false;
+                this.titleValue = this.titleBeforeRename;
+                if (this.onAnnotationChanged) {
+                    this.onAnnotationChanged(this.titleBeforeRename);
+                }
+                this.toast('Title cannot be empty', 'warning');
+                return;
+            }
+            this.titleValue = trimmed;
+            if (this.onAnnotationChanged) {
+                this.onAnnotationChanged(trimmed);
+            }
+        }
+        this.editingTitle = false;
+    }
+
+    private cancelRename() {
+        if (!this.editingTitle) return;
+        this.editingTitle = false;
+        this.titleValue = this.titleBeforeRename;
+        if (this.onAnnotationChanged) {
+            this.onAnnotationChanged(this.titleBeforeRename);
+        }
+    }
+
     private onTitleInput(event: Event) {
-        if (this.onAnnotationChanged) this.onAnnotationChanged((event.target as HTMLInputElement).value);
+        const value = (event.target as HTMLInputElement).value;
+        this.titleValue = value;
+        if (this.onAnnotationChanged) this.onAnnotationChanged(value);
+    }
+
+    private onTitleKeyDown(event: KeyboardEvent) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            this.commitRename();
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            this.cancelRename();
+        }
+        if (!(event.ctrlKey || event.metaKey)) {
+            event.stopPropagation();
+        }
     }
 
     render() {
@@ -604,21 +693,34 @@ export class TitleElement extends LitElement {
             && this.annotation.userId === this.userId;
         const buttonLine = this.editMode !== 'none'
             ? html`
-                <button id="buttonSaveAnnotation" class="topBarIconButton saveAnnotationButton" ?disabled="${!this.dirty}" @click="${() => this.uploadAnnotation()}" title="Save Annotation (Ctrl+S)" aria-label="Save Annotation">${saveIcon}</button>
+                <button id="buttonSaveAnnotation" class="topBarIconButton saveAnnotationButton" ?disabled="${!this.dirty || !title.trim()}" @click="${() => this.uploadAnnotation()}" title="Save Annotation (Ctrl+S)" aria-label="Save Annotation">${saveIcon}</button>
                 ${canDelete
                     ? html`<button class="topBarIconButton deleteAnnotationButton" @click="${() => this.openDeleteAnnotationModal()}" title="Delete Annotation" aria-label="Delete Annotation">${deleteIcon}</button>`
                     : html``}
             `
             : html``;
+        const displayTitle = title || 'untitled';
         const titleRow = this.editMode !== 'none'
             ? html`
-                <label class="selector-field annotationTitleField">
+                <div class="selector-field annotationTitleField">
                     <span class="selector-field-label ui-section-label">Title</span>
                     <span class="selector-control">
-                        <input id="inputTitle" type="text" value="${title}" @input="${(event: Event) => this.onTitleInput(event)}">
+                        ${this.editingTitle ? html`
+                            <input id="inputTitle" type="text" .value=${title}
+                                @input="${(event: Event) => this.onTitleInput(event)}"
+                                @keydown="${(event: KeyboardEvent) => this.onTitleKeyDown(event)}"
+                                @blur="${() => this.commitRename()}">
+                        ` : html`
+                            <div class="annotationTitleDisplay">
+                                <span class="annotationTitleText" title=${displayTitle}>${displayTitle}</span>
+                                <button id="buttonRenameAnnotation" type="button" class="annotationTitleRenameButton"
+                                    title="Rename annotation" aria-label="Rename annotation"
+                                    @click=${() => this.startRename()}>${renameIcon}</button>
+                            </div>
+                        `}
                         ${buttonLine}
                     </span>
-                </label>
+                </div>
             `
             : html``;
 

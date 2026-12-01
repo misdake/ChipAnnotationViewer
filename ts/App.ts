@@ -187,6 +187,7 @@ class App {
     private userName: string = '';
     private documentBaselineSnapshot: string = '';
     private documentDirty: boolean = false;
+    private scratchHasData: boolean = false;
     private annotationTitleDraft: string = '';
     private allowNextDocumentDiscard: boolean = false;
     private promotedAnnotationData: Map<number, AnnotationData> = new Map();
@@ -285,6 +286,10 @@ class App {
         this.refresh();
         editorLayoutMedia.addEventListener("change", () => this.refresh());
         annotationHistory.subscribe(() => this.updateDocumentDirtyState());
+        Selection.register(
+            () => this.updateDocumentDirtyState(),
+            () => this.updateDocumentDirtyState(),
+        );
         window.addEventListener("beforeunload", (event) => {
             if (!this.documentDirty) return;
             event.preventDefault();
@@ -375,10 +380,18 @@ class App {
 
     private refresh() {
         const editMode = this.getEditMode();
-        const canCreate = editorLayoutMedia.matches && !isReadOnly && this.userId > 0 && !!this.chipContent;
-        const selectElement = document.querySelector('select-element') as HTMLElement & { canCreateAnnotation?: boolean };
+        const showCreateAnnotation = editorLayoutMedia.matches && !isReadOnly && !!this.chipContent;
+        const canCreate = showCreateAnnotation && this.userId > 0;
+        const highlightCreateAnnotation = showCreateAnnotation && this.hasScratchData();
+        const selectElement = document.querySelector('select-element') as HTMLElement & {
+            showCreateAnnotation?: boolean;
+            canCreateAnnotation?: boolean;
+            highlightCreateAnnotation?: boolean;
+        };
         if (selectElement) {
+            selectElement.showCreateAnnotation = showCreateAnnotation;
             selectElement.canCreateAnnotation = canCreate;
+            selectElement.highlightCreateAnnotation = highlightCreateAnnotation;
         }
         render(html`
             <title-element 
@@ -441,7 +454,7 @@ class App {
         canvas.loadData(AnnotationData.dummy());
         if (sharedFocus) canvas.focusAABB(sharedFocus.bounds, sharedFocus.padding);
         annotationHistory.reset();
-        this.markDocumentClean(false);
+        this.markDocumentClean();
         Selection.deselectAny();
         enterBaseEditors();
         canvas.requestRender();
@@ -490,14 +503,31 @@ class App {
         this.documentBaselineSnapshot = this.createDocumentSnapshot();
         const changed = this.documentDirty;
         this.documentDirty = false;
-        if (refresh && changed) this.refresh();
+        const nextScratch = this.hasScratchData();
+        const scratchChanged = this.scratchHasData !== nextScratch;
+        this.scratchHasData = nextScratch;
+        if (refresh && (changed || scratchChanged)) this.refresh();
     }
 
     private updateDocumentDirtyState(refresh: boolean = true) {
         const next = this.hasDocumentChanges();
-        if (this.documentDirty === next) return;
+        const nextScratch = this.hasScratchData();
+        const dirtyChanged = this.documentDirty !== next;
+        const scratchChanged = this.scratchHasData !== nextScratch;
+        if (!dirtyChanged && !scratchChanged) return;
         this.documentDirty = next;
+        this.scratchHasData = nextScratch;
         if (refresh) this.refresh();
+    }
+
+    private hasScratchData(): boolean {
+        if (!this.isScratchDocument() || !canvas) return false;
+        const selected = Selection.getSelected();
+        const pendingItem = (selected.type === SelectType.POLYLINE_CREATE || selected.type === SelectType.TEXT_CREATE)
+            ? selected.item
+            : null;
+        return canvas.env.polylines.some(item => item !== pendingItem)
+            || canvas.env.texts.some(item => item !== pendingItem);
     }
 
     private hasDocumentChanges(): boolean {
@@ -517,7 +547,7 @@ class App {
         const title = this.annotationTitleDraft !== undefined && this.annotationTitleDraft !== null
             ? this.annotationTitleDraft
             : (this.annotation ? this.annotation.title : "");
-        return title || "untitled";
+        return (title || "").trim();
     }
 
     private onAnnotationTitleChanged(title: string) {

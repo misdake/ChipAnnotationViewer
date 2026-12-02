@@ -211,18 +211,20 @@ export class Renderer {
         return {width: maxWidth, totalHeight: size * lines.length, fontSize: size};
     }
 
-    public renderText(projection: Projection2D, text: string, fontSize: number, x: number, y: number, anchorX: CanvasTextAlign, anchorY: CanvasTextBaseline) {
+    public renderText(projection: Projection2D, text: string, fontSize: number, x: number, y: number, anchorX: CanvasTextAlign, anchorY: CanvasTextBaseline, alpha: number = 1) {
+        if (alpha <= 0) return;
         let position = projection.toScreen(x, y);
         let lines = this.splitTextLines(text);
         let offsetY = (lines.length - 1) * fontSize / 2;
         for (let i = 0; i < lines.length; i++) {
             let line = lines[i];
-            this.drawText(line, fontSize, position.x, position.y + (i * fontSize) - offsetY, anchorX, anchorY);
+            this.drawText(line, fontSize, position.x, position.y + (i * fontSize) - offsetY, anchorX, anchorY, alpha);
         }
     }
 
-    public drawText(text: string, fontSize: number, x: number, y: number, anchorX: CanvasTextAlign, anchorY: CanvasTextBaseline) {
-        if (fontSize < 3) return;
+    public drawText(text: string, fontSize: number, x: number, y: number, anchorX: CanvasTextAlign, anchorY: CanvasTextBaseline, alpha: number = 1) {
+        const clampedAlpha = Math.max(0, Math.min(1, alpha));
+        if (fontSize < 3 || clampedAlpha <= 0) return;
         this.context.textAlign = anchorX;
         this.context.textBaseline = anchorY;
         this.context.font = fontSize + "px Arial";
@@ -232,11 +234,14 @@ export class Renderer {
         const prevLineJoin = this.context.lineJoin;
         const prevMiterLimit = this.context.miterLimit;
 
-        this.context.lineJoin = "round";
-        this.context.miterLimit = 2;
-        this.context.strokeStyle = "rgba(0, 0, 0, 0.92)";
-        this.context.lineWidth = Math.min(Renderer.cssPx(2.2), fontSize * 0.35);
-        this.context.strokeText(text, x, y);
+        const strokeAlpha = 0.92 * Math.pow(clampedAlpha, 1.5);
+        if (strokeAlpha > 0.001) {
+            this.context.lineJoin = "round";
+            this.context.miterLimit = 2;
+            this.context.strokeStyle = `rgba(0, 0, 0, ${strokeAlpha})`;
+            this.context.lineWidth = Math.min(Renderer.cssPx(2.2), fontSize * 0.35);
+            this.context.strokeText(text, x, y);
+        }
         this.context.fillText(text, x, y);
 
         this.context.strokeStyle = prevStrokeStyle;

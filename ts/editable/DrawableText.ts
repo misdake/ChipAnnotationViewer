@@ -242,12 +242,13 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
     }
 
     public render(canvas: Canvas, renderer: Renderer, projection: Projection2D): void {
-        renderer.setColor(this.colorString);
+        const alpha = alphaOf(this.color) / 255;
         this.validate(projection, renderer);
-        if (this.screenFontSize < 3) return;
+        if (this.screenFontSize < 3 || alpha <= 0) return;
+        renderer.setColor(this.colorString);
         let inScreen = projection.localAABBInScreen(this._canvasAABB);
         if (inScreen) {
-            renderer.renderText(projection, this.renderText, this.screenFontSize, this._x, this._y, "center", "middle");
+            renderer.renderText(projection, this.renderText, this.screenFontSize, this._x, this._y, "center", "middle", alpha);
 
             if (this._link) { //draw underline
                 let p1 = projection.toScreen(this._canvasAABB.x1, this._canvasAABB.y1);

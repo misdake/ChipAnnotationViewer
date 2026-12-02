@@ -12,7 +12,7 @@ export interface TileHandle<T extends TileImageLike = HTMLImageElement> {
 }
 
 export interface TileLoader<T extends TileImageLike = HTMLImageElement> {
-    load(src: string, tileSize: number, onReady: (img: T) => void): TileHandle<T>;
+    load(src: string, tileSize: number, onReady: (img: T) => void, onError?: () => void): TileHandle<T>;
 }
 
 /**
@@ -25,6 +25,7 @@ export class TileEntry<T extends TileImageLike = HTMLImageElement> {
     private _img: T;
     private _loaded: boolean = false;
     private _cancelled: boolean = false;
+    private _failed: boolean = false;
     private readonly handle: TileHandle<T>;
     private readonly listeners: Set<() => void> = new Set();
 
@@ -33,18 +34,29 @@ export class TileEntry<T extends TileImageLike = HTMLImageElement> {
         tileSize: number,
         loader: TileLoader<T>,
         onWeightResolved: (weight: number) => void,
+        onFailed?: () => void,
     ) {
         this.src = src;
         this.tileSize = Math.max(1, tileSize || 512);
-        this.handle = loader.load(src, this.tileSize, img => {
-            if (this._cancelled) return;
-            this._img = img;
-            this._loaded = true;
-            onWeightResolved(this.computeWeight());
-            const cbs = Array.from(this.listeners);
-            this.listeners.clear();
-            for (const cb of cbs) cb();
-        });
+        this.handle = loader.load(
+            src,
+            this.tileSize,
+            img => {
+                if (this._cancelled || this._failed) return;
+                this._img = img;
+                this._loaded = true;
+                onWeightResolved(this.computeWeight());
+                const cbs = Array.from(this.listeners);
+                this.listeners.clear();
+                for (const cb of cbs) cb();
+            },
+            () => {
+                if (this._cancelled || this._loaded) return;
+                this._failed = true;
+                this.listeners.clear();
+                if (onFailed) onFailed();
+            },
+        );
         this._img = this.handle.img;
     }
 
@@ -60,6 +72,10 @@ export class TileEntry<T extends TileImageLike = HTMLImageElement> {
         return this._cancelled;
     }
 
+    public get failed(): boolean {
+        return this._failed;
+    }
+
     public get listenerCount(): number {
         return this.listeners.size;
     }
@@ -71,7 +87,7 @@ export class TileEntry<T extends TileImageLike = HTMLImageElement> {
     }
 
     public addListener(cb?: () => void): void {
-        if (!cb || this._loaded || this._cancelled) return;
+        if (!cb || this._loaded || this._cancelled || this._failed) return;
         this.listeners.add(cb);
     }
 
@@ -107,23 +123,37 @@ export class TileCache<T extends TileImageLike = HTMLImageElement> {
     }
 
     private createEntry(src: string, tileSize: number): TileEntry<T> {
-        return new TileEntry<T>(src, tileSize, this.loader, weight => {
-            if (!this.pinned.has(src)) {
-                this.lru.updateWeight(src, weight);
-            }
-        });
+        const entry = new TileEntry<T>(
+            src,
+            tileSize,
+            this.loader,
+            weight => {
+                if (!this.pinned.has(src)) {
+                    this.lru.updateWeight(src, weight);
+                }
+            },
+            () => {
+                if (this.lru.peek(src) === entry) {
+                    this.lru.remove(src);
+                }
+            },
+        );
+        return entry;
     }
 
     public pin(src: string, tileSize: number = 512, onLoaded?: () => void): TileEntry<T> {
         const existingPinned = this.pinned.get(src);
         if (existingPinned) {
             existingPinned.refCount++;
+            if (existingPinned.entry.failed) {
+                existingPinned.entry = this.createEntry(src, tileSize);
+            }
             existingPinned.entry.addListener(onLoaded);
             return existingPinned.entry;
         }
 
         const existingLru = this.lru.get(src);
-        if (existingLru && !existingLru.cancelled) {
+        if (existingLru && !existingLru.cancelled && !existingLru.failed) {
             this.lru.remove(src);
             this.pinned.set(src, { entry: existingLru, refCount: 1 });
             existingLru.addListener(onLoaded);
@@ -155,12 +185,15 @@ export class TileCache<T extends TileImageLike = HTMLImageElement> {
     public getOrLoad(src: string, tileSize: number = 512, onLoaded?: () => void): TileEntry<T> {
         const existingPinned = this.pinned.get(src);
         if (existingPinned) {
+            if (existingPinned.entry.failed) {
+                existingPinned.entry = this.createEntry(src, tileSize);
+            }
             existingPinned.entry.addListener(onLoaded);
             return existingPinned.entry;
         }
 
         const existingLru = this.lru.get(src);
-        if (existingLru && !existingLru.cancelled) {
+        if (existingLru && !existingLru.cancelled && !existingLru.failed) {
             existingLru.addListener(onLoaded);
             return existingLru;
         }
@@ -174,9 +207,9 @@ export class TileCache<T extends TileImageLike = HTMLImageElement> {
 
     public getCached(src: string): TileEntry<T> | undefined {
         const pinned = this.pinned.get(src);
-        if (pinned) return pinned.entry;
+        if (pinned) return !pinned.entry.cancelled && !pinned.entry.failed ? pinned.entry : undefined;
         const entry = this.lru.get(src);
-        return entry && !entry.cancelled ? entry : undefined;
+        return entry && !entry.cancelled && !entry.failed ? entry : undefined;
     }
 
     public releaseLoading(src: string, listener?: () => void): void {
@@ -205,7 +238,7 @@ export class TileCache<T extends TileImageLike = HTMLImageElement> {
 }
 
 export class BrowserTileLoader implements TileLoader<HTMLImageElement> {
-    public load(src: string, _tileSize: number, onReady: (img: HTMLImageElement) => void): TileHandle<HTMLImageElement> {
+    public load(src: string, _tileSize: number, onReady: (img: HTMLImageElement) => void, onError?: () => void): TileHandle<HTMLImageElement> {
         const img = new Image();
         img.decoding = 'async';
         let cancelled = false;
@@ -215,14 +248,22 @@ export class BrowserTileLoader implements TileLoader<HTMLImageElement> {
             onReady(img);
         };
 
+        const fail = () => {
+            if (cancelled) return;
+            img.onload = null;
+            img.onerror = null;
+            if (onError) onError();
+        };
+
         img.onload = () => {
             if (cancelled) return;
             if (typeof img.decode === 'function') {
-                img.decode().then(finish, finish);
+                img.decode().then(finish, fail);
             } else {
                 finish();
             }
         };
+        img.onerror = fail;
         img.src = src;
 
         return {
@@ -231,6 +272,7 @@ export class BrowserTileLoader implements TileLoader<HTMLImageElement> {
                 if (cancelled) return;
                 cancelled = true;
                 img.onload = null;
+                img.onerror = null;
                 img.src = '';
             },
         };

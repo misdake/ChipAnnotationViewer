@@ -512,7 +512,7 @@ export class EditorSelect extends Editor {
         switch (item.pickType) {
             case SelectType.TEXT:
                 let text = <DrawableText>item;
-                return text.validateCanvasAABB(this.canvas.getActiveProjection(), this.canvas.env.renderer, this.canvas.scene.getRenderOptions());
+                return text.validateCanvasAABB(this.canvas.getActiveProjection(), this.canvas.env.renderer, this.canvas.env.renderOptions);
             case SelectType.POLYLINE:
                 let polyline = <DrawablePolyline>item;
                 let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
@@ -595,7 +595,7 @@ export class EditorSelect extends Editor {
 
     private drawTextBounds(text: DrawableText, renderer: Renderer, proj: Projection2D) {
         renderer.setColor(text.colorString);
-        let aabb = text.validateCanvasAABB(proj, renderer, this.canvas.scene.getRenderOptions());
+        let aabb = text.validateCanvasAABB(proj, renderer, this.canvas.env.renderOptions);
         let p1 = proj.toScreen(aabb.x1, aabb.y1);
         let p2 = proj.toScreen(aabb.x2, aabb.y2);
         const minX = Math.min(p1.x, p2.x);

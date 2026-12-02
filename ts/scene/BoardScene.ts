@@ -13,13 +13,15 @@ import { Projection2D } from "./Projection2D";
  */
 export class BoardScene {
     public readonly viewport: BoardViewport;
+    private readonly onTileLoaded: () => void;
 
     private nodes: ChipNode[] = [];
     private activeNode: ChipNode = null;
     private renderOptions: RenderOptions = { rotateText: DEFAULT_RENDER_OPTIONS.rotateText };
 
-    public constructor(viewport: BoardViewport) {
+    public constructor(viewport: BoardViewport, onTileLoaded?: () => void) {
         this.viewport = viewport;
+        this.onTileLoaded = onTileLoaded || (() => {});
     }
 
     public getNodes(): readonly ChipNode[] {
@@ -55,23 +57,23 @@ export class BoardScene {
         return true;
     }
 
-    public replaceWithChip(chip: ChipContent, onTileLoaded?: () => void): ChipNode {
+    public replaceWithChip(chip: ChipContent): boolean {
         if (this.activeNode && this.activeNode.chip.name === chip.name && this.nodes.length === 1) {
-            return this.activeNode;
+            return false;
         }
         this.dispose();
         const node = new ChipNode(chip);
-        if (onTileLoaded) node.ensureTileMap(onTileLoaded);
+        node.ensureTileMap(this.onTileLoaded);
         this.nodes = [node];
         this.activeNode = node;
         this.viewport.updateBounds(this.nodes);
         this.viewport.fitAll();
-        return node;
+        return true;
     }
 
-    public addChipNode(chip: ChipContent, transform: ChipTransform = new ChipTransform(), onTileLoaded?: () => void): ChipNode {
+    public addChipNode(chip: ChipContent, transform: ChipTransform = new ChipTransform()): ChipNode {
         const node = new ChipNode(chip, transform);
-        if (onTileLoaded) node.ensureTileMap(onTileLoaded);
+        node.ensureTileMap(this.onTileLoaded);
         this.nodes.push(node);
         if (!this.activeNode) this.activeNode = node;
         this.viewport.updateBounds(this.nodes);

@@ -1,5 +1,5 @@
 import {ChipContent} from "./data/Chip";
-import {Renderer} from "./Renderer";
+import {Renderer, RenderOptions} from "./Renderer";
 import {BoardScene} from "./scene/BoardScene";
 import {BoardViewport} from "./scene/BoardViewport";
 import {ChipNode} from "./scene/ChipNode";
@@ -28,7 +28,7 @@ export class Canvas {
     private readonly renderer: Renderer;
     private readonly overlayRenderer: Renderer;
     private readonly viewport: BoardViewport;
-    public readonly scene: BoardScene;
+    private readonly scene: BoardScene;
     private readonly hooks: CanvasHooks;
 
     private width: number;
@@ -63,7 +63,7 @@ export class Canvas {
 
         this.viewport = new BoardViewport();
         this.viewport.attach(this);
-        this.scene = new BoardScene(this.viewport);
+        this.scene = new BoardScene(this.viewport, () => this.requestRender());
         this.renderer = new Renderer(this.canvasElement, this.context);
         this.overlayRenderer = new Renderer(this.overlayCanvasElement, this.overlayContext);
 
@@ -101,6 +101,9 @@ export class Canvas {
     }
     public getRotateText(): boolean {
         return this.scene.getRotateText();
+    }
+    public getRenderOptions(): RenderOptions {
+        return this.scene.getRenderOptions();
     }
     public setRotateText(rotateText: boolean): void {
         if (this.scene.setRotateText(rotateText)) {
@@ -358,17 +361,14 @@ export class Canvas {
     public readonly env: Env = new Env();
 
     public loadChip(chip: ChipContent): void {
-        const previous = this.scene.getActiveNode();
-        const previousCount = this.scene.getNodes().length;
-        if (previous && previous.chip.name === chip.name && previousCount === 1) return;
-
         this.ensureSize();
-        this.scene.replaceWithChip(chip, () => this.requestRender());
-        this.requestRender();
+        if (this.scene.replaceWithChip(chip)) {
+            this.requestRender();
+        }
     }
 
     public addChipNode(chip: ChipContent, transform: ChipTransform = new ChipTransform()): ChipNode {
-        const node = this.scene.addChipNode(chip, transform, () => this.requestRender());
+        const node = this.scene.addChipNode(chip, transform);
         this.requestRender();
         return node;
     }
@@ -523,10 +523,9 @@ export class Canvas {
             this.sceneDirty = false;
             this.renderer.clear();
             const options = this.scene.getRenderOptions();
-            const onTileLoaded = () => this.requestRender();
             for (const node of this.scene.getNodes()) {
                 if (!this.viewport.worldProjection.localAABBInScreen(node.getWorldAABB())) continue;
-                node.render(this.renderer, options, onTileLoaded);
+                node.render(this.renderer, options);
             }
         }
 

@@ -124,7 +124,7 @@ test('LRU never immediately evicts the newly inserted entry even if heavier than
 function createFakeTileLoader() {
     const loads = [];
     const loader = {
-        load(src, tileSize, onReady) {
+        load(src, tileSize, onReady, onError) {
             const record = {
                 src,
                 tileSize,
@@ -132,6 +132,10 @@ function createFakeTileLoader() {
                 complete(w = tileSize, h = tileSize) {
                     if (record.cancelled) return;
                     onReady({ naturalWidth: w, naturalHeight: h });
+                },
+                fail() {
+                    if (record.cancelled) return;
+                    if (onError) onError();
                 },
             };
             loads.push(record);
@@ -207,6 +211,41 @@ test('TileCache notifies multiple listeners and cancels shared fetch only when l
     cache.releaseLoading('chip/0/9_9.jpg', onC);
     assert.equal(e3.cancelled, true);
     assert.equal(cache.getCached('chip/0/9_9.jpg'), undefined);
+});
+
+test('TileCache evicts failed LRU tiles and retries cleanly for both LRU and pinned entries', () => {
+    const { loader, loads } = createFakeTileLoader();
+    const cache = new TileCache(16, 64 * MB, loader);
+
+    // LRU tile failure removes entry and lets next getOrLoad retry
+    let hits = 0;
+    const failedEntry = cache.getOrLoad('chip/0/3_3.jpg', 512, () => { hits++; });
+    assert.equal(loads.length, 1);
+    loads[0].fail();
+    assert.equal(failedEntry.failed, true);
+    assert.equal(cache.lruSize, 0);
+    assert.equal(cache.getCached('chip/0/3_3.jpg'), undefined);
+
+    const retried = cache.getOrLoad('chip/0/3_3.jpg', 512, () => { hits++; });
+    assert.equal(loads.length, 2);
+    assert.notEqual(retried, failedEntry);
+    loads[1].complete(512, 512);
+    assert.equal(hits, 1);
+
+    // Pinned tile failure keeps refCount intact and retries on next pin/getOrLoad
+    const p1 = cache.pin('chip/2/0_0.jpg', 512);
+    assert.equal(loads.length, 3);
+    loads[2].fail();
+    assert.equal(p1.failed, true);
+    assert.equal(cache.getPinnedRefCount('chip/2/0_0.jpg'), 1);
+
+    let pinHits = 0;
+    const p2 = cache.getOrLoad('chip/2/0_0.jpg', 512, () => { pinHits++; });
+    assert.equal(loads.length, 4);
+    assert.notEqual(p2, p1);
+    assert.equal(cache.getPinnedRefCount('chip/2/0_0.jpg'), 1);
+    loads[3].complete(512, 512);
+    assert.equal(pinHits, 1);
 });
 
 test('TileGeometry produces contiguous positive-sized tiles with shared integer edges for all 90-degree rotations', () => {

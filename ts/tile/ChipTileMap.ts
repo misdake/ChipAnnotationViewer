@@ -22,6 +22,7 @@ export class ChipTileMap {
 
     private readonly pinnedSrcs: string[] = [];
     private readonly activeLoadingSrcs: Set<string> = new Set();
+    private readonly nextLoadingSrcs: Set<string> = new Set();
     private readonly xVertices: number[] = [];
     private readonly yVertices: number[] = [];
 
@@ -54,6 +55,7 @@ export class ChipTileMap {
     }
 
     private releaseActiveLoading(): void {
+        this.nextLoadingSrcs.clear();
         if (this.activeLoadingSrcs.size === 0) return;
         for (const src of this.activeLoadingSrcs) {
             this.cache.releaseLoading(src, this.onTileLoaded);
@@ -85,6 +87,7 @@ export class ChipTileMap {
         const screenWidth = renderer.getWidth();
         const screenHeight = renderer.getHeight();
         const preloadMargin = Renderer.cssPx(100);
+        this.nextLoadingSrcs.clear();
 
         for (let i = 0; i < this.xCount; i++) {
             for (let j = 0; j < this.yCount; j++) {
@@ -94,16 +97,26 @@ export class ChipTileMap {
                 const src = `${this.baseFolder}/${this.currentZoom}/${i}_${j}.jpg`;
                 const entry = this.cache.getOrLoad(src, this.chip.tileSize, this.onTileLoaded);
                 if (entry.loaded) {
-                    this.activeLoadingSrcs.delete(src);
                     renderer.drawImage(entry.img, destRect, rotation);
                 } else {
-                    this.activeLoadingSrcs.add(src);
+                    this.nextLoadingSrcs.add(src);
                     if (isTileRectVisible(destRect, screenWidth, screenHeight, 0)) {
                         this.renderFallbackTile(renderer, i, j, destRect, rotation);
                     }
                 }
             }
         }
+
+        for (const src of this.activeLoadingSrcs) {
+            if (!this.nextLoadingSrcs.has(src)) {
+                this.cache.releaseLoading(src, this.onTileLoaded);
+            }
+        }
+        this.activeLoadingSrcs.clear();
+        for (const src of this.nextLoadingSrcs) {
+            this.activeLoadingSrcs.add(src);
+        }
+        this.nextLoadingSrcs.clear();
     }
 
     private renderFallbackTile(

@@ -6,7 +6,7 @@ import { Drawable } from "../drawable/Drawable";
 import { DEFAULT_RENDER_OPTIONS, Renderer, RenderOptions } from "../Renderer";
 import { AABB } from "../util/AABB";
 import { ChipTransform } from "./ChipTransform";
-import { AffineProjection2D, computeTileLevel } from "./Projection2D";
+import { AffineProjection2D } from "./Projection2D";
 import { BoardViewport, ViewportBoundsItem } from "./BoardViewport";
 import { ChipTileMap } from "../tile/ChipTileMap";
 
@@ -87,8 +87,10 @@ export class ChipNode implements ViewportBoundsItem {
         return aligned;
     }
 
-    public render(renderer: Renderer, options: RenderOptions, onTileLoaded: () => void): void {
-        this.ensureTileMap(onTileLoaded).render(renderer, this.projection);
+    public render(renderer: Renderer, options: RenderOptions): void {
+        if (this.tileMap) {
+            this.tileMap.render(renderer, this.projection);
+        }
         for (const polyline of this.polylines) {
             polyline.render(renderer, this.projection, options);
         }
@@ -141,10 +143,6 @@ export class ChipNode implements ViewportBoundsItem {
     public hitTestWorld(wx: number, wy: number): boolean {
         const local = this.transform.worldToLocal(wx, wy);
         return local.x >= 0 && local.x <= this.chip.width && local.y >= 0 && local.y <= this.chip.height;
-    }
-
-    public getTileLevel(): number {
-        return computeTileLevel(this.projection.getZoom(), this.chip.maxLevel);
     }
 
     public getScaleMinForViewport(): number {

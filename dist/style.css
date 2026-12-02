@@ -1323,11 +1323,14 @@ body {
 }
 
 .chip-quick-list {
+    box-sizing: border-box;
     position: absolute;
     z-index: 1200;
     top: calc(100% + 5px);
     left: 0;
-    width: min(430px, 75vw);
+    min-width: 100%;
+    width: max-content;
+    max-width: min(420px, 75vw);
     max-height: 380px;
     overflow-y: auto;
     padding: 5px 0;
@@ -1339,8 +1342,9 @@ body {
 
 .chip-quick-item {
     display: grid;
-    grid-template-columns: minmax(90px, .7fr) 1fr;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
+    gap: 14px;
     width: 100%;
     padding: 8px 14px;
     border: 0;

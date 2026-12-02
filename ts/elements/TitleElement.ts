@@ -142,7 +142,7 @@ export class TitleElement extends LitElement {
         window.addEventListener('chipannotation-new-annotation-requested', () => this.openCreateAnnotationModal());
     }
 
-    private getData(nextTitle?: string): string {
+    private getData(nextTitle?: string): AnnotationData {
         let data = this.canvas.save();
         if (nextTitle !== undefined) {
             this.annotation.title = nextTitle;
@@ -150,7 +150,7 @@ export class TitleElement extends LitElement {
             const resolved = this.getResolvedTitle().trim();
             if (resolved) this.annotation.title = resolved;
         }
-        return JSON.stringify(data);
+        return data;
     }
 
     private getResolvedTitle(): string {
@@ -175,10 +175,10 @@ export class TitleElement extends LitElement {
             return;
         }
 
-        let dataString = this.getData(nextTitle);
+        const data = this.getData(nextTitle);
         this.toast('Saving...', 'saving');
         if (this.editMode === 'create') {
-            ClientApi.createAnnotation(this.chipContent.name, this.annotation.title, dataString).then(r => {
+            ClientApi.createAnnotation(this.chipContent.name, this.annotation.title, data).then(r => {
                 Object.assign(this.annotation, r);
                 this.toast('Saved');
                 if (this.onAnnotationSaved) this.onAnnotationSaved();
@@ -190,7 +190,7 @@ export class TitleElement extends LitElement {
             });
         } else if (this.editMode === 'update') {
             const aid = this.annotation.aid;
-            ClientApi.updateAnnotation(aid, this.annotation.title, dataString).then(r => {
+            ClientApi.updateAnnotation(aid, this.annotation.title, data).then(r => {
                 Object.assign(this.annotation, r);
                 this.toast('Saved');
                 if (this.onAnnotationSaved) this.onAnnotationSaved();
@@ -257,8 +257,8 @@ export class TitleElement extends LitElement {
         try {
             let createdAid = this.createdAnnotationIdToSelect;
             if (!createdAid) {
-                const dataString = JSON.stringify(this.annotationDataToCreate || AnnotationData.dummy());
-                const created = await ClientApi.createAnnotation(this.chipContent.name, title, dataString);
+                const data = this.annotationDataToCreate || AnnotationData.dummy();
+                const created = await ClientApi.createAnnotation(this.chipContent.name, title, data);
                 createdAid = created.aid;
                 this.createdAnnotationIdToSelect = createdAid;
                 context.setPrimaryText("Retry");

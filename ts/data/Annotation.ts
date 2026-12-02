@@ -17,15 +17,17 @@ export class Annotation {
 
     //listchip may include the full content inline; selection then needs no extra request
     version?: number;
-    content?: string;
+    content?: AnnotationContentPayload;
 }
 
 export class AnnotationContent {
     aid: number;
     version: number; //Server-side content format version.
 
-    content: string;
+    content: AnnotationContentPayload;
 }
+
+export type AnnotationContentPayload = AnnotationData | Record<string, unknown>;
 
 export class AnnotationData {
     version: number = ANNOTATION_DATA_VERSION;

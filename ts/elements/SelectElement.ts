@@ -683,7 +683,7 @@ export class SelectElement extends LitElement {
             }
             if (!annotation.content) continue;
             try {
-                this.annotationContentCache.set(annotation.aid, upgradeAnnotationData(JSON.parse(annotation.content)));
+                this.annotationContentCache.set(annotation.aid, upgradeAnnotationData(annotation.content));
             } catch (error) {
                 console.warn('Could not parse annotation content', annotation.aid, error);
             }
@@ -879,11 +879,12 @@ export class SelectElement extends LitElement {
         ClientApi.getAnnotationContent(annotation.aid).then(content => {
             if (selectionVersion !== this.annotationSelectionVersion) return;
             if (this.annotation_current !== annotation) return; //chip or annotation switched while loading
-            if (content && content.content === annotation.content) return;
+            if (!content || !content.content) return;
+            if (annotation.content && JSON.stringify(content.content) === JSON.stringify(annotation.content)) return;
             if (this.isCurrentAnnotationDirty && this.isCurrentAnnotationDirty()) return;
             let data: AnnotationData;
             try {
-                data = upgradeAnnotationData(JSON.parse(content.content));
+                data = upgradeAnnotationData(content.content);
             } catch (error) {
                 console.warn('Could not parse annotation content', annotation.aid, error);
                 return;

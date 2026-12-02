@@ -2,7 +2,7 @@ import { ChipContent } from "../data/Chip";
 import { AnnotationData } from "../data/Annotation";
 import { DrawablePolyline, Point } from "../editable/DrawablePolyline";
 import { DrawableText } from "../editable/DrawableText";
-import { Drawable } from "../drawable/Drawable";
+import { Drawable } from "../editable/Drawable";
 import { DEFAULT_RENDER_OPTIONS, Renderer, RenderOptions } from "../Renderer";
 import { AABB } from "../util/AABB";
 import { ChipTransform } from "./ChipTransform";

@@ -7,7 +7,7 @@ import { Selection, SelectType } from "../scene/Selection";
 import { Env } from "../Env";
 import { Renderer } from "../Renderer";
 import { DrawableText } from "../editable/DrawableText";
-import { Drawable } from "../drawable/Drawable";
+import { Drawable } from "../editable/Drawable";
 import { EditablePick, EditableMove, EditableDeleteClone, EditableColor, editableMultiple } from "../editable/Editable";
 import { Projection2D } from "../scene/Projection2D";
 import { annotationHistory, HistoryTransaction } from "../history/AnnotationHistory";

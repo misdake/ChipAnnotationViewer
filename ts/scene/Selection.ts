@@ -1,4 +1,4 @@
-import {Drawable} from "../drawable/Drawable";
+import {Drawable} from "../editable/Drawable";
 import {DrawablePolyline} from "../editable/DrawablePolyline";
 import {DrawableText} from "../editable/DrawableText";
 

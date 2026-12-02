@@ -1,5 +1,5 @@
 import { Canvas } from "../Canvas";
-import { Drawable } from "../drawable/Drawable";
+import { Drawable } from "../editable/Drawable";
 import { DrawablePolyline, DrawablePolylinePack, Point } from "../editable/DrawablePolyline";
 import { DrawableText, DrawableTextPack } from "../editable/DrawableText";
 import { Selection, SelectType } from "../scene/Selection";

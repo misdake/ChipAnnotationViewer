@@ -6,7 +6,7 @@ import { Env } from "../Env";
 import { Renderer } from "../Renderer";
 import { Selection, SelectType } from "../scene/Selection";
 import { Ui } from "../util/Ui";
-import { Drawable } from "../drawable/Drawable";
+import { Drawable } from "../editable/Drawable";
 import { EditableColor, EditableDeleteClone, EditableMove, editableMultiple, EditablePick } from "../editable/Editable";
 import { EditorSelect } from "./EditorSelect";
 import { annotationHistory, HistoryTransaction } from "../history/AnnotationHistory";

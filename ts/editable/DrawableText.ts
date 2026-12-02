@@ -1,4 +1,4 @@
-import { Drawable } from "../drawable/Drawable";
+import { Drawable } from "./Drawable";
 import { Canvas } from "../Canvas";
 import { DEFAULT_RENDER_OPTIONS, Renderer, RenderOptions } from "../Renderer";
 import { Projection2D } from "../scene/Projection2D";

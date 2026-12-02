@@ -12,7 +12,7 @@ import {Editor, UsageType} from "./editors/Editor";
 import {EditorName} from "./editors/Editors";
 import {Env} from "./Env";
 import {AABB} from "./util/AABB";
-import {Drawable} from "./drawable/Drawable";
+import {Drawable} from "./editable/Drawable";
 
 export interface CanvasHooks {
     onDragStateChange?: (dragging: boolean) => void;

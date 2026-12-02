@@ -1,6 +1,6 @@
 import {Canvas} from "../Canvas";
 import {Selection, SelectType} from "../scene/Selection";
-import {Drawable} from "../drawable/Drawable";
+import {Drawable} from "./Drawable";
 import {AABB} from "../util/AABB";
 
 export interface EditablePick {

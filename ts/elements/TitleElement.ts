@@ -9,7 +9,7 @@ import { AppModal, AppModalContext } from '../util/AppModal';
 import { Selection, SelectType } from '../scene/Selection';
 import { DrawablePolyline } from '../editable/DrawablePolyline';
 import { DrawableText } from '../editable/DrawableText';
-import { Drawable } from '../drawable/Drawable';
+import { Drawable } from '../editable/Drawable';
 import { AABB } from '../util/AABB';
 
 type ShareFocusMode = 'none' | 'annotation' | 'selection' | 'view';

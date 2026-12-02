@@ -1,13 +1,13 @@
 import { customElement, html, LitElement, property, TemplateResult } from "lit-element";
-import { DrawableText } from "./DrawableText";
+import { DrawableText } from "../editable/DrawableText";
 import { Canvas } from "../Canvas";
 import { Renderer } from "../Renderer";
 import { alphaOf, rgbOf } from "../util/Color";
-import "../elements/ColorAlphaElement"
-import "../elements/NumberInputElement"
-import "../elements/TextInputElement"
-import "../elements/SizeInputElement"
-import "../elements/TriStateCheckboxElement"
+import "./ColorAlphaElement"
+import "./NumberInputElement"
+import "./TextInputElement"
+import "./SizeInputElement"
+import "./TriStateCheckboxElement"
 import { getUnifiedValue } from "../util/MultiSelect";
 import { cloneIcon, deleteIcon, linkIcon } from "../util/Icons";
 import { DeleteConfirmation } from "../util/DeleteConfirmation";

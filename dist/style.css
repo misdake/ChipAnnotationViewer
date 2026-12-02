@@ -1677,6 +1677,50 @@ body {
     color: var(--filter-tone);
 }
 
+.chipRotateCell {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+}
+
+.chipRotateCell .topBarIconButton:first-child {
+    margin-left: 0;
+}
+
+.chipRotateTextToggle {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 29px;
+    margin-left: 4px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--panel-2);
+    color: var(--text-secondary);
+    font-size: 11px;
+    white-space: nowrap;
+    user-select: none;
+    cursor: pointer;
+}
+
+.chipRotateTextToggle:hover:not(.disabled) {
+    border-color: var(--primary-color);
+    color: var(--ink);
+}
+
+.chipRotateTextToggle.disabled {
+    opacity: .45;
+    cursor: default;
+}
+
+.chipRotateTextToggle input {
+    margin: 0;
+    accent-color: var(--brand);
+    cursor: inherit;
+}
+
 .recentUpdatesCell {
     flex: 0 0 auto;
 }

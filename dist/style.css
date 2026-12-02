@@ -1144,7 +1144,7 @@ input.linkUrlInput {
 }
 /* Professional editor workspace ------------------------------------------------ */
 :root {
-    --editor-top: 58px;
+    --editor-top: 45px;
     --editor-tools: 46px;
     --editor-inspector: 294px;
     --editor-status: 30px;
@@ -1194,7 +1194,8 @@ body {
 #topBar,
 #toolRail,
 #propertyPanel,
-#cameraPanel {
+#cameraPanel,
+.mobileUtilityPanel {
     box-sizing: border-box;
     border: 1px solid rgba(82, 126, 194, .28);
     background: rgba(14, 25, 43, .68);
@@ -1216,9 +1217,8 @@ body {
 }
 
 #selectPanel {
-    flex: 1 1 640px;
+    flex: 1 1 auto;
     min-width: 280px;
-    max-width: 640px;
 }
 
 #selectPanel>select-element {
@@ -1227,8 +1227,8 @@ body {
 }
 
 #selectPanel>select-element>.workspace-selectors {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    display: flex;
+    align-items: center;
     gap: 10px;
     padding: 0;
     border: 0;
@@ -1240,6 +1240,7 @@ body {
 }
 
 .selector-field {
+    flex: 0 1 auto;
     min-width: 0;
 }
 
@@ -1254,11 +1255,6 @@ body {
     text-transform: uppercase;
 }
 
-.selector-field-label {
-    display: block;
-    margin: 0 0 3px;
-}
-
 .selector-control {
     display: flex;
     min-width: 0;
@@ -1267,15 +1263,19 @@ body {
 .chip-picker,
 .annotation-picker {
     position: relative;
-    flex: 1 1 auto;
+    flex: 1 1 260px;
+    width: 260px;
+    max-width: 260px;
     min-width: 0;
 }
 
-.chip-picker input[type="search"] {
+.chip-picker input[type="search"],
+.annotation-picker input.annotation-picker-trigger {
     box-sizing: border-box;
     width: 100%;
+    min-width: 0;
     height: 29px;
-    padding: 0 28px 0 9px;
+    padding: 0 9px;
     border: 1px solid var(--line);
     border-radius: 5px;
     outline: 0;
@@ -1289,11 +1289,24 @@ body {
     display: none;
 }
 
-.chip-picker input[type="search"]:focus {
+.picker-has-clear input,
+.picker-has-secondary input {
+    padding-right: 28px;
+}
+
+.picker-has-clear.picker-has-secondary input {
+    padding-right: 52px;
+}
+
+.chip-picker input[type="search"]:focus,
+.annotation-picker-trigger:focus,
+.annotation-picker-trigger[aria-expanded="true"],
+.annotation-picker-trigger.annotation-picker-editing {
     border-color: var(--brand);
     box-shadow: 0 0 0 2px rgba(79, 140, 255, .15);
 }
 
+.picker-inline-button,
 .chip-search-clear {
     position: absolute;
     top: 50%;
@@ -1308,16 +1321,36 @@ body {
     border-radius: 4px;
     background: transparent;
     color: var(--ink-muted);
+    opacity: .38;
     transform: translateY(-50%);
     cursor: pointer;
+    transition: opacity .15s ease, color .15s ease, background-color .15s ease;
 }
 
+.picker-has-clear .picker-inline-secondary {
+    right: 27px;
+}
+
+.picker-inline-button svg,
 .chip-search-clear svg {
     width: 13px;
     height: 13px;
 }
 
-.chip-search-clear:hover {
+.chip-picker:hover .picker-inline-button,
+.annotation-picker:hover .picker-inline-button,
+.picker-inline-button:focus-visible,
+.chip-picker:hover .chip-search-clear,
+.annotation-picker:hover .chip-search-clear,
+.chip-search-clear:focus-visible {
+    opacity: 1;
+}
+
+.picker-inline-button:hover,
+.picker-inline-button:focus-visible,
+.chip-search-clear:hover,
+.chip-search-clear:focus-visible {
+    outline: 0;
     color: var(--primary-color);
     background: rgba(59, 130, 246, .12);
 }
@@ -1392,18 +1425,6 @@ body {
 
 #annotationSelect,
 .annotation-picker-trigger {
-    box-sizing: border-box;
-    width: 100%;
-    min-width: 0;
-    height: 29px;
-    padding: 0 28px 0 9px;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    outline: 0;
-    background: var(--panel-2);
-    color: var(--ink);
-    font: inherit;
-    font-size: 12px;
     line-height: 27px;
     text-align: left;
     overflow: hidden;
@@ -1412,10 +1433,20 @@ body {
     cursor: pointer;
 }
 
-.annotation-picker-trigger:focus,
-.annotation-picker-trigger[aria-expanded="true"] {
-    border-color: var(--brand);
-    box-shadow: 0 0 0 2px rgba(79, 140, 255, .15);
+.annotation-picker-trigger:not(.annotation-picker-editing) {
+    user-select: none;
+    -webkit-user-select: none;
+    caret-color: transparent;
+}
+
+.annotation-picker-trigger:not(.annotation-picker-editing)::selection {
+    background: transparent;
+    color: inherit;
+}
+
+.annotation-picker-trigger.annotation-picker-editing {
+    cursor: text;
+    text-overflow: clip;
 }
 
 .annotation-picker-trigger:disabled {
@@ -1647,10 +1678,10 @@ body {
 }
 
 .recentUpdatesCell {
-    align-self: end;
+    flex: 0 0 auto;
 }
 
-.recentUpdatesFab {
+.mobileUtilityPanel {
     display: none;
 }
 
@@ -1756,42 +1787,57 @@ body {
         display: none;
     }
 
-    .recentUpdatesFab {
+    .mobileUtilityPanel {
         position: fixed;
         z-index: 1000;
-        top: 10px;
-        right: 10px;
+        top: 0;
+        right: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        padding: 5px;
+        border-top: 0;
+        border-right: 0;
+        border-radius: 0 0 0 9px;
+    }
+
+    .mobileUtilityButton {
+        box-sizing: border-box;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         width: 32px;
         height: 32px;
-        padding: 6px;
-        border: 1px solid transparent;
+        padding: 0;
+        border: 1px solid var(--line);
         border-radius: 6px;
-        background: var(--brand);
-        color: #fff;
+        background: var(--panel-2);
+        color: var(--ink);
         cursor: pointer;
     }
 
-    .recentUpdatesFab svg {
+    .mobileUtilityButton svg {
         display: block;
-        width: 16px;
-        height: 16px;
+        width: 15px;
+        height: 15px;
     }
 
-    .recentUpdatesFab:hover {
+    .mobileUtilityButton:hover {
+        border-color: var(--primary-color);
+        color: var(--primary-color);
+    }
+
+    .mobileUtilityButton.mobileUtilityRecent {
+        border-color: transparent;
+        background: var(--brand);
+        color: #fff;
+    }
+
+    .mobileUtilityButton.mobileUtilityRecent:hover {
+        border-color: transparent;
         background: var(--brand-hover);
+        color: #fff;
     }
-}
-
-.chipBrowseButton {
-    color: #fff;
-}
-
-.chipBrowseButton svg {
-    width: 15px;
-    height: 15px;
 }
 
 .commentButton {
@@ -2099,104 +2145,15 @@ button.advanced-chip-row.selected {
 }
 
 #annotationTitle {
-    flex: 0 1 420px;
-    min-width: 250px;
-    max-width: 440px;
+    flex: 0 0 auto;
     margin-left: auto;
 }
 
 #annotationTitle>title-element {
     display: flex;
     justify-content: flex-end;
-    align-items: flex-end;
+    align-items: center;
     gap: 8px;
-}
-
-#annotationTitle .annotationTitleDisplay {
-    flex: 1 1 auto;
-    min-width: 0;
-    height: 29px;
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 4px;
-    margin-right: 4px;
-}
-
-#annotationTitle .annotationTitleDisplay:last-child {
-    margin-right: 0;
-}
-
-#annotationTitle .annotationTitleText {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--ink);
-    font-size: 16px;
-    font-weight: 600;
-    line-height: 29px;
-    letter-spacing: -.01em;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-#annotationTitle .annotationTitleRenameButton {
-    flex: 0 0 24px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: 1px solid transparent;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--ink-muted);
-    opacity: .38;
-    cursor: pointer;
-    transition: opacity .15s ease, border-color .15s ease, background-color .15s ease, color .15s ease;
-}
-
-#annotationTitle .annotationTitleRenameButton svg {
-    width: 13px;
-    height: 13px;
-}
-
-#annotationTitle .annotationTitleField:hover .annotationTitleRenameButton,
-#annotationTitle .annotationTitleRenameButton:focus-visible {
-    opacity: 1;
-}
-
-#annotationTitle .annotationTitleRenameButton:hover,
-#annotationTitle .annotationTitleRenameButton:focus-visible {
-    border-color: var(--line);
-    outline: 0;
-    background: rgba(79, 140, 255, .14);
-    color: var(--ink);
-}
-
-#annotationTitle .annotationTitleField {
-    flex: 1 1 360px;
-    min-width: 0;
-}
-
-#annotationTitle .annotationTitleField input {
-    box-sizing: border-box;
-    flex: 1 1 auto;
-    min-width: 0;
-    height: 29px;
-    padding: 0 9px;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    outline: 0;
-    background: var(--panel-2);
-    color: var(--ink);
-    font: inherit;
-    font-size: 12px;
-}
-
-#annotationTitle .annotationTitleField input:focus {
-    border-color: var(--brand);
-    box-shadow: 0 0 0 2px rgba(79, 140, 255, .15);
 }
 
 #annotationTitle .loginInput {
@@ -2712,7 +2669,7 @@ button.advanced-chip-row.selected {
     right: auto;
     bottom: 0;
     left: 0;
-    max-width: none;
+    max-width: 100%;
     padding: 4px 6px;
     border: 1px solid rgba(82, 126, 194, .32);
     border-radius: 0 9px 0 0;
@@ -2748,6 +2705,7 @@ button.advanced-chip-row.selected {
 }
 
 .zoomButton {
+    flex: 0 0 auto;
     display: inline-flex;
     width: 29px;
     height: 29px;
@@ -2763,16 +2721,21 @@ button.advanced-chip-row.selected {
 
 .zoomSlider {
     display: block;
+    flex: 0 1 140px;
     width: 140px;
+    min-width: 0;
+    max-width: 140px;
 }
 
 .zoomText {
+    flex: 0 0 auto;
     width: 52px;
     color: var(--ink-muted);
     font-size: 11px;
 }
 
 .viewButton {
+    flex: 0 0 auto;
     min-width: 44px;
     height: 29px;
     padding: 0 7px;
@@ -2780,6 +2743,12 @@ button.advanced-chip-row.selected {
     border-radius: 5px;
     background: var(--panel-2);
     font-size: 11px;
+}
+
+@media (max-width: 300px) {
+    .zoomSlider {
+        display: none;
+    }
 }
 
 #toast {
@@ -2880,7 +2849,7 @@ body.comments-panel-visible #toast {
     #topBar {
         display: block;
         inset: 0 auto auto 0;
-        width: min(300px, 100vw);
+        width: min(300px, calc(100vw - 52px));
         height: auto;
         padding: 7px;
         border-radius: 0 0 9px 0;
@@ -2900,6 +2869,7 @@ body.comments-panel-visible #toast {
 
     #selectPanel>select-element>.workspace-selectors {
         box-sizing: border-box;
+        display: grid;
         grid-template-columns: minmax(0, 1fr);
         gap: 6px;
         width: 100%;
@@ -2908,23 +2878,11 @@ body.comments-panel-visible #toast {
     #selectPanel .selector-field {
         width: 100%;
     }
-}
 
-@media (max-width: 720px) {
-    :root {
-        --editor-inspector: 0px;
-    }
-
-    #propertyPanel {
-        display: none;
-    }
-
-    #toolRail {
-        left: 0;
-    }
-
-    #cameraPanel {
-        right: auto;
-        left: 0;
+    #selectPanel .chip-picker,
+    #selectPanel .annotation-picker {
+        flex: 1 1 auto;
+        width: auto;
+        max-width: none;
     }
 }

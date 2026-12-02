@@ -1,10 +1,9 @@
 import { customElement, html, LitElement, property } from 'lit-element';
-import { Annotation, AnnotationData } from '../data/Annotation';
+import { Annotation } from '../data/Annotation';
 import { ChipContent } from '../data/Chip';
 import { Canvas } from '../Canvas';
 import { ClientApi } from '../data/ClientApi';
-import { HttpError } from '../util/NetUtil';
-import { deleteIcon, renameIcon, saveIcon } from '../util/Icons';
+import { recentUpdatesIcon } from '../util/Icons';
 import { notifyToast, ToastKind } from '../util/Toast';
 import { AppModal, AppModalContext } from '../util/AppModal';
 import { Selection, SelectType } from '../layers/Selection';
@@ -23,27 +22,9 @@ export class TitleElement extends LitElement {
     @property()
     annotation: Annotation;
     @property()
-    titleValue: string = '';
-    @property()
     canvas: Canvas;
     @property()
-    editMode: 'none' | 'create' | 'update' = 'none';
-    @property({ type: Boolean })
-    canCreate: boolean = false;
-    @property({ type: Boolean })
-    creatingFromScratch: boolean = false;
-    @property({ type: Boolean })
-    dirty: boolean = false;
-    @property()
-    getCreateAnnotationData: () => AnnotationData;
-    @property()
-    onAnnotationChanged: (title: string) => void;
-    @property()
-    onAnnotationSaved: () => void;
-    @property()
-    canDiscardCurrentAnnotation: () => boolean;
-    @property()
-    onAnnotationCreated: (annotation?: Annotation, data?: AnnotationData) => void;
+    onOpenRecentUpdates: () => void;
     @property()
     onUserChange: (userId: number, userName: string) => void;
 
@@ -51,17 +32,15 @@ export class TitleElement extends LitElement {
     userName: string;
     @property()
     menuOpen: boolean = false;
-    @property({ type: Boolean })
-    editingTitle: boolean = false;
 
     userId: number;
-    private titleBeforeRename: string = '';
-    private createdAnnotationIdToSelect = 0;
-    private annotationDataToCreate: AnnotationData = null;
     private readonly closeUserMenuOnOutsideClick = (event: PointerEvent) => {
         if (!this.menuOpen || this.contains(event.target as Node)) return;
         this.menuOpen = false;
         this.hideControlsHint();
+    };
+    private readonly onOpenShareEvent = () => {
+        this.openShareModal();
     };
 
     private hideControlsHint() {
@@ -89,23 +68,12 @@ export class TitleElement extends LitElement {
 
     disconnectedCallback(): void {
         document.removeEventListener('pointerdown', this.closeUserMenuOnOutsideClick);
+        window.removeEventListener('chipannotation-open-share', this.onOpenShareEvent);
         this.hideControlsHint();
         super.disconnectedCallback();
     }
     private toast(message: string, kind: ToastKind = "success") {
         notifyToast(message, kind);
-    }
-
-    private notifyAnnotationCreated(aid: number) {
-        window.dispatchEvent(new CustomEvent<number>("chipannotation-annotation-created", { detail: aid }));
-    }
-
-    private notifyAnnotationDeleted(aid: number) {
-        window.dispatchEvent(new CustomEvent<number>("chipannotation-annotation-deleted", { detail: aid }));
-    }
-
-    private notifyAnnotationUpdated(aid: number) {
-        window.dispatchEvent(new CustomEvent<number>("chipannotation-annotation-updated", { detail: aid }));
     }
 
     private getLogin() {
@@ -139,199 +107,7 @@ export class TitleElement extends LitElement {
             }
             ClientApi.closeAllLoginTabs();
         });
-        window.addEventListener('chipannotation-new-annotation-requested', () => this.openCreateAnnotationModal());
-    }
-
-    private getData(nextTitle?: string): AnnotationData {
-        let data = this.canvas.save();
-        if (nextTitle !== undefined) {
-            this.annotation.title = nextTitle;
-        } else {
-            const resolved = this.getResolvedTitle().trim();
-            if (resolved) this.annotation.title = resolved;
-        }
-        return data;
-    }
-
-    private getResolvedTitle(): string {
-        const inputTitle = this.querySelector('#inputTitle') as HTMLInputElement;
-        if (inputTitle) return inputTitle.value;
-        if (this.titleValue !== undefined && this.titleValue !== null) return this.titleValue;
-        return this.annotation ? (this.annotation.title || '') : '';
-    }
-
-    private uploadAnnotation() {
-        if (!this.chipContent || !this.annotation) return;
-
-        if (!this.userId) {
-            this.onClickLogin();
-            return;
-        }
-        if (this.editMode === 'none') return;
-
-        const nextTitle = this.getResolvedTitle().trim();
-        if (!nextTitle) {
-            this.toast('Title cannot be empty', 'warning');
-            return;
-        }
-
-        const data = this.getData(nextTitle);
-        this.toast('Saving...', 'saving');
-        if (this.editMode === 'create') {
-            ClientApi.createAnnotation(this.chipContent.name, this.annotation.title, data).then(r => {
-                Object.assign(this.annotation, r);
-                this.toast('Saved');
-                if (this.onAnnotationSaved) this.onAnnotationSaved();
-                if (this.onAnnotationCreated) this.onAnnotationCreated();
-                this.notifyAnnotationCreated(r.aid);
-            }).catch(e => {
-                console.log('createAnnotation error:', e);
-                this.toast('Save failed', 'warning');
-            });
-        } else if (this.editMode === 'update') {
-            const aid = this.annotation.aid;
-            ClientApi.updateAnnotation(aid, this.annotation.title, data).then(r => {
-                Object.assign(this.annotation, r);
-                this.toast('Saved');
-                if (this.onAnnotationSaved) this.onAnnotationSaved();
-                this.notifyAnnotationUpdated(r.aid);
-            }).catch(e => {
-                console.log('updateAnnotation error:', e);
-                if (e instanceof HttpError && e.status === 404 && aid > 0) {
-                    window.dispatchEvent(new CustomEvent('chipannotation-annotation-missing', { detail: aid }));
-                    return;
-                }
-                this.toast('Save failed', 'warning');
-            });
-        }
-    }
-
-    private openCreateAnnotationModal() {
-        if (!this.canCreate || !this.chipContent) return;
-        if (!this.creatingFromScratch && this.canDiscardCurrentAnnotation && !this.canDiscardCurrentAnnotation()) return;
-
-        this.createdAnnotationIdToSelect = 0;
-        this.annotationDataToCreate = this.getCreateAnnotationData
-            ? this.getCreateAnnotationData()
-            : AnnotationData.dummy();
-        const temporaryItemCount = (this.annotationDataToCreate.polylines || []).length
-            + (this.annotationDataToCreate.texts || []).length;
-        AppModal.open({
-            title: "New Annotation",
-            ariaLabel: "New Annotation",
-            body: temporaryItemCount > 0 ? html`
-                <div class="createAnnotationDraftNotice">
-                    ${temporaryItemCount} temporary item${temporaryItemCount === 1 ? '' : 's'} will be included.
-                </div>` : html``,
-            input: {
-                label: "Title",
-                required: true,
-            },
-            primaryText: "Create",
-            onSubmit: context => this.confirmCreateAnnotation(context),
-            onInputChange: (_value, context) => {
-                if (!this.createdAnnotationIdToSelect) return;
-                this.createdAnnotationIdToSelect = 0;
-                context.setPrimaryText("Create");
-            },
-            onCancel: () => {
-                this.createdAnnotationIdToSelect = 0;
-                this.annotationDataToCreate = null;
-            },
-        });
-    }
-
-    private async confirmCreateAnnotation(context: AppModalContext): Promise<boolean> {
-        if (!this.canCreate || !this.chipContent) return false;
-
-        const title = context.inputValue;
-        if (!title) {
-            context.setStatus("Enter a title before creating.");
-            context.input?.focus({ preventScroll: true });
-            return false;
-        }
-
-        context.setPrimaryDisabled(true);
-        context.setStatus("Creating...", "saving");
-
-        try {
-            let createdAid = this.createdAnnotationIdToSelect;
-            if (!createdAid) {
-                const data = this.annotationDataToCreate || AnnotationData.dummy();
-                const created = await ClientApi.createAnnotation(this.chipContent.name, title, data);
-                createdAid = created.aid;
-                this.createdAnnotationIdToSelect = createdAid;
-                context.setPrimaryText("Retry");
-            }
-
-            const annotations = await ClientApi.listAnnotationByChip(this.chipContent.name);
-            const listed = annotations && annotations.find(annotation => annotation.aid === createdAid);
-            if (!listed) throw new Error("Created annotation was not returned by the annotation list");
-
-            this.toast("Created");
-            if (this.onAnnotationCreated) {
-                const data = this.annotationDataToCreate || AnnotationData.dummy();
-                this.onAnnotationCreated(listed, data);
-            }
-            this.notifyAnnotationCreated(createdAid);
-            this.annotationDataToCreate = null;
-            return true;
-        } catch (e) {
-            console.log("createAnnotation error:", e);
-            context.setStatus(
-                this.createdAnnotationIdToSelect
-                    ? "Created, but list reload failed. Retry to select it."
-                    : "Create failed. Check login or network, then retry."
-            );
-            this.toast("Create failed", "warning");
-            context.setPrimaryDisabled(false);
-            return false;
-        }
-    }
-
-    private openDeleteAnnotationModal() {
-        if (!this.annotation || this.annotation.aid <= 0 || this.annotation.userId !== this.userId) return;
-
-        const title = this.annotation.title || 'untitled';
-        AppModal.open({
-            title: "Delete Annotation",
-            ariaLabel: "Delete Annotation",
-            input: {
-                label: "Type DELETE to confirm:",
-                required: true,
-                confirmText: "DELETE",
-            },
-            primaryText: "Delete Permanently",
-            primaryClassName: "deleteAnnotationSubmit",
-            body: html`
-                <p class="deleteAnnotationWarning">Warning: this permanently deletes the annotation.</p>
-                <p class="deleteAnnotationWarning">This action cannot be undone. The annotation data cannot be recovered from this viewer.</p>
-                <p class="deleteAnnotationTarget">Annotation: <strong>${title}</strong></p>
-            `,
-            onSubmit: context => this.confirmDeleteAnnotation(context),
-        });
-    }
-
-    private async confirmDeleteAnnotation(context: AppModalContext): Promise<boolean> {
-        if (!this.annotation || this.annotation.aid <= 0 || this.annotation.userId !== this.userId) return false;
-        if (!context.input || context.input.value !== "DELETE") return false;
-
-        const aid = this.annotation.aid;
-        context.setPrimaryDisabled(true);
-        context.setStatus("Deleting...", "saving");
-        try {
-            const deleted = await ClientApi.deleteAnnotation(aid);
-            if (!deleted) throw new Error('Delete annotation rejected');
-            this.toast('Deleted', 'warning');
-            this.notifyAnnotationDeleted(aid);
-            return true;
-        } catch (e) {
-            console.log('deleteAnnotation error:', e);
-            context.setStatus("Delete failed. Check login or network, then retry.");
-            this.toast('Delete failed', 'warning');
-            context.setPrimaryDisabled(false);
-            return false;
-        }
+        window.addEventListener('chipannotation-open-share', this.onOpenShareEvent);
     }
 
     private onClickLogin() {
@@ -592,83 +368,15 @@ export class TitleElement extends LitElement {
         });
     }
 
-    protected updated(changedProperties: Map<PropertyKey, unknown>): void {
-        super.updated(changedProperties);
-        if (changedProperties.has('annotation') || changedProperties.has('editMode')) {
-            this.editingTitle = false;
+    private openRecentUpdates() {
+        if (this.onOpenRecentUpdates) {
+            this.onOpenRecentUpdates();
+            return;
         }
-    }
-
-    private startRename() {
-        if (this.editMode === 'none') return;
-        const current = this.titleValue !== undefined && this.titleValue !== null
-            ? this.titleValue
-            : (this.annotation ? (this.annotation.title || '') : '');
-        this.titleBeforeRename = current;
-        this.editingTitle = true;
-        this.updateComplete.then(() => {
-            const input = this.querySelector('#inputTitle') as HTMLInputElement;
-            if (input) {
-                input.focus();
-                input.select();
-            }
-        });
-    }
-
-    private commitRename() {
-        if (!this.editingTitle) return;
-        const input = this.querySelector('#inputTitle') as HTMLInputElement;
-        if (input) {
-            const trimmed = input.value.trim();
-            if (!trimmed) {
-                this.editingTitle = false;
-                this.titleValue = this.titleBeforeRename;
-                if (this.onAnnotationChanged) {
-                    this.onAnnotationChanged(this.titleBeforeRename);
-                }
-                this.toast('Title cannot be empty', 'warning');
-                return;
-            }
-            this.titleValue = trimmed;
-            if (this.onAnnotationChanged) {
-                this.onAnnotationChanged(trimmed);
-            }
-        }
-        this.editingTitle = false;
-    }
-
-    private cancelRename() {
-        if (!this.editingTitle) return;
-        this.editingTitle = false;
-        this.titleValue = this.titleBeforeRename;
-        if (this.onAnnotationChanged) {
-            this.onAnnotationChanged(this.titleBeforeRename);
-        }
-    }
-
-    private onTitleInput(event: Event) {
-        const value = (event.target as HTMLInputElement).value;
-        this.titleValue = value;
-        if (this.onAnnotationChanged) this.onAnnotationChanged(value);
-    }
-
-    private onTitleKeyDown(event: KeyboardEvent) {
-        if (event.key === 'Enter') {
-            event.preventDefault();
-            this.commitRename();
-        } else if (event.key === 'Escape') {
-            event.preventDefault();
-            this.cancelRename();
-        }
-        if (!(event.ctrlKey || event.metaKey)) {
-            event.stopPropagation();
-        }
+        window.dispatchEvent(new CustomEvent('chipannotation-open-recent-updates'));
     }
 
     render() {
-        let title = '';
-        if (this.annotation) title = this.titleValue !== undefined && this.titleValue !== null ? this.titleValue : (this.annotation.title || '');
-
         const projectLinks = html`
             <div class="userMenuLinks" aria-label="Project links">
                 <a href="https://github.com/misdake/ChipAnnotationViewer" target="_blank" rel="noopener" title="GitHub" aria-label="GitHub"><img src="res/github.png" alt=""></a>
@@ -693,48 +401,11 @@ export class TitleElement extends LitElement {
                     ${projectLinks}
                 </div>
             </div>`;
-        const canEdit = this.editMode !== 'none';
-        const hasAnnotation = !!this.annotation && this.annotation.aid > 0;
-        const canDelete = this.editMode === 'update'
-            && hasAnnotation
-            && this.annotation.userId === this.userId;
-        const buttonLine = canEdit
-            ? html`
-                <button id="buttonSaveAnnotation" class="topBarIconButton saveAnnotationButton" ?disabled="${!this.dirty || !title.trim()}" @click="${() => this.uploadAnnotation()}" title="Save Annotation (Ctrl+S)" aria-label="Save Annotation">${saveIcon}</button>
-                ${canDelete
-                    ? html`<button class="topBarIconButton deleteAnnotationButton" @click="${() => this.openDeleteAnnotationModal()}" title="Delete Annotation" aria-label="Delete Annotation">${deleteIcon}</button>`
-                    : html``}
-            `
-            : html``;
-        const displayTitle = title || 'untitled';
-        const titleRow = canEdit || hasAnnotation
-            ? html`
-                <div class="selector-field annotationTitleField">
-                    <span class="selector-field-label ui-section-label">Title</span>
-                    <span class="selector-control">
-                        ${this.editingTitle && canEdit ? html`
-                            <input id="inputTitle" type="text" .value=${title}
-                                @input="${(event: Event) => this.onTitleInput(event)}"
-                                @keydown="${(event: KeyboardEvent) => this.onTitleKeyDown(event)}"
-                                @blur="${() => this.commitRename()}">
-                        ` : html`
-                            <div class="annotationTitleDisplay">
-                                <span class="annotationTitleText" title=${displayTitle}>${displayTitle}</span>
-                                ${canEdit ? html`
-                                    <button id="buttonRenameAnnotation" type="button" class="annotationTitleRenameButton"
-                                        title="Rename annotation" aria-label="Rename annotation"
-                                        @click=${() => this.startRename()}>${renameIcon}</button>
-                                ` : html``}
-                            </div>
-                        `}
-                        ${buttonLine}
-                    </span>
-                </div>
-            `
-            : html``;
 
         return html`
-            ${titleRow}
+            <div class="recentUpdatesCell">
+                <button class="topBarIconButton recentUpdatesButton" title="Recent updates" aria-label="Recent updates" @click=${() => this.openRecentUpdates()}>${recentUpdatesIcon}<span>Recent</span></button>
+            </div>
             <div class="loginInput">
                 <div id="loginMenu" class="loginControl">${loginControl}</div>
             </div>

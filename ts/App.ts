@@ -25,9 +25,6 @@ import {annotationHistory} from "./history/AnnotationHistory";
 import {notifyToast, ToastDetail} from "./util/Toast";
 import {commentsPanel} from "./comments/CommentsPanel";
 
-let url_string = window.location.href;
-let url = new URL(url_string);
-let isReadOnly = !!url.searchParams.get("readonly");
 const editorLayoutMedia = window.matchMedia("(min-width: 900px)");
 let isEditingEnabled = false;
 let isScratchEditing = false;
@@ -218,7 +215,7 @@ class App {
     }
 
     private ownsCurrentAnnotation(): boolean {
-        return !isReadOnly && !!this.annotation && this.userId > 0
+        return !!this.annotation && this.userId > 0
             && this.annotation.aid > 0 && this.annotation.userId === this.userId;
     }
 
@@ -381,42 +378,55 @@ class App {
 
     private refresh() {
         const editMode = this.getEditMode();
-        const showCreateAnnotation = editorLayoutMedia.matches && !isReadOnly && !!this.chipContent;
+        const hasSelectedAnnotation = this.hasSelectedAnnotation();
+        const showCreateAnnotation = editorLayoutMedia.matches && !!this.chipContent && !hasSelectedAnnotation;
         const canCreate = showCreateAnnotation && this.userId > 0;
         const highlightCreateAnnotation = showCreateAnnotation && this.hasScratchData();
         const selectElement = document.querySelector('select-element') as HTMLElement & {
+            canvas?: Canvas;
+            userId?: number;
+            titleValue?: string;
+            editMode?: 'none' | 'create' | 'update';
+            creatingFromScratch?: boolean;
+            dirty?: boolean;
             showCreateAnnotation?: boolean;
             canCreateAnnotation?: boolean;
             highlightCreateAnnotation?: boolean;
+            getCreateAnnotationData?: () => AnnotationData;
+            onAnnotationChanged?: (title: string) => void;
+            onAnnotationSaved?: () => void;
+            onAnnotationCreated?: (annotation?: Annotation, data?: AnnotationData) => void;
+            openRecentUpdates?: () => void;
         };
         if (selectElement) {
+            selectElement.canvas = canvas;
+            selectElement.userId = this.userId;
+            selectElement.titleValue = this.annotationTitleDraft;
+            selectElement.editMode = editMode;
+            selectElement.creatingFromScratch = this.isScratchDocument();
+            selectElement.dirty = this.documentDirty;
             selectElement.showCreateAnnotation = showCreateAnnotation;
             selectElement.canCreateAnnotation = canCreate;
             selectElement.highlightCreateAnnotation = highlightCreateAnnotation;
+            selectElement.getCreateAnnotationData = () => this.getNewAnnotationData();
+            selectElement.onAnnotationChanged = (title: string) => this.onAnnotationTitleChanged(title);
+            selectElement.onAnnotationSaved = () => {
+                this.annotationTitleDraft = this.annotation ? (this.annotation.title || '') : '';
+                this.markDocumentClean();
+            };
+            selectElement.onAnnotationCreated = (created?: Annotation, data?: AnnotationData) => {
+                this.allowNextDocumentDiscard = true;
+                if (created && created.aid > 0 && data) {
+                    this.promotedAnnotationData.set(created.aid, data);
+                }
+            };
         }
         render(html`
             <title-element 
                 .canvas="${canvas}"
                 .chipContent="${this.chipContent}"
                 .annotation="${this.annotation}"
-                .titleValue=${this.annotationTitleDraft}
-                .editMode="${editMode}"
-                .canCreate=${canCreate}
-                .creatingFromScratch=${this.isScratchDocument()}
-                .dirty=${this.documentDirty}
-                .getCreateAnnotationData=${() => this.getNewAnnotationData()}
-                .onAnnotationChanged=${(title: string) => this.onAnnotationTitleChanged(title)}
-                .onAnnotationSaved=${() => {
-                    this.annotationTitleDraft = this.annotation ? (this.annotation.title || '') : '';
-                    this.markDocumentClean();
-                }}
-                .canDiscardCurrentAnnotation=${() => this.confirmDiscardCurrentDocument()}
-                .onAnnotationCreated=${(created?: Annotation, data?: AnnotationData) => {
-                    this.allowNextDocumentDiscard = true;
-                    if (created && created.aid > 0 && data) {
-                        this.promotedAnnotationData.set(created.aid, data);
-                    }
-                }}
+                .onOpenRecentUpdates=${() => selectElement?.openRecentUpdates?.()}
                 .onUserChange=${(userId: number, userName: string) => this.onUserChange(userId, userName)}
             ></title-element>
         `, document.getElementById("annotationTitle"));

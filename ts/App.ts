@@ -279,6 +279,7 @@ class App {
                 .onSelectChip=${(chip: Chip) => this.onSelectChip(chip)}
                 .onSelectChipContent=${(chipContent: ChipContent, sharedFocus?: SharedChipFocus) => this.onSelectChipContent(chipContent, sharedFocus)}
                 .onSelectAnnotation=${(annotation: Annotation, data: AnnotationData, focus: boolean) => this.onSelectAnnotation(annotation, data, focus)}
+                .onDetachDeletedAnnotation=${() => this.onDetachDeletedAnnotation()}
                 .canDiscardCurrentAnnotation=${() => this.confirmDiscardCurrentDocument()}
                 .isCurrentAnnotationDirty=${() => this.hasDocumentChanges()}
             ></select-element>
@@ -487,6 +488,16 @@ class App {
         canvas.requestRender();
         this.refresh();
         this.markDocumentClean();
+    }
+
+    onDetachDeletedAnnotation() {
+        this.annotation = null;
+        this.annotationTitleDraft = '';
+        Selection.deselectAny();
+        enterBaseEditors();
+        canvas.requestRender();
+        this.markDocumentClean(false);
+        this.refresh();
     }
 
     private confirmDiscardCurrentDocument(): boolean {

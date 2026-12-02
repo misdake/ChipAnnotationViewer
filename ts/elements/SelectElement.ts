@@ -38,11 +38,6 @@ const chipInfoIcon = html`
         <path d="M12 11v8" />
     </svg>`;
 
-const refreshIcon = html`
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M20 6v5h-5"/><path d="M4 18v-5h5"/><path d="M6.1 9a7 7 0 0 1 11.5-2.4L20 11M4 13l2.4 4.4A7 7 0 0 0 17.9 15"/>
-    </svg>`;
-
 const clearIcon = html`
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M6 6l12 12M18 6 6 18"/>
@@ -111,12 +106,12 @@ export class SelectElement extends LitElement {
 
     annotation_id_toload: number;
 
-    @property()
-    annotationlist_html: TemplateResult[];
-    annotationlist_array: Annotation[];
+    annotationlist_array: Annotation[] = [];
 
     @property()
     onSelectAnnotation: (annotation: Annotation, data: AnnotationData, focus: boolean) => void;
+    @property()
+    onDetachDeletedAnnotation: () => void;
     @property()
     canDiscardCurrentAnnotation: () => boolean;
     @property()
@@ -140,6 +135,9 @@ export class SelectElement extends LitElement {
     annotation_content_current: AnnotationContent;
     private annotationContentCache: Map<number, AnnotationData> = new Map();
     private annotationSelectionVersion = 0;
+    private annotationListRequestVersion = 0;
+    private annotationListInFlight: Promise<void> | null = null;
+    private seenAnnotationUpdateTimes: Map<number, number> = new Map();
     private focusAnnotationId = 0;
     private sharedFocusToLoad: SharedChipFocus = null;
     private sharedFocusChipName = '';
@@ -158,6 +156,14 @@ export class SelectElement extends LitElement {
     private chipFilter = '';
     @property({ type: Boolean })
     private chipPickerOpen = false;
+    @property({ type: Boolean })
+    private annotationPickerOpen = false;
+    @property({ type: Boolean })
+    private annotationListLoading = false;
+    @property({ type: Boolean })
+    private annotationListLoaded = false;
+    @property()
+    private annotationBadges: { [aid: number]: 'new' | 'updated' } = {};
     @property({ type: Boolean })
     private advancedBrowserOpen = false;
     @property()
@@ -245,7 +251,7 @@ export class SelectElement extends LitElement {
             } else {
                 this.selectedAnnotation(SelectElement.getDummyAnnotation());
                 this.annotation_id_toload = annotation;
-                this.refreshAnnotationList(true);
+                this.refreshAnnotationList();
             }
             return;
         }
@@ -350,6 +356,8 @@ export class SelectElement extends LitElement {
         commentsPanel.setCountRefreshHandler(target => this.refreshCommentsTarget(target));
         commentsPanel.setStateChangeHandler(() => this.requestUpdate());
 
+        document.addEventListener('pointerdown', this.onDocumentPointerDown);
+
         window.addEventListener('chipannotation-annotation-created', (ev: Event) => {
             const custom = ev as CustomEvent<number>;
             if (!this.chip_content_current || !custom.detail) return;
@@ -360,13 +368,19 @@ export class SelectElement extends LitElement {
             if (!this.chip_content_current || !custom.detail) return;
             this.annotation_id_toload = 0;
             this.writeUrl(this.chip_content_current.name, 0, 'replace');
-            this.refreshAnnotationList(true);
+            this.refreshAnnotationList();
         });
         window.addEventListener('chipannotation-annotation-updated', (ev: Event) => {
             const custom = ev as CustomEvent<number>;
             if (!this.chip_content_current || !custom.detail) return;
-            this.annotation_id_toload = custom.detail;
-            this.refreshAnnotationList();
+            this.requestUpdate();
+            this.refreshAnnotationListInBackground(false);
+        });
+        window.addEventListener('chipannotation-annotation-missing', (ev: Event) => {
+            const custom = ev as CustomEvent<number>;
+            if (!this.chip_content_current || !custom.detail) return;
+            if (!this.annotation_current || this.annotation_current.aid !== custom.detail) return;
+            this.refreshAnnotationListInBackground(true);
         });
     }
 
@@ -537,8 +551,14 @@ export class SelectElement extends LitElement {
         this.annotationCommentCount = null;
         commentsPanel.followChip(chip ? chip.name : '', 0);
         if (this.onSelectChip) this.onSelectChip(chip);
-        this.annotationlist_html = [];
         this.annotationlist_array = [];
+        this.annotationListLoaded = false;
+        this.annotationPickerOpen = false;
+        this.annotationListLoading = !!chip;
+        this.annotationBadges = {};
+        this.seenAnnotationUpdateTimes.clear();
+        this.annotationListInFlight = null;
+        this.annotationListRequestVersion++;
         this.annotation_current = null;
         this.annotationCommentTargetId = 0;
 
@@ -624,12 +644,24 @@ export class SelectElement extends LitElement {
         if (root) renderTemplate(this.renderAdvancedBrowser(), root);
         if (this.chipPickerOpen && !this.chipFilter.trim()
             && (changedProperties.has('chipPickerOpen') || changedProperties.has('chipFilter'))) {
-            this.scrollCurrentQuickChipIntoView();
+            this.scrollCurrentQuickItemIntoView('.chip-picker .chip-quick-list');
+        }
+        if (this.annotationPickerOpen && changedProperties.has('annotationPickerOpen')) {
+            this.scrollCurrentQuickItemIntoView('.annotation-picker .annotation-quick-list');
         }
     }
 
+    private readonly onDocumentPointerDown = (ev: Event) => {
+        if (!this.annotationPickerOpen) return;
+        const target = ev.target as Node | null;
+        const picker = this.querySelector('.annotation-picker');
+        if (picker && target && picker.contains(target)) return;
+        this.annotationPickerOpen = false;
+    };
+
     disconnectedCallback(): void {
         window.removeEventListener('popstate', this.onPopState);
+        document.removeEventListener('pointerdown', this.onDocumentPointerDown);
         this.cancelPendingCommentOpen();
         commentsPanel.setCountRefreshHandler(null);
         commentsPanel.setStateChangeHandler(null);
@@ -638,31 +670,51 @@ export class SelectElement extends LitElement {
         if (root) renderTemplate(html``, root);
         super.disconnectedCallback();
     }
-    private refreshAnnotationList(skipDiscard: boolean = false) {
-        if (!skipDiscard && !this.canDiscardCurrent()) return;
+    private refreshAnnotationList() {
         if (!this.chip_content_current) return;
         this.applyAnnotationList(this.chip_content_current, ClientApi.listAnnotationByChip(this.chip_content_current.name));
     }
 
-    private applyAnnotationList(chipContent: ChipContent, annotationsPromise: Promise<Annotation[]>) {
-        this.annotationlist_html = [];
-        this.annotationlist_array = [];
-        annotationsPromise.then(annotations => {
-            if (this.chip_content_current !== chipContent) return; //chip switched while loading
-            this.annotationContentCache.clear();
-            for (let annotation of annotations || []) {
-                if (!annotation.content) continue;
-                try {
-                    this.annotationContentCache.set(annotation.aid, upgradeAnnotationData(JSON.parse(annotation.content)));
-                } catch (error) {
-                    console.warn('Could not parse annotation content', annotation.aid, error);
-                }
+    private cacheAnnotationContents(annotations: Annotation[], reset: boolean) {
+        if (reset) this.annotationContentCache.clear();
+        for (let annotation of annotations || []) {
+            if (!annotation.title) {
+                annotation.title = 'untitled';
             }
+            if (!annotation.content) continue;
+            try {
+                this.annotationContentCache.set(annotation.aid, upgradeAnnotationData(JSON.parse(annotation.content)));
+            } catch (error) {
+                console.warn('Could not parse annotation content', annotation.aid, error);
+            }
+        }
+    }
+
+    private applyAnnotationList(chipContent: ChipContent, annotationsPromise: Promise<Annotation[]>) {
+        const requestVersion = ++this.annotationListRequestVersion;
+        this.annotationListLoading = true;
+        const finish = () => {
+            if (requestVersion === this.annotationListRequestVersion) {
+                this.annotationListLoading = false;
+            }
+        };
+        annotationsPromise.then(annotations => {
+            if (this.chip_content_current !== chipContent || requestVersion !== this.annotationListRequestVersion) {
+                finish();
+                return;
+            }
+            const list = annotations || [];
+            this.cacheAnnotationContents(list, true);
+            this.seenAnnotationUpdateTimes.clear();
+            for (const item of list) {
+                this.seenAnnotationUpdateTimes.set(item.aid, item.updateTime || 0);
+            }
+            this.annotationBadges = {};
+            this.annotationlist_array = list;
+            this.annotationListLoaded = true;
             const requestedAnnotationId = this.annotation_id_toload;
-            let { html, array, current } = SelectElement.showAnnotationList(annotations, requestedAnnotationId);
+            const current = list.find(item => item.aid === requestedAnnotationId) || null;
             this.annotation_current = current;
-            this.annotationlist_html = html;
-            this.annotationlist_array = array;
 
             if (current) {
                 this.selectedAnnotation(current);
@@ -674,36 +726,124 @@ export class SelectElement extends LitElement {
                     this.writeUrl(chipContent.name, 0, 'replace');
                 }
             }
+            finish();
         }).catch(error => {
-            if (this.chip_content_current !== chipContent) return;
-            SelectElement.warnNetwork('Could not load annotations from the server', error);
+            if (this.chip_content_current === chipContent && requestVersion === this.annotationListRequestVersion) {
+                SelectElement.warnNetwork('Could not load annotations from the server', error);
+            }
+            finish();
         });
+    }
+
+    private refreshAnnotationListInBackground(fromMissingSave: boolean = false) {
+        const chipContent = this.chip_content_current;
+        if (!chipContent) return;
+        if (this.annotationListInFlight && !fromMissingSave) return;
+        const requestVersion = ++this.annotationListRequestVersion;
+        this.annotationListLoading = true;
+        const finish = () => {
+            if (requestVersion === this.annotationListRequestVersion) {
+                this.annotationListLoading = false;
+                this.annotationListInFlight = null;
+            }
+        };
+        const promise = ClientApi.listAnnotationByChip(chipContent.name).then(annotations => {
+            if (this.chip_content_current !== chipContent || requestVersion !== this.annotationListRequestVersion) {
+                finish();
+                return;
+            }
+            const list = annotations || [];
+            this.cacheAnnotationContents(list, true);
+
+            const currentAid = this.annotation_current && this.annotation_current.aid > 0
+                ? this.annotation_current.aid
+                : 0;
+            const currentUpdateTime = currentAid > 0 ? (this.annotation_current.updateTime || 0) : 0;
+            const nextBadges: { [aid: number]: 'new' | 'updated' } = {};
+            if (this.annotationListLoaded) {
+                for (const item of list) {
+                    const remoteUpdateTime = item.updateTime || 0;
+                    if (currentAid > 0 && item.aid === currentAid) {
+                        if (remoteUpdateTime > currentUpdateTime) {
+                            nextBadges[item.aid] = 'updated';
+                        }
+                    } else if (!this.seenAnnotationUpdateTimes.has(item.aid)) {
+                        nextBadges[item.aid] = 'new';
+                    } else if (remoteUpdateTime > (this.seenAnnotationUpdateTimes.get(item.aid) || 0)) {
+                        nextBadges[item.aid] = 'updated';
+                    }
+                }
+            }
+            this.seenAnnotationUpdateTimes.clear();
+            for (const item of list) {
+                this.seenAnnotationUpdateTimes.set(item.aid, item.updateTime || 0);
+            }
+            this.annotationlist_array = list;
+            this.annotationListLoaded = true;
+            this.annotationBadges = nextBadges;
+
+            if (currentAid > 0 && !list.some(item => item.aid === currentAid)) {
+                this.handleCurrentAnnotationDeleted(chipContent.name);
+            } else if (fromMissingSave) {
+                notifyToast('Save failed', 'warning');
+            }
+            finish();
+        }).catch(error => {
+            if (this.chip_content_current === chipContent && requestVersion === this.annotationListRequestVersion) {
+                SelectElement.warnNetwork('Could not refresh annotations from the server', error);
+            }
+            finish();
+        });
+        this.annotationListInFlight = promise;
+    }
+
+    private handleCurrentAnnotationDeleted(chipName: string) {
+        this.annotationSelectionVersion++;
+        this.annotation_id_toload = 0;
+        this.annotation_current = SelectElement.getDummyAnnotation();
+        this.annotationCommentTargetId = 0;
+        this.annotationCommentCount = null;
+        commentsPanel.followChip(chipName, 0);
+        this.writeUrl(chipName, 0, 'replace');
+        if (this.onDetachDeletedAnnotation) this.onDetachDeletedAnnotation();
+        notifyToast('Current annotation was deleted on the server', 'warning');
     }
 
     //select annotation
 
-    private uiSelectedAnnotation(index: number) {
-        let annotation = this.annotationlist_array[index];
-        if (!annotation || !this.navigateFromUser(this.chip_current?.name, annotation.aid)) {
-            this.restoreAnnotationSelect();
+    private toggleAnnotationPicker() {
+        if (!this.chip_content_current) return;
+        const nextOpen = !this.annotationPickerOpen;
+        this.annotationPickerOpen = nextOpen;
+        if (nextOpen) {
+            this.chipPickerOpen = false;
+            this.refreshAnnotationListInBackground(false);
         }
     }
 
+    private selectAnnotationFromPicker(annotation: Annotation) {
+        this.annotationPickerOpen = false;
+        if (this.annotationBadges[annotation.aid]) {
+            const nextBadges = { ...this.annotationBadges };
+            delete nextBadges[annotation.aid];
+            this.annotationBadges = nextBadges;
+        }
+        if (this.annotation_current && this.annotation_current.aid === annotation.aid) {
+            if (!this.canDiscardCurrent()) return;
+            this.selectedAnnotation(annotation);
+            return;
+        }
+        this.navigateFromUser(this.chip_current?.name, annotation.aid);
+    }
+
     private clearAnnotationSelection() {
+        this.annotationPickerOpen = false;
         if (!this.annotation_current || this.annotation_current.aid <= 0) return;
         if (!this.navigateFromUser(this.chip_current?.name, 0)) return;
     }
 
     private selectNoAnnotation() {
-        const annotations = (this.annotationlist_array || []).filter((item): item is Annotation => !!item);
-        const { html, array } = SelectElement.showAnnotationList(annotations, 0);
-        this.annotationlist_html = html;
-        this.annotationlist_array = array;
         this.selectedAnnotation(SelectElement.getDummyAnnotation());
-        this.updateComplete.then(() => {
-            const select = this.querySelector("#annotationSelect") as HTMLSelectElement;
-            if (select) select.selectedIndex = 0;
-        });
     }
 
     private requestNewAnnotation() {
@@ -1016,40 +1156,6 @@ export class SelectElement extends LitElement {
         if (index >= 0) select.selectedIndex = index;
     }
 
-    private restoreAnnotationSelect() {
-        const select = this.querySelector("#annotationSelect") as HTMLSelectElement;
-        if (!select || !this.annotationlist_array) return;
-        const index = this.annotationlist_array.indexOf(this.annotation_current);
-        if (index >= 0) select.selectedIndex = index;
-    }
-    private static showAnnotationList(annotations: Annotation[], annotation_current_id: number): { html: TemplateResult[], array: Annotation[], current: Annotation } {
-        let options: TemplateResult[] = [];
-        let array: Annotation[] = [];
-
-        const annotationCount = annotations ? annotations.length : 0;
-        let current: Annotation = null;
-        for (let annotation of annotations) {
-            if (!annotation.title) {
-                annotation.title = 'untitled';
-            }
-
-            if (annotation_current_id === annotation.aid) {
-                current = annotation;
-                options.push(html`
-                    <option selected>${annotation.title} @${annotation.userName}</option>`);
-            } else {
-                options.push(html`
-                    <option>${annotation.title} @${annotation.userName}</option>`);
-            }
-            array.push(annotation);
-        }
-
-        options.unshift(html`<option disabled ?selected=${!current}>${annotationCount} ${annotationCount === 1 ? 'annotation' : 'annotations'}...</option>`);
-        array.unshift(null);
-
-        return { html: options, array: array, current: current }
-    }
-
     // chip search: filter by the input value minus the selected text, so select-all means "show everything"
 
     private syncChipFilter(input: HTMLInputElement) {
@@ -1059,8 +1165,8 @@ export class SelectElement extends LitElement {
         this.chipFilter = value.slice(0, start) + value.slice(end);
     }
 
-    private scrollCurrentQuickChipIntoView() {
-        const list = this.querySelector('.chip-quick-list') as HTMLElement | null;
+    private scrollCurrentQuickItemIntoView(selector: string) {
+        const list = this.querySelector(selector) as HTMLElement | null;
         if (!list) return;
         const current = list.querySelector('.chip-quick-item[data-current="true"]') as HTMLElement | null;
         if (!current) return;
@@ -1070,6 +1176,7 @@ export class SelectElement extends LitElement {
     }
 
     private onChipSearchFocus(ev: FocusEvent) {
+        this.annotationPickerOpen = false;
         this.chipPickerOpen = true;
         const input = ev.target as HTMLInputElement;
         input.select();
@@ -1092,9 +1199,14 @@ export class SelectElement extends LitElement {
         });
         const quickChips = filteredChips;
         const groupedQuickChips = groupAdjacentChips(quickChips);
-        const annotationOptionOffset = 0;
-        const annotationOptions = this.annotationlist_html || [];
-        const hasAnnotationOptions = annotationOptions.length > 0;
+        const annotationItems = (this.annotationlist_array || []).filter((item): item is Annotation => !!item);
+        const currentAid = this.annotation_current && this.annotation_current.aid > 0 ? this.annotation_current.aid : 0;
+        const annotationCount = annotationItems.length;
+        const annotationTriggerText = currentAid > 0
+            ? `${this.annotation_current.title || 'untitled'} @${this.annotation_current.userName}`
+            : (!this.chip_content_current || (!this.annotationListLoaded && this.annotationListLoading)
+                ? 'Loading annotations...'
+                : `${annotationCount} ${annotationCount === 1 ? 'annotation' : 'annotations'}...`);
 
         return html`
             <div class="workspace-selectors">
@@ -1138,18 +1250,47 @@ export class SelectElement extends LitElement {
                                 <span class="topBarIconButton topBarIconButtonDisabled" title="Chip information" aria-disabled="true">${chipInfoIcon}</span>`}
                     </span>
                 </label>
-                <label class="selector-field">
+                <div class="selector-field">
                     <span class="selector-field-label ui-section-label">Annotation</span>
                     <span class="selector-control">
                         <span class="annotation-picker">
-                            <select id="annotationSelect" aria-label="Annotation" ?disabled=${!hasAnnotationOptions} @change=${(ev: Event) => this.uiSelectedAnnotation((<HTMLSelectElement>ev.target).selectedIndex + annotationOptionOffset)}>
-                                ${hasAnnotationOptions ? annotationOptions : html`<option>No annotations</option>`}
-                            </select>
-                            ${this.annotation_current && this.annotation_current.aid > 0
-                                ? html`<button type="button" class="chip-search-clear annotation-select-clear" title="Clear annotation selection" aria-label="Clear annotation selection" @click=${() => this.clearAnnotationSelection()}>${clearIcon}</button>`
-                                : html``}
+                            <button id="annotationSelect" type="button" class="annotation-picker-trigger"
+                                ?disabled=${!this.chip_content_current}
+                                aria-haspopup="listbox"
+                                aria-expanded=${this.annotationPickerOpen ? 'true' : 'false'}
+                                aria-label="Annotation"
+                                title=${annotationTriggerText}
+                                @click=${() => this.toggleAnnotationPicker()}
+                                @keydown=${(ev: KeyboardEvent) => {
+                                    if (ev.key === 'Escape') this.annotationPickerOpen = false;
+                                    if (ev.key === 'ArrowDown' && !this.annotationPickerOpen) {
+                                        ev.preventDefault();
+                                        this.toggleAnnotationPicker();
+                                    }
+                                }}>${annotationTriggerText}</button>
+                            ${this.annotationListLoading
+                                ? html`<span class="annotation-select-spinner" role="status" aria-label="Refreshing annotations" title="Refreshing annotations"></span>`
+                                : (currentAid > 0
+                                    ? html`<button type="button" class="chip-search-clear annotation-select-clear" title="Clear annotation selection" aria-label="Clear annotation selection" @click=${() => this.clearAnnotationSelection()}>${clearIcon}</button>`
+                                    : html``)}
+                            ${this.annotationPickerOpen ? html`
+                                <div class="chip-quick-list annotation-quick-list" role="listbox" aria-label="Annotations">
+                                    ${annotationItems.length > 0 ? annotationItems.map(item => {
+                                        const badge = this.annotationBadges[item.aid];
+                                        return html`
+                                            <button type="button" role="option" class="chip-quick-item annotation-quick-item"
+                                                data-current=${item.aid === currentAid ? 'true' : 'false'}
+                                                aria-selected=${item.aid === currentAid ? 'true' : 'false'}
+                                                @click=${() => this.selectAnnotationFromPicker(item)}>
+                                                <strong>${item.title || 'untitled'}</strong>
+                                                <span class="annotation-quick-meta">
+                                                    ${badge ? html`<span class="annotation-quick-badge annotation-quick-badge-${badge}">${badge === 'new' ? 'New' : 'Updated'}</span>` : html``}
+                                                    <span class="annotation-quick-author">@${item.userName}</span>
+                                                </span>
+                                            </button>`;
+                                    }) : html`<div class="chip-quick-empty">${this.annotationListLoading ? 'Loading annotations...' : 'No annotations'}</div>`}
+                                </div>` : html``}
                         </span>
-                        <button class="topBarIconButton" title="Refresh annotations" aria-label="Refresh annotations" @click="${() => this.refreshAnnotationList()}">${refreshIcon}</button>
                         ${this.renderCommentButton(this.annotationCommentTargetId, this.annotationCommentCount, 'Annotation comments', this.annotationCommentTargetId <= 0)}
                         ${this.showCreateAnnotation && this.chip_content_current
                             ? html`<button
@@ -1168,7 +1309,7 @@ export class SelectElement extends LitElement {
                             >${newAnnotationIcon}</button>`
                             : html``}
                     </span>
-                </label>
+                </div>
                 <div class="recentUpdatesCell">
                     <button class="topBarIconButton recentUpdatesButton" title="Recent updates" aria-label="Recent updates" @click=${() => this.openRecentUpdates()}>${recentUpdatesIcon}<span>Recent</span></button>
                 </div>

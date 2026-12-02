@@ -1386,30 +1386,102 @@ body {
     text-align: center;
 }
 
-#selectPanel select {
+#annotationSelect,
+.annotation-picker-trigger {
+    box-sizing: border-box;
     width: 100%;
     min-width: 0;
     height: 29px;
-    padding: 0 26px 0 9px;
-    border-color: var(--line);
+    padding: 0 28px 0 9px;
+    border: 1px solid var(--line);
     border-radius: 5px;
+    outline: 0;
     background: var(--panel-2);
     color: var(--ink);
+    font: inherit;
     font-size: 12px;
+    line-height: 27px;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
 }
 
-#annotationSelect {
-    appearance: none;
-    -webkit-appearance: none;
-    padding-right: 30px;
+.annotation-picker-trigger:focus,
+.annotation-picker-trigger[aria-expanded="true"] {
+    border-color: var(--brand);
+    box-shadow: 0 0 0 2px rgba(79, 140, 255, .15);
 }
 
-#annotationSelect::-ms-expand {
-    display: none;
+.annotation-picker-trigger:disabled {
+    opacity: .6;
+    cursor: default;
 }
 
 .annotation-select-clear {
     right: 3px;
+}
+
+.annotation-select-spinner {
+    position: absolute;
+    top: 50%;
+    right: 3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 23px;
+    height: 23px;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+.annotation-select-spinner::before {
+    content: "";
+    box-sizing: border-box;
+    width: 12px;
+    height: 12px;
+    border: 2px solid rgba(255, 255, 255, .2);
+    border-top-color: var(--brand);
+    border-radius: 50%;
+    animation: recentUpdatesSpin .8s linear infinite;
+}
+
+.chip-quick-item .annotation-quick-meta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    min-width: 0;
+}
+
+.chip-quick-item .annotation-quick-author {
+    overflow: hidden;
+    color: var(--ink-muted);
+    font-size: 10px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chip-quick-item .annotation-quick-badge {
+    flex: 0 0 auto;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: .02em;
+    text-transform: uppercase;
+}
+
+.chip-quick-item .annotation-quick-badge-new {
+    color: #4ade80;
+    background: rgba(16, 185, 129, 0.16);
+}
+
+.chip-quick-item .annotation-quick-badge-updated {
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.16);
 }
 
 .topBarIconButton {

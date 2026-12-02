@@ -3,6 +3,7 @@ import { Annotation, AnnotationData } from '../data/Annotation';
 import { ChipContent } from '../data/Chip';
 import { Canvas } from '../Canvas';
 import { ClientApi } from '../data/ClientApi';
+import { HttpError } from '../util/NetUtil';
 import { deleteIcon, renameIcon, saveIcon } from '../util/Icons';
 import { notifyToast, ToastKind } from '../util/Toast';
 import { AppModal, AppModalContext } from '../util/AppModal';
@@ -188,13 +189,18 @@ export class TitleElement extends LitElement {
                 this.toast('Save failed', 'warning');
             });
         } else if (this.editMode === 'update') {
-            ClientApi.updateAnnotation(this.annotation.aid, this.annotation.title, dataString).then(r => {
+            const aid = this.annotation.aid;
+            ClientApi.updateAnnotation(aid, this.annotation.title, dataString).then(r => {
                 Object.assign(this.annotation, r);
                 this.toast('Saved');
                 if (this.onAnnotationSaved) this.onAnnotationSaved();
                 this.notifyAnnotationUpdated(r.aid);
             }).catch(e => {
                 console.log('updateAnnotation error:', e);
+                if (e instanceof HttpError && e.status === 404 && aid > 0) {
+                    window.dispatchEvent(new CustomEvent('chipannotation-annotation-missing', { detail: aid }));
+                    return;
+                }
                 this.toast('Save failed', 'warning');
             });
         }

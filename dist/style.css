@@ -2047,6 +2047,10 @@ button.advanced-chip-row.selected {
     margin-right: 4px;
 }
 
+#annotationTitle .annotationTitleDisplay:last-child {
+    margin-right: 0;
+}
+
 #annotationTitle .annotationTitleText {
     min-width: 0;
     overflow: hidden;

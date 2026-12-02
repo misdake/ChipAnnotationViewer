@@ -687,11 +687,12 @@ export class TitleElement extends LitElement {
                     ${projectLinks}
                 </div>
             </div>`;
+        const canEdit = this.editMode !== 'none';
+        const hasAnnotation = !!this.annotation && this.annotation.aid > 0;
         const canDelete = this.editMode === 'update'
-            && this.annotation
-            && this.annotation.aid > 0
+            && hasAnnotation
             && this.annotation.userId === this.userId;
-        const buttonLine = this.editMode !== 'none'
+        const buttonLine = canEdit
             ? html`
                 <button id="buttonSaveAnnotation" class="topBarIconButton saveAnnotationButton" ?disabled="${!this.dirty || !title.trim()}" @click="${() => this.uploadAnnotation()}" title="Save Annotation (Ctrl+S)" aria-label="Save Annotation">${saveIcon}</button>
                 ${canDelete
@@ -700,12 +701,12 @@ export class TitleElement extends LitElement {
             `
             : html``;
         const displayTitle = title || 'untitled';
-        const titleRow = this.editMode !== 'none'
+        const titleRow = canEdit || hasAnnotation
             ? html`
                 <div class="selector-field annotationTitleField">
                     <span class="selector-field-label ui-section-label">Title</span>
                     <span class="selector-control">
-                        ${this.editingTitle ? html`
+                        ${this.editingTitle && canEdit ? html`
                             <input id="inputTitle" type="text" .value=${title}
                                 @input="${(event: Event) => this.onTitleInput(event)}"
                                 @keydown="${(event: KeyboardEvent) => this.onTitleKeyDown(event)}"
@@ -713,9 +714,11 @@ export class TitleElement extends LitElement {
                         ` : html`
                             <div class="annotationTitleDisplay">
                                 <span class="annotationTitleText" title=${displayTitle}>${displayTitle}</span>
-                                <button id="buttonRenameAnnotation" type="button" class="annotationTitleRenameButton"
-                                    title="Rename annotation" aria-label="Rename annotation"
-                                    @click=${() => this.startRename()}>${renameIcon}</button>
+                                ${canEdit ? html`
+                                    <button id="buttonRenameAnnotation" type="button" class="annotationTitleRenameButton"
+                                        title="Rename annotation" aria-label="Rename annotation"
+                                        @click=${() => this.startRename()}>${renameIcon}</button>
+                                ` : html``}
                             </div>
                         `}
                         ${buttonLine}

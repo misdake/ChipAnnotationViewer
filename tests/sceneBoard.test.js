@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { AABB } = require('../.test-dist/util/AABB.js');
-const { ChipTransform } = require('../.test-dist/scene/ChipTransform.js');
+const { ChipTransform, normalizeQuarterTurns } = require('../.test-dist/scene/ChipTransform.js');
 const { AffineProjection2D, computeTileLevel } = require('../.test-dist/scene/Projection2D.js');
 const { BoardViewport } = require('../.test-dist/scene/BoardViewport.js');
 
@@ -155,4 +155,106 @@ test('computeTileLevel derives independent LOD per chip projection', () => {
     assert.equal(computeTileLevel(pA.getZoom(), 5), 1);
     assert.equal(computeTileLevel(pB.getZoom(), 5), 3);
     assert.equal(computeTileLevel(pB.getZoom(), 2), 2);
+});
+
+test('ChipTransform supports 90-degree multiple rotations and normalized AABBs', () => {
+    assert.equal(normalizeQuarterTurns(-1), 3);
+    assert.equal(normalizeQuarterTurns(5), 1);
+    assert.equal(normalizeQuarterTurns(NaN), 0);
+
+    // Rotate 2000x1000 chip 90deg CW around its center (1000, 500) -> center remains (1000, 500)
+    const transform = new ChipTransform(1500, 0, 1, 1);
+    assert.equal(transform.rotation, 1);
+
+    const centerWorld = transform.localToWorld(1000, 500);
+    assertClose(centerWorld.x, 1000);
+    assertClose(centerWorld.y, 1000);
+
+    const topLeftWorld = transform.localToWorld(0, 0);
+    assertClose(topLeftWorld.x, 1500);
+    assertClose(topLeftWorld.y, 0);
+
+    const bottomRightWorld = transform.localToWorld(2000, 1000);
+    assertClose(bottomRightWorld.x, 500);
+    assertClose(bottomRightWorld.y, 2000);
+
+    for (const rot of [0, 1, 2, 3]) {
+        const t = new ChipTransform(320, -180, 0.5, rot);
+        const pt = t.localToWorld(640, 210);
+        const back = t.worldToLocal(pt.x, pt.y);
+        assertClose(back.x, 640);
+        assertClose(back.y, 210);
+
+        const localBox = new AABB(100, 200, 900, 600);
+        const worldBox = t.localAABBToWorld(localBox);
+        assert.ok(worldBox.x1 <= worldBox.x2);
+        assert.ok(worldBox.y1 <= worldBox.y2);
+        const backBox = t.worldAABBToLocal(worldBox);
+        assertClose(backBox.x1, localBox.x1);
+        assertClose(backBox.y1, localBox.y1);
+        assertClose(backBox.x2, localBox.x2);
+        assertClose(backBox.y2, localBox.y2);
+    }
+
+    transform.rotateBy(-2);
+    assert.equal(transform.rotation, 3);
+    transform.setRotation(10);
+    assert.equal(transform.rotation, 2);
+});
+
+test('AffineProjection2D composes rotated ChipTransform cleanly for points, matrices, deltas, and culling', () => {
+    const viewport = new BoardViewport();
+    viewport.attach({ getWidth: () => 1200, getHeight: () => 800 });
+
+    const chipTransform = new ChipTransform(2000, 0, 1, 1);
+    const chipBoxLocal = new AABB(0, 0, 2000, 1000); // world AABB: [1000..2000, 0..2000]
+    viewport.updateBounds([{
+        getWorldAABB: () => chipTransform.localAABBToWorld(chipBoxLocal),
+        getScaleMinForViewport: () => 1 / 16,
+        getScaleMaxForViewport: () => 4,
+    }]);
+    viewport.fitAll();
+    viewport.sync();
+
+    assertClose(viewport.getScale(), 800 / 2000);
+
+    for (const rot of [1, 2, 3]) {
+        const t = new ChipTransform(600, 400, 0.5, rot);
+        const proj = new AffineProjection2D();
+        proj.composeFrom(viewport.worldProjection, t, 1200, 800);
+        assert.equal(proj.getRotation(), rot);
+
+        const lx = 420;
+        const ly = 130;
+        const expected = viewport.worldProjection.toScreen(...Object.values(t.localToWorld(lx, ly)));
+        const actual = proj.toScreen(lx, ly);
+        assertClose(actual.x, expected.x);
+        assertClose(actual.y, expected.y);
+
+        const m = proj.getMatrix();
+        assertClose(m.a * lx + m.c * ly + m.e, actual.x);
+        assertClose(m.b * lx + m.d * ly + m.f, actual.y);
+
+        const back = proj.toLocal(actual.x, actual.y);
+        assertClose(back.x, lx);
+        assertClose(back.y, ly);
+
+        const dScreenX = 30;
+        const dScreenY = -12;
+        const dLocal = proj.screenDeltaToLocal(dScreenX, dScreenY);
+        const shifted = proj.toScreen(lx + dLocal.x, ly + dLocal.y);
+        assertClose(shifted.x - actual.x, dScreenX);
+        assertClose(shifted.y - actual.y, dScreenY);
+    }
+
+    const rotatedProj = new AffineProjection2D();
+    rotatedProj.composeFrom(viewport.worldProjection, chipTransform, 1200, 800);
+    assert.equal(rotatedProj.localAABBInScreen(new AABB(100, 100, 500, 400)), true);
+    assert.equal(rotatedProj.localAABBInScreen(new AABB(-50000, -50000, -49000, -49000)), false);
+
+    viewport.setCenterWorld(1200, 600);
+    viewport.sync();
+    const centerWorld = viewport.worldProjection.toLocal(600, 400);
+    assertClose(centerWorld.x, 1200);
+    assertClose(centerWorld.y, 600);
 });

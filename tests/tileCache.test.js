@@ -3,6 +3,11 @@ const assert = require('node:assert/strict');
 
 const { computeTileCacheBudget } = require('../.test-dist/util/TileCacheBudget.js');
 const { LRU } = require('../.test-dist/util/LRU.js');
+const { TileCache } = require('../.test-dist/tile/TileCache.js');
+const { computeTileVertices, computeTileScreenRect, isTileRectVisible } = require('../.test-dist/tile/TileGeometry.js');
+const { ChipTransform } = require('../.test-dist/scene/ChipTransform.js');
+const { AffineProjection2D } = require('../.test-dist/scene/Projection2D.js');
+const { BoardViewport } = require('../.test-dist/scene/BoardViewport.js');
 
 const MB = 1024 * 1024;
 
@@ -114,4 +119,135 @@ test('LRU never immediately evicts the newly inserted entry even if heavier than
     assert.equal(lru.get('old'), undefined);
     assert.equal(lru.get('huge'), 'HUGE');
     assert.equal(lru.totalWeight, 80);
+});
+
+function createFakeTileLoader() {
+    const loads = [];
+    const loader = {
+        load(src, tileSize, onReady) {
+            const record = {
+                src,
+                tileSize,
+                cancelled: false,
+                complete(w = tileSize, h = tileSize) {
+                    if (record.cancelled) return;
+                    onReady({ naturalWidth: w, naturalHeight: h });
+                },
+            };
+            loads.push(record);
+            return {
+                img: { naturalWidth: 0, naturalHeight: 0 },
+                cancel() {
+                    record.cancelled = true;
+                },
+            };
+        },
+    };
+    return { loader, loads };
+}
+
+test('TileCache reference-counts pinned tiles across multiple holders and cancels unpinned incomplete fetches', () => {
+    const { loader, loads } = createFakeTileLoader();
+    const cache = new TileCache(16, 64 * MB, loader);
+
+    const p1 = cache.pin('chip/2/0_0.jpg', 512);
+    const p2 = cache.pin('chip/2/0_0.jpg', 512);
+    assert.equal(p1, p2);
+    assert.equal(loads.length, 1);
+    assert.equal(cache.getPinnedRefCount('chip/2/0_0.jpg'), 2);
+
+    // First unpin keeps tile pinned
+    cache.unpin(['chip/2/0_0.jpg']);
+    assert.equal(cache.getPinnedRefCount('chip/2/0_0.jpg'), 1);
+    assert.equal(p1.cancelled, false);
+
+    // Loaded tile moves to LRU on final unpin
+    loads[0].complete(512, 512);
+    cache.unpin(['chip/2/0_0.jpg']);
+    assert.equal(cache.getPinnedRefCount('chip/2/0_0.jpg'), 0);
+    assert.equal(cache.lruSize, 1);
+    assert.equal(cache.getCached('chip/2/0_0.jpg'), p1);
+
+    // Incomplete pinned tile cancels on final unpin
+    const p3 = cache.pin('chip/2/0_1.jpg', 512);
+    assert.equal(loads.length, 2);
+    cache.unpin(['chip/2/0_1.jpg']);
+    assert.equal(p3.cancelled, true);
+    assert.equal(loads[1].cancelled, true);
+});
+
+test('TileCache notifies multiple listeners and cancels shared fetch only when last listener releases', () => {
+    const { loader, loads } = createFakeTileLoader();
+    const cache = new TileCache(16, 64 * MB, loader);
+
+    let hitsA = 0;
+    let hitsB = 0;
+    const onA = () => { hitsA++; };
+    const onB = () => { hitsB++; };
+
+    const e1 = cache.getOrLoad('chip/0/1_2.jpg', 512, onA);
+    const e2 = cache.getOrLoad('chip/0/1_2.jpg', 512, onB);
+    assert.equal(e1, e2);
+    assert.equal(loads.length, 1);
+    assert.equal(e1.listenerCount, 2);
+
+    // Releasing one listener preserves in-flight fetch for the remaining listener
+    cache.releaseLoading('chip/0/1_2.jpg', onA);
+    assert.equal(e1.cancelled, false);
+    assert.equal(e1.listenerCount, 1);
+
+    loads[0].complete(512, 512);
+    assert.equal(hitsA, 0);
+    assert.equal(hitsB, 1);
+
+    // Unused in-flight tile cancels when its last listener releases before load
+    const onC = () => {};
+    const e3 = cache.getOrLoad('chip/0/9_9.jpg', 512, onC);
+    assert.equal(e3.cancelled, false);
+    cache.releaseLoading('chip/0/9_9.jpg', onC);
+    assert.equal(e3.cancelled, true);
+    assert.equal(cache.getCached('chip/0/9_9.jpg'), undefined);
+});
+
+test('TileGeometry produces contiguous positive-sized tiles with shared integer edges for all 90-degree rotations', () => {
+    const viewport = new BoardViewport();
+    viewport.attach({ getWidth: () => 1200, getHeight: () => 900 });
+    viewport.updateBounds([]);
+    viewport.setScaleTo(0.37);
+    viewport.setCenterWorld(600, 450);
+    viewport.sync();
+
+    const uVerts = [];
+    const vVerts = [];
+    for (const rot of [0, 1, 2, 3]) {
+        const transform = new ChipTransform(400, 300, 1, rot);
+        const proj = new AffineProjection2D();
+        proj.composeFrom(viewport.worldProjection, transform, 1200, 900);
+
+        computeTileVertices(proj, 3, 512, true, uVerts);
+        computeTileVertices(proj, 2, 512, false, vVerts);
+
+        const rects = [];
+        for (let i = 0; i < 3; i++) {
+            rects[i] = [];
+            for (let j = 0; j < 2; j++) {
+                const r = computeTileScreenRect(uVerts, vVerts, i, j, rot);
+                assert.ok(r.width > 0 && r.height > 0, `rotation ${rot} produced non-positive tile size`);
+                assert.equal(isTileRectVisible(r, 1200, 900, 100), true);
+                rects[i][j] = r;
+            }
+        }
+
+        // Verify adjacent tiles share exact integer edges with zero gaps/overlaps
+        for (let i = 0; i < 2; i++) {
+            for (let j = 0; j < 2; j++) {
+                const a = rects[i][j];
+                const b = rects[i + 1][j];
+                if (rot === 0) assert.equal(a.left + a.width, b.left);
+                if (rot === 1) assert.equal(a.top + a.height, b.top);
+                if (rot === 2) assert.equal(b.left + b.width, a.left);
+                if (rot === 3) assert.equal(b.top + b.height, a.top);
+            }
+        }
+    }
 });

@@ -72,6 +72,12 @@ export class BoardViewport {
         this.clampPosition();
     }
 
+    public setCenterWorld(x: number, y: number): void {
+        if (Number.isFinite(x)) this.position.x = x;
+        if (Number.isFinite(y)) this.position.y = y;
+        this.clampPosition();
+    }
+
     public panByScreenDelta(dxScreen: number, dyScreen: number): void {
         this.moveWorld(-dxScreen / this.scale, -dyScreen / this.scale);
     }
@@ -178,7 +184,7 @@ export class BoardViewport {
         this.scale = Math.min(Math.max(this.scale, this.getScaleMin()), this.scaleMax);
     }
 
-    private getFitScale(): number {
+    public getFitScale(): number {
         if (!this.surface || !this.contentBounds) return this.scaleMin;
         const width = this.contentBounds.x2 - this.contentBounds.x1;
         const height = this.contentBounds.y2 - this.contentBounds.y1;

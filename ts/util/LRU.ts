@@ -43,6 +43,11 @@ export class LRU<K, V> {
         return entry.value;
     }
 
+    peek(key: K): V | undefined {
+        const entry = this.cache.get(key);
+        return entry ? entry.value : undefined;
+    }
+
     set(key: K, val: V, weight: number = 1): void {
         const normalizedWeight = this.normalizeWeight(weight);
         const existing = this.cache.get(key);

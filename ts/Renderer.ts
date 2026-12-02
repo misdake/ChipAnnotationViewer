@@ -41,6 +41,19 @@ export class Renderer {
         this.context.clearRect(0, 0, this.canvasElement.width, this.canvasElement.height);
     }
 
+    public withClipRect(rect: ScreenRect, draw: () => void): void {
+        if (!rect || rect.width <= 0 || rect.height <= 0) return;
+        this.context.save();
+        try {
+            this.context.beginPath();
+            this.context.rect(rect.left, rect.top, rect.width, rect.height);
+            this.context.clip();
+            draw();
+        } finally {
+            this.context.restore();
+        }
+    }
+
     public setColor(color: string) {
         this.context.fillStyle = color;
         this.context.strokeStyle = color;

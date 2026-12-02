@@ -4,7 +4,7 @@ import { QuarterTurn } from '../scene/ChipTransform';
 import { computeTileLevel, Projection2D } from '../scene/Projection2D';
 import { ScreenRect } from '../util/ScreenRect';
 import { getDefaultTileCache, TileCache } from './TileCache';
-import { computeTileScreenRect, computeTileVertices, isTileRectVisible } from './TileGeometry';
+import { computeChipScreenRect, computeTileScreenRect, computeTileVertices, isTileRectVisible } from './TileGeometry';
 
 function stripTrailingSlash(input: string): string {
     return input ? input.replace(/\/+$/, '') : '';
@@ -75,6 +75,12 @@ export class ChipTileMap {
     public render(renderer: Renderer, projection: Projection2D): void {
         if (this.disposed) return;
 
+        const clipRect = computeChipScreenRect(projection, this.chip.width, this.chip.height);
+        if (clipRect.width <= 0 || clipRect.height <= 0) {
+            this.releaseActiveLoading();
+            return;
+        }
+
         const zoom = computeTileLevel(projection.getZoom(), this.maxLevel);
         this.prepareLevel(zoom);
         if (this.xCount <= 0 || this.yCount <= 0) return;
@@ -89,23 +95,25 @@ export class ChipTileMap {
         const preloadMargin = Renderer.cssPx(100);
         this.nextLoadingSrcs.clear();
 
-        for (let i = 0; i < this.xCount; i++) {
-            for (let j = 0; j < this.yCount; j++) {
-                const destRect = computeTileScreenRect(this.xVertices, this.yVertices, i, j, rotation);
-                if (!isTileRectVisible(destRect, screenWidth, screenHeight, preloadMargin)) continue;
+        renderer.withClipRect(clipRect, () => {
+            for (let i = 0; i < this.xCount; i++) {
+                for (let j = 0; j < this.yCount; j++) {
+                    const destRect = computeTileScreenRect(this.xVertices, this.yVertices, i, j, rotation);
+                    if (!isTileRectVisible(destRect, screenWidth, screenHeight, preloadMargin)) continue;
 
-                const src = `${this.baseFolder}/${this.currentZoom}/${i}_${j}.jpg`;
-                const entry = this.cache.getOrLoad(src, this.chip.tileSize, this.onTileLoaded);
-                if (entry.loaded) {
-                    renderer.drawImage(entry.img, destRect, rotation);
-                } else {
-                    this.nextLoadingSrcs.add(src);
-                    if (isTileRectVisible(destRect, screenWidth, screenHeight, 0)) {
-                        this.renderFallbackTile(renderer, i, j, destRect, rotation);
+                    const src = `${this.baseFolder}/${this.currentZoom}/${i}_${j}.jpg`;
+                    const entry = this.cache.getOrLoad(src, this.chip.tileSize, this.onTileLoaded);
+                    if (entry.loaded) {
+                        renderer.drawImage(entry.img, destRect, rotation);
+                    } else {
+                        this.nextLoadingSrcs.add(src);
+                        if (isTileRectVisible(destRect, screenWidth, screenHeight, 0)) {
+                            this.renderFallbackTile(renderer, i, j, destRect, rotation);
+                        }
                     }
                 }
             }
-        }
+        });
 
         for (const src of this.activeLoadingSrcs) {
             if (!this.nextLoadingSrcs.has(src)) {

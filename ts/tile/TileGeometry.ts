@@ -76,3 +76,20 @@ export function isTileRectVisible(
     if (rect.left + rect.width + margin < 0 || rect.top + rect.height + margin < 0) return false;
     return true;
 }
+
+/**
+ * Computes the snapped axis-aligned screen rectangle of a chip's true image bounds.
+ */
+export function computeChipScreenRect(
+    projection: Projection2D,
+    chipWidth: number,
+    chipHeight: number,
+): ScreenRect {
+    const p1 = projection.toScreen(0, 0);
+    const p2 = projection.toScreen(chipWidth, chipHeight);
+    const left = Math.round(Math.min(p1.x, p2.x));
+    const right = Math.round(Math.max(p1.x, p2.x));
+    const top = Math.round(Math.min(p1.y, p2.y));
+    const bottom = Math.round(Math.max(p1.y, p2.y));
+    return new ScreenRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
+}

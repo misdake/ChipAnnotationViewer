@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { computeTileCacheBudget } = require('../.test-dist/util/TileCacheBudget.js');
 const { LRU } = require('../.test-dist/util/LRU.js');
 const { TileCache } = require('../.test-dist/tile/TileCache.js');
-const { computeTileVertices, computeTileScreenRect, isTileRectVisible } = require('../.test-dist/tile/TileGeometry.js');
+const { computeChipScreenRect, computeTileVertices, computeTileScreenRect, isTileRectVisible } = require('../.test-dist/tile/TileGeometry.js');
 const { ChipTransform } = require('../.test-dist/scene/ChipTransform.js');
 const { AffineProjection2D } = require('../.test-dist/scene/Projection2D.js');
 const { BoardViewport } = require('../.test-dist/scene/BoardViewport.js');
@@ -287,6 +287,67 @@ test('TileGeometry produces contiguous positive-sized tiles with shared integer 
                 if (rot === 2) assert.equal(b.left + b.width, a.left);
                 if (rot === 3) assert.equal(b.top + b.height, a.top);
             }
+        }
+    }
+});
+
+test('computeChipScreenRect clips padded edge tiles to exact chip dimensions across all rotations', () => {
+    const viewport = new BoardViewport();
+    viewport.attach({ getWidth: () => 1600, getHeight: () => 1200 });
+    viewport.updateBounds([]);
+    viewport.setScaleTo(0.5);
+    viewport.setCenterWorld(650, 350);
+    viewport.sync();
+
+    const uVerts = [];
+    const vVerts = [];
+    const chipW = 1300;
+    const chipH = 700; // padded 3x2 grid of 512px tiles covers 1536x1024
+
+    for (const rot of [0, 1, 2, 3]) {
+        const transform = new ChipTransform(400, 300, 1, rot);
+        const proj = new AffineProjection2D();
+        proj.composeFrom(viewport.worldProjection, transform, 1600, 1200);
+
+        computeTileVertices(proj, 3, 512, true, uVerts);
+        computeTileVertices(proj, 2, 512, false, vVerts);
+
+        const clip = computeChipScreenRect(proj, chipW, chipH);
+        const topLeftTile = computeTileScreenRect(uVerts, vVerts, 0, 0, rot);
+        const bottomRightTile = computeTileScreenRect(uVerts, vVerts, 2, 1, rot);
+
+        const gridLeft = Math.min(topLeftTile.left, bottomRightTile.left);
+        const gridTop = Math.min(topLeftTile.top, bottomRightTile.top);
+        const gridRight = Math.max(topLeftTile.left + topLeftTile.width, bottomRightTile.left + bottomRightTile.width);
+        const gridBottom = Math.max(topLeftTile.top + topLeftTile.height, bottomRightTile.top + bottomRightTile.height);
+
+        assert.ok(clip.width > 0 && clip.height > 0);
+        assert.ok(clip.left >= gridLeft);
+        assert.ok(clip.top >= gridTop);
+        assert.ok(clip.left + clip.width <= gridRight);
+        assert.ok(clip.top + clip.height <= gridBottom);
+
+        // Unpadded sides align flush with the (0,0) tile corner, padded sides stay strictly inside
+        if (rot === 0) {
+            assert.equal(clip.left, gridLeft);
+            assert.equal(clip.top, gridTop);
+            assert.ok(clip.left + clip.width < gridRight);
+            assert.ok(clip.top + clip.height < gridBottom);
+        } else if (rot === 1) {
+            assert.equal(clip.left + clip.width, gridRight);
+            assert.equal(clip.top, gridTop);
+            assert.ok(clip.left > gridLeft);
+            assert.ok(clip.top + clip.height < gridBottom);
+        } else if (rot === 2) {
+            assert.equal(clip.left + clip.width, gridRight);
+            assert.equal(clip.top + clip.height, gridBottom);
+            assert.ok(clip.left > gridLeft);
+            assert.ok(clip.top > gridTop);
+        } else if (rot === 3) {
+            assert.equal(clip.left, gridLeft);
+            assert.equal(clip.top + clip.height, gridBottom);
+            assert.ok(clip.left + clip.width < gridRight);
+            assert.ok(clip.top > gridTop);
         }
     }
 });

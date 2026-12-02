@@ -5,10 +5,8 @@ import { Canvas } from "../Canvas";
 import { Env } from "../Env";
 import { Renderer } from "../Renderer";
 import { DrawablePolyline } from "../editable/DrawablePolyline";
-import { Selection, SelectType } from "../layers/Selection";
+import { Selection, SelectType } from "../scene/Selection";
 import { Ui } from "../util/Ui";
-import { LayerName } from "../layers/Layers";
-import { LayerPolylineView } from "../layers/LayerPolylineView";
 import { annotationHistory, HistoryTransaction } from "../history/AnnotationHistory";
 
 export class EditorPolylineEdit extends Editor {
@@ -32,8 +30,6 @@ export class EditorPolylineEdit extends Editor {
     private static readonly MAG_RADIUS = 10;
 
     enter(env: Env): void {
-        let layerView = <LayerPolylineView>env.canvas.findLayer(LayerName.POLYLINE_VIEW);
-
         let { item: item, type: type } = Selection.getSelected();
         if (type !== SelectType.POLYLINE) return;
         let polyline = <DrawablePolyline>item;
@@ -168,7 +164,7 @@ export class EditorPolylineEdit extends Editor {
                         polyline.editor.setPoint(this.dragPointIndex, position.x, position.y);
                         if (event.ctrlKey) {
                             let radius = proj.sizeToLocal(Renderer.cssPx(EditorPolylineEdit.MAG_RADIUS));
-                            let result = layerView.tryAlignPoint(polyline.editor.getPoint(this.dragPointIndex), polyline, radius);
+                            let result = env.tryAlignPoint(polyline.editor.getPoint(this.dragPointIndex), polyline, radius);
                             if (!result) result = polyline.calculator.alignPoint(this.dragPointIndex, radius);
                             if (result) polyline.editor.setPoint(this.dragPointIndex, result.x, result.y);
                         }

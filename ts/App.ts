@@ -5,13 +5,13 @@ import {html, render} from "lit-html";
 import "./elements/SelectElement";
 import type {SharedChipFocus} from "./elements/SelectElement";
 import "./elements/TitleElement";
+import "./elements/ZoomElement";
 import "./editable/DrawablePolylineEditElement";
 import "./editable/DrawableTextEditElement";
 import "./editable/DrawableMultipleEditElement";
-import {Selection, SelectType} from "./layers/Selection";
+import {Selection, SelectType} from "./scene/Selection";
 import {DrawablePolyline, DrawablePolylinePack} from "./editable/DrawablePolyline";
 import {DrawableText, DrawableTextPack} from "./editable/DrawableText";
-import {Layers} from "./layers/Layers";
 import {EditorName, Editors} from "./editors/Editors";
 import {Size} from "./util/Size";
 import {Drawable} from "./drawable/Drawable";
@@ -33,10 +33,20 @@ type PrimaryMouseTool = "select" | "pan";
 let primaryMouseTool: PrimaryMouseTool = "select";
 let primaryMouseToolSelectedByUser = false;
 
-let canvas = new Canvas(document.getElementById("container"), 'canvas2d');
+let canvas = new Canvas(document.getElementById("container"), 'canvas2d', {
+    onDragStateChange: (dragging) => {
+        document.querySelectorAll(".ui-panel").forEach(panel => panel.classList.toggle("dragging", dragging));
+    },
+    onUsagesChange: (usagesHtml) => {
+        const hint = document.getElementById("hint");
+        if (hint) hint.innerHTML = usagesHtml;
+    },
+});
 canvas.init();
-
-canvas.addLayers(...Layers.create(canvas));
+const cameraPanel = document.getElementById("cameraPanel");
+if (cameraPanel) {
+    render(html`<zoom-element .canvas="${canvas}" .viewport="${canvas.getViewport()}"></zoom-element>`, cameraPanel);
+}
 canvas.addEditors(...Editors.create(canvas));
 
 function enterBaseEditors() {

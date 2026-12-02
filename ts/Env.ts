@@ -1,91 +1,100 @@
 import {Canvas} from "./Canvas";
+import {BoardScene} from "./scene/BoardScene";
 import {BoardViewport} from "./scene/BoardViewport";
 import {ChipNode} from "./scene/ChipNode";
 import {Projection2D} from "./scene/Projection2D";
 import {ChipContent} from "./data/Chip";
 import {AnnotationData} from "./data/Annotation";
-import {DrawablePolyline} from "./editable/DrawablePolyline";
+import {DrawablePolyline, Point} from "./editable/DrawablePolyline";
 import {DrawableText} from "./editable/DrawableText";
-import {Renderer} from "./Renderer";
+import {DEFAULT_RENDER_OPTIONS, Renderer, RenderOptions} from "./Renderer";
 
 export class Env {
 
     //after load
 
     canvas: Canvas;
+    scene: BoardScene;
     viewport: BoardViewport;
     renderer: Renderer;
     overlayRenderer: Renderer;
 
-    nodes: ChipNode[] = [];
-    activeNode: ChipNode = null;
-
     private static readonly EMPTY_POLYLINES: DrawablePolyline[] = [];
     private static readonly EMPTY_TEXTS: DrawableText[] = [];
 
-    loadCanvas(canvas: Canvas, renderer: Renderer, overlayRenderer: Renderer) {
+    loadCanvas(canvas: Canvas, scene: BoardScene, renderer: Renderer, overlayRenderer: Renderer) {
         this.canvas = canvas;
-        this.viewport = canvas.getViewport();
+        this.scene = scene;
+        this.viewport = scene.viewport;
         this.renderer = renderer;
         this.overlayRenderer = overlayRenderer;
     }
 
     //after selected map
 
+    get nodes(): readonly ChipNode[] {
+        return this.scene ? this.scene.getNodes() : [];
+    }
+
+    get activeNode(): ChipNode {
+        return this.scene ? this.scene.getActiveNode() : null;
+    }
+
     get chip(): ChipContent {
-        return this.activeNode ? this.activeNode.chip : null;
+        const node = this.activeNode;
+        return node ? node.chip : null;
     }
 
     get data(): AnnotationData {
-        return this.activeNode ? this.activeNode.data : null;
+        const node = this.activeNode;
+        return node ? node.data : null;
     }
 
     get polylines(): DrawablePolyline[] {
-        return this.activeNode ? this.activeNode.polylines : Env.EMPTY_POLYLINES;
+        const node = this.activeNode;
+        return node ? node.polylines : Env.EMPTY_POLYLINES;
     }
 
     get texts(): DrawableText[] {
-        return this.activeNode ? this.activeNode.texts : Env.EMPTY_TEXTS;
+        const node = this.activeNode;
+        return node ? node.texts : Env.EMPTY_TEXTS;
     }
 
     get activeProjection(): Projection2D {
-        return this.activeNode ? this.activeNode.projection : this.viewport.worldProjection;
+        return this.scene ? this.scene.getActiveProjection() : null;
     }
 
-    setNodes(nodes: ChipNode[], activeNode: ChipNode): void {
-        this.nodes = nodes;
-        this.activeNode = activeNode;
-    }
-
-    loadChip(chipContent: ChipContent) {
-        this.loadChipNode(new ChipNode(chipContent));
-    }
-
-    loadChipNode(node: ChipNode) {
-        this.nodes = [node];
-        this.activeNode = node;
+    get renderOptions(): RenderOptions {
+        return this.scene ? this.scene.getRenderOptions() : DEFAULT_RENDER_OPTIONS;
     }
 
     loadData(data: AnnotationData) {
-        if (this.activeNode) {
-            this.activeNode.loadData(data);
-        }
+        if (this.scene) this.scene.loadActiveData(data);
     }
 
     addPolyline(polyline: DrawablePolyline, index?: number): void {
-        if (this.activeNode) this.activeNode.addPolyline(polyline, index);
+        const node = this.activeNode;
+        if (node) node.addPolyline(polyline, index);
     }
 
     removePolyline(polyline: DrawablePolyline): boolean {
-        return this.activeNode ? this.activeNode.removePolyline(polyline) : false;
+        const node = this.activeNode;
+        return node ? node.removePolyline(polyline) : false;
     }
 
     addText(text: DrawableText, index?: number): void {
-        if (this.activeNode) this.activeNode.addText(text, index);
+        const node = this.activeNode;
+        if (node) node.addText(text, index);
     }
 
     removeText(text: DrawableText): boolean {
-        return this.activeNode ? this.activeNode.removeText(text) : false;
+        const node = this.activeNode;
+        return node ? node.removeText(text) : false;
+    }
+
+    tryAlignPoint(point: Point, fromPolyline: DrawablePolyline, radius: number): Point | undefined {
+        const node = this.activeNode;
+        return node ? node.tryAlignPoint(point, fromPolyline, radius) : undefined;
     }
 
 }

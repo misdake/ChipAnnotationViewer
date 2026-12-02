@@ -3,7 +3,7 @@ import { MouseIn, MouseListener } from "../MouseListener";
 import { EditorName } from "./Editors";
 import { Canvas } from "../Canvas";
 import { DrawablePolyline } from "../editable/DrawablePolyline";
-import { Selection, SelectType } from "../layers/Selection";
+import { Selection, SelectType } from "../scene/Selection";
 import { Env } from "../Env";
 import { Renderer } from "../Renderer";
 import { DrawableText } from "../editable/DrawableText";
@@ -512,7 +512,7 @@ export class EditorSelect extends Editor {
         switch (item.pickType) {
             case SelectType.TEXT:
                 let text = <DrawableText>item;
-                return text.validateCanvasAABB(this.canvas.getActiveProjection(), this.canvas.env.renderer);
+                return text.validateCanvasAABB(this.canvas.getActiveProjection(), this.canvas.env.renderer, this.canvas.scene.getRenderOptions());
             case SelectType.POLYLINE:
                 let polyline = <DrawablePolyline>item;
                 let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
@@ -595,12 +595,16 @@ export class EditorSelect extends Editor {
 
     private drawTextBounds(text: DrawableText, renderer: Renderer, proj: Projection2D) {
         renderer.setColor(text.colorString);
-        let aabb = text.validateCanvasAABB(proj, renderer);
+        let aabb = text.validateCanvasAABB(proj, renderer, this.canvas.scene.getRenderOptions());
         let p1 = proj.toScreen(aabb.x1, aabb.y1);
         let p2 = proj.toScreen(aabb.x2, aabb.y2);
+        const minX = Math.min(p1.x, p2.x);
+        const minY = Math.min(p1.y, p2.y);
+        const maxX = Math.max(p1.x, p2.x);
+        const maxY = Math.max(p1.y, p2.y);
         const pad = Renderer.cssPx(5);
         renderer.drawRect(
-            p1.x - pad, p1.y - pad, p2.x + pad, p2.y + pad,
+            minX - pad, minY - pad, maxX + pad, maxY + pad,
             false, true, Renderer.cssPx(2)
         );
     }

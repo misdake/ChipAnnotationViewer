@@ -1,6 +1,6 @@
-import {Layer} from "./layers/Layer";
 import {ChipContent} from "./data/Chip";
 import {Renderer} from "./Renderer";
+import {BoardScene} from "./scene/BoardScene";
 import {BoardViewport} from "./scene/BoardViewport";
 import {ChipNode} from "./scene/ChipNode";
 import {ChipTransform} from "./scene/ChipTransform";
@@ -8,14 +8,16 @@ import {Projection2D} from "./scene/Projection2D";
 import {AnnotationData} from "./data/Annotation";
 import {Ui} from "./util/Ui";
 import "hammerjs";
-import {html, render} from "lit-html";
-import "./elements/ZoomElement"
-import {LayerName} from "./layers/Layers";
 import {Editor, UsageType} from "./editors/Editor";
 import {EditorName} from "./editors/Editors";
 import {Env} from "./Env";
 import {AABB} from "./util/AABB";
 import {Drawable} from "./drawable/Drawable";
+
+export interface CanvasHooks {
+    onDragStateChange?: (dragging: boolean) => void;
+    onUsagesChange?: (usagesHtml: string) => void;
+}
 
 export class Canvas {
     private readonly domElement: HTMLElement;
@@ -26,6 +28,8 @@ export class Canvas {
     private readonly renderer: Renderer;
     private readonly overlayRenderer: Renderer;
     private readonly viewport: BoardViewport;
+    public readonly scene: BoardScene;
+    private readonly hooks: CanvasHooks;
 
     private width: number;
     private height: number;
@@ -33,14 +37,12 @@ export class Canvas {
     private lastDpr: number = window.devicePixelRatio || 1;
     private _isDragging: boolean = false;
 
-    private nodes: ChipNode[] = [];
-    private activeNode: ChipNode = null;
-
     private sceneDirty: boolean = true;
     private overlayDirty: boolean = true;
 
-    public constructor(domElement: HTMLElement, id: string) {
+    public constructor(domElement: HTMLElement, id: string, hooks: CanvasHooks = {}) {
         this.domElement = domElement;
+        this.hooks = hooks;
 
         this.domElement.oncontextmenu = function (ev) {
             return false; //disable context menu
@@ -61,12 +63,13 @@ export class Canvas {
 
         this.viewport = new BoardViewport();
         this.viewport.attach(this);
-        this.renderer = new Renderer(this, this.canvasElement, this.context);
-        this.overlayRenderer = new Renderer(this, this.overlayCanvasElement, this.overlayContext);
+        this.scene = new BoardScene(this.viewport);
+        this.renderer = new Renderer(this.canvasElement, this.context);
+        this.overlayRenderer = new Renderer(this.overlayCanvasElement, this.overlayContext);
 
         this.updateSize();
 
-        this.env.loadCanvas(this, this.renderer, this.overlayRenderer);
+        this.env.loadCanvas(this, this.scene, this.renderer, this.overlayRenderer);
 
         if (typeof ResizeObserver !== 'undefined') {
             const observer = new ResizeObserver(() => {
@@ -85,16 +88,24 @@ export class Canvas {
         return this.viewport;
     }
     public getNodes(): readonly ChipNode[] {
-        return this.nodes;
+        return this.scene.getNodes();
     }
     public getActiveNode(): ChipNode {
-        return this.activeNode;
+        return this.scene.getActiveNode();
     }
     public getActiveProjection(): Projection2D {
-        return this.activeNode ? this.activeNode.projection : this.viewport.worldProjection;
+        return this.scene.getActiveProjection();
     }
     public getElement(): HTMLCanvasElement {
         return this.canvasElement;
+    }
+    public getRotateText(): boolean {
+        return this.scene.getRotateText();
+    }
+    public setRotateText(rotateText: boolean): void {
+        if (this.scene.setRotateText(rotateText)) {
+            this.requestRender();
+        }
     }
 
     public init(): void {
@@ -171,7 +182,7 @@ export class Canvas {
             event.preventDefault();
             event.stopPropagation();
             event.stopImmediatePropagation();
-            document.querySelectorAll(".ui-panel").forEach(p => p.classList.add("dragging"));
+            this.hooks.onDragStateChange?.(true);
             self._isDragging = true;
             let length = this.currentEditors.length;
             for (let i = length - 1; i >= 0; i--) {
@@ -190,7 +201,7 @@ export class Canvas {
             let onDocMouseUp = (docEvent: MouseEvent) => {
                 document.removeEventListener('mousemove', onDocMouseMove);
                 document.removeEventListener('mouseup', onDocMouseUp);
-                document.querySelectorAll(".ui-panel").forEach(p => p.classList.remove("dragging"));
+                self.hooks.onDragStateChange?.(false);
                 self._isDragging = false;
                 let docE = convertMouseEvent(docEvent);
                 let len = self.currentEditors.length;
@@ -300,28 +311,6 @@ export class Canvas {
                 }
             });
         }
-
-        render(html`<zoom-element .canvas="${this}" .viewport="${this.viewport}"></zoom-element>`, document.getElementById("cameraPanel"));
-    }
-
-    //layers
-
-    private layers: Layer[] = [];
-
-    public addLayer(layer: Layer): void {
-        this.layers.push(layer);
-    }
-    public addLayers(...layers: Layer[]): void {
-        this.layers.push(...layers);
-    }
-
-    public findLayer(name: LayerName): Layer {
-        for (const layer of this.layers) {
-            if (layer.name === name) {
-                return layer;
-            }
-        }
-        return null;
     }
 
     //editors
@@ -369,72 +358,46 @@ export class Canvas {
     public readonly env: Env = new Env();
 
     public loadChip(chip: ChipContent): void {
-        if (!this.activeNode || this.activeNode.chip.name !== chip.name) {
-            for (const oldNode of this.nodes) {
-                for (const layer of this.layers) {
-                    layer.unloadNode(oldNode);
-                }
-            }
+        const previous = this.scene.getActiveNode();
+        const previousCount = this.scene.getNodes().length;
+        if (previous && previous.chip.name === chip.name && previousCount === 1) return;
 
-            const node = new ChipNode(chip);
-            this.nodes = [node];
-            this.activeNode = node;
-
-            this.ensureSize();
-            this.viewport.updateBounds(this.nodes);
-            this.viewport.fitAll();
-
-            this.env.setNodes(this.nodes, node);
-            for (const layer of this.layers) {
-                layer.loadChip(this.env);
-            }
-            this.requestRender();
-        }
+        this.ensureSize();
+        this.scene.replaceWithChip(chip, () => this.requestRender());
+        this.requestRender();
     }
 
     public addChipNode(chip: ChipContent, transform: ChipTransform = new ChipTransform()): ChipNode {
-        const node = new ChipNode(chip, transform);
-        this.nodes.push(node);
-        if (!this.activeNode) this.activeNode = node;
-        this.env.setNodes(this.nodes, this.activeNode);
-        this.viewport.updateBounds(this.nodes);
-        for (const layer of this.layers) {
-            layer.loadChip(this.env);
-        }
+        const node = this.scene.addChipNode(chip, transform, () => this.requestRender());
         this.requestRender();
         return node;
     }
 
     public removeChipNode(node: ChipNode): boolean {
-        const index = this.nodes.indexOf(node);
-        if (index < 0) return false;
-        this.nodes.splice(index, 1);
-        for (const layer of this.layers) {
-            layer.unloadNode(node);
-        }
-        if (this.activeNode === node) {
-            this.activeNode = this.nodes[0] || null;
-        }
-        this.env.setNodes(this.nodes, this.activeNode);
-        this.viewport.updateBounds(this.nodes);
+        if (!this.scene.removeChipNode(node)) return false;
         this.requestRender();
         return true;
     }
 
-    public setChipTransform(node: ChipNode, x: number, y: number, scale?: number): void {
-        node.transform.setPosition(x, y);
-        if (scale !== undefined) node.transform.setScale(scale);
-        this.viewport.updateBounds(this.nodes);
+    public setChipTransform(node: ChipNode, x: number, y: number, scale?: number, rotation?: number): void {
+        this.scene.setChipTransform(node, x, y, scale, rotation);
         this.requestRender();
     }
 
-    public loadData(data: AnnotationData): void {
-        if (this.activeNode && this.activeNode.data !== data) {
-            this.env.loadData(data);
+    public rotateChipNode(node: ChipNode, deltaQuarterTurns: number): void {
+        if (this.scene.rotateChipNode(node, deltaQuarterTurns)) {
+            this.requestRender();
+        }
+    }
 
-            for (let layer of this.layers) {
-                layer.loadData(this.env);
-            }
+    public rotateActiveChip(deltaQuarterTurns: number): void {
+        if (this.scene.rotateActiveChip(deltaQuarterTurns)) {
+            this.requestRender();
+        }
+    }
+
+    public loadData(data: AnnotationData): void {
+        if (this.scene.loadActiveData(data)) {
             this.requestRender();
         }
     }
@@ -442,39 +405,31 @@ export class Canvas {
         return this.focusDrawables([...(this.env.polylines || []), ...(this.env.texts || [])], padding);
     }
     public getDrawablesAABB(drawables: Drawable[]): AABB {
-        if (!this.activeNode) return null;
-        this.viewport.sync();
-        this.activeNode.syncProjection(this.viewport);
-        return this.activeNode.getDrawablesLocalAABB(drawables, this.renderer);
+        return this.scene.getDrawablesLocalAABB(drawables, this.renderer);
     }
     public focusDrawables(drawables: Drawable[], padding: number = 48): boolean {
         const bounds = this.getDrawablesAABB(drawables);
         return bounds ? this.focusAABB(bounds, padding) : false;
     }
     public focusAABB(bounds: AABB, padding: number = 48): boolean {
-        if (!bounds) return false;
-        const worldBounds = this.activeNode ? this.activeNode.transform.localAABBToWorld(bounds) : bounds;
-        return this.focusWorldAABB(worldBounds, padding);
+        const focused = this.scene.focusLocalAABB(bounds, Renderer.cssPx(padding));
+        if (focused) this.requestRender();
+        return focused;
     }
     public focusWorldAABB(bounds: AABB, padding: number = 48): boolean {
-        const focused = this.viewport.fitToWorldAABB(bounds, Renderer.cssPx(padding));
+        const focused = this.scene.focusWorldAABB(bounds, Renderer.cssPx(padding));
         if (focused) this.requestRender();
         return focused;
     }
     public getVisibleAABB(): AABB {
-        if (!this.activeNode) return this.viewport.getVisibleWorldAABB();
-        return this.activeNode.getVisibleLocalAABB(this.viewport);
+        return this.scene.getVisibleLocalAABB();
     }
     public getVisibleWorldAABB(): AABB {
         return this.viewport.getVisibleWorldAABB();
     }
 
     public save(): AnnotationData {
-        let data = new AnnotationData();
-        for (let layer of this.layers) {
-            layer.saveData(data);
-        }
-        return data;
+        return this.scene.saveActiveData();
     }
 
     private currentEditors: Editor[] = [];
@@ -514,7 +469,7 @@ export class Canvas {
                 }
             }
         }
-        document.getElementById("hint").innerHTML = html;
+        this.hooks.onUsagesChange?.(html);
         this.requestOverlayRender();
     }
     public exitEditors() {
@@ -559,10 +514,7 @@ export class Canvas {
     public render(): void {
         this.ensureSize();
 
-        this.viewport.sync();
-        for (const node of this.nodes) {
-            node.syncProjection(this.viewport);
-        }
+        this.scene.syncProjections();
 
         const didScene = this.sceneDirty;
         const didOverlay = this.overlayDirty;
@@ -570,11 +522,11 @@ export class Canvas {
         if (didScene) {
             this.sceneDirty = false;
             this.renderer.clear();
-            for (const node of this.nodes) {
+            const options = this.scene.getRenderOptions();
+            const onTileLoaded = () => this.requestRender();
+            for (const node of this.scene.getNodes()) {
                 if (!this.viewport.worldProjection.localAABBInScreen(node.getWorldAABB())) continue;
-                for (const layer of this.layers) {
-                    layer.renderNode(this.renderer, node);
-                }
+                node.render(this.renderer, options, onTileLoaded);
             }
         }
 

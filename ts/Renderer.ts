@@ -1,22 +1,35 @@
-import { Canvas } from './Canvas';
 import { Projection2D } from './scene/Projection2D';
-import { Transform } from './util/Transform';
 import { Size } from './util/Size';
 import { ScreenRect } from './util/ScreenRect';
 import { Point } from './editable/DrawablePolyline';
+import { quarterTurnCosSin, QuarterTurn } from './scene/ChipTransform';
+
+export interface RenderOptions {
+    readonly rotateText: boolean;
+}
+
+export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
+    rotateText: false,
+};
 
 export class Renderer {
     private splitTextLines(text: string): string[] {
         return text.split(/\^\^|\r?\n/);
     }
-    private canvas: Canvas;
     private canvasElement: HTMLCanvasElement;
     private context: CanvasRenderingContext2D;
 
-    public constructor(canvas: Canvas, canvasElement: HTMLCanvasElement, context: CanvasRenderingContext2D) {
-        this.canvas = canvas;
+    public constructor(canvasElement: HTMLCanvasElement, context: CanvasRenderingContext2D) {
         this.canvasElement = canvasElement;
         this.context = context;
+    }
+
+    public getWidth(): number {
+        return this.canvasElement.width;
+    }
+
+    public getHeight(): number {
+        return this.canvasElement.height;
     }
 
     public clear(): void {
@@ -65,10 +78,11 @@ export class Renderer {
 
     public renderPolylinePath(projection: Projection2D, path: Path2D, fill: boolean, stroke: boolean, lineWidth?: Size): void {
         if (!path) return;
-        const { scale, tx, ty } = projection.getTransform();
+        const { a, b, c, d, e, f } = projection.getMatrix();
+        const scale = projection.getScale();
         if (!(scale > 0)) return;
 
-        this.context.setTransform(scale, 0, 0, scale, tx, ty);
+        this.context.setTransform(a, b, c, d, e, f);
         try {
             this.context.lineCap = "round";
             this.context.lineJoin = "round";
@@ -118,32 +132,56 @@ export class Renderer {
     //---------------------------------------------
     //image
 
-    public testImageVisibility(projection: Projection2D, transform: Transform, width: number, height: number, range: number): ScreenRect {
-        //transform to screen space
-        let point = projection.toScreen(transform.position.x, transform.position.y);
-        let targetW = projection.sizeToScreen(width);
-        let targetH = projection.sizeToScreen(height);
-
-        //skip out-of-screen images
-        if (point.x - range > this.canvas.getWidth() || point.y - range > this.canvas.getHeight()) return null;
-        if (point.x + targetW + range < 0 || point.y + targetH + range < 0) return null;
-
-        return new ScreenRect(point.x, point.y, targetW, targetH);
-    }
-
-    public renderImage(projection: Projection2D, image: HTMLImageElement, transform: Transform, width: number, height: number) {
-        let rect = this.testImageVisibility(projection, transform, width, height, 0);
-        this.drawImage(image, rect);
-    }
-
-    public drawImage(image: HTMLImageElement, rect: ScreenRect) {
-        if (rect) {
-            this.context.drawImage(image, rect.left, rect.top, rect.width, rect.height);
+    private drawWithRotation(
+        rotation: QuarterTurn,
+        dx: number,
+        dy: number,
+        dw: number,
+        dh: number,
+        paint: (localW: number, localH: number) => void,
+    ): void {
+        try {
+            switch (rotation) {
+                case 1:
+                    this.context.setTransform(0, 1, -1, 0, dx + dw, dy);
+                    paint(dh, dw);
+                    break;
+                case 2:
+                    this.context.setTransform(-1, 0, 0, -1, dx + dw, dy + dh);
+                    paint(dw, dh);
+                    break;
+                case 3:
+                    this.context.setTransform(0, -1, 1, 0, dx, dy + dh);
+                    paint(dh, dw);
+                    break;
+                default:
+                    paint(dw, dh);
+                    break;
+            }
+        } finally {
+            this.context.setTransform(1, 0, 0, 1, 0, 0);
         }
     }
 
-    public drawCroppedImage(image: HTMLImageElement, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number) {
-        this.context.drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh);
+    public drawImage(image: HTMLImageElement, rect: ScreenRect, rotation: QuarterTurn = 0) {
+        if (!rect) return;
+        if (!rotation) {
+            this.context.drawImage(image, rect.left, rect.top, rect.width, rect.height);
+            return;
+        }
+        this.drawWithRotation(rotation, rect.left, rect.top, rect.width, rect.height, (w, h) => {
+            this.context.drawImage(image, 0, 0, w, h);
+        });
+    }
+
+    public drawCroppedImage(image: HTMLImageElement, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number, rotation: QuarterTurn = 0) {
+        if (!rotation) {
+            this.context.drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh);
+            return;
+        }
+        this.drawWithRotation(rotation, dx, dy, dw, dh, (w, h) => {
+            this.context.drawImage(image, sx, sy, sw, sh, 0, 0, w, h);
+        });
     }
 
     //image
@@ -211,14 +249,28 @@ export class Renderer {
         return {width: maxWidth, totalHeight: size * lines.length, fontSize: size};
     }
 
-    public renderText(projection: Projection2D, text: string, fontSize: number, x: number, y: number, anchorX: CanvasTextAlign, anchorY: CanvasTextBaseline, alpha: number = 1) {
+    public renderText(projection: Projection2D, text: string, fontSize: number, x: number, y: number, anchorX: CanvasTextAlign, anchorY: CanvasTextBaseline, alpha: number = 1, rotateText: boolean = false) {
         if (alpha <= 0) return;
         let position = projection.toScreen(x, y);
         let lines = this.splitTextLines(text);
         let offsetY = (lines.length - 1) * fontSize / 2;
-        for (let i = 0; i < lines.length; i++) {
-            let line = lines[i];
-            this.drawText(line, fontSize, position.x, position.y + (i * fontSize) - offsetY, anchorX, anchorY, alpha);
+        const rotation = rotateText ? projection.getRotation() : 0;
+        if (!rotation) {
+            for (let i = 0; i < lines.length; i++) {
+                let line = lines[i];
+                this.drawText(line, fontSize, position.x, position.y + (i * fontSize) - offsetY, anchorX, anchorY, alpha);
+            }
+            return;
+        }
+        const { cos, sin } = quarterTurnCosSin(rotation);
+        this.context.setTransform(cos, sin, -sin, cos, position.x, position.y);
+        try {
+            for (let i = 0; i < lines.length; i++) {
+                let line = lines[i];
+                this.drawText(line, fontSize, 0, (i * fontSize) - offsetY, anchorX, anchorY, alpha);
+            }
+        } finally {
+            this.context.setTransform(1, 0, 0, 1, 0, 0);
         }
     }
 

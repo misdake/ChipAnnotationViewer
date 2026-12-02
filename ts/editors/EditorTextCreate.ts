@@ -4,11 +4,9 @@ import {EditorName} from "./Editors";
 import {Canvas} from "../Canvas";
 import {Env} from "../Env";
 import {Renderer} from "../Renderer";
-import {Selection, SelectType} from "../layers/Selection";
+import {Selection, SelectType} from "../scene/Selection";
 import {Ui} from "../util/Ui";
-import {LayerName} from "../layers/Layers";
 import {DrawableText} from "../editable/DrawableText";
-import {LayerTextView} from "../layers/LayerTextView";
 import {annotationHistory} from "../history/AnnotationHistory";
 
 export class EditorTextCreate extends Editor {
@@ -27,7 +25,6 @@ export class EditorTextCreate extends Editor {
 
     enter(env: Env): void {
         this.selected = undefined;
-        let layerView = <LayerTextView>env.canvas.findLayer(LayerName.TEXT_VIEW);
 
         let {item: item, type: type} = Selection.getSelected();
         if (type !== SelectType.TEXT_CREATE) return;
@@ -67,7 +64,7 @@ export class EditorTextCreate extends Editor {
         };
 
         this._keyboardListener = Ui.createKeyboardListener(self.canvas, () => self.canvas.getActiveProjection(), text, () => {
-            layerView.deleteText(text);
+            env.removeText(text);
             this.selected = undefined;
             Selection.deselect(SelectType.TEXT_CREATE);
             env.canvas.requestRender();
@@ -76,8 +73,7 @@ export class EditorTextCreate extends Editor {
 
     exit(env: Env): void {
         if (this.selected) {
-            let layerView = <LayerTextView>env.canvas.findLayer(LayerName.TEXT_VIEW);
-            layerView.deleteText(this.selected);
+            env.removeText(this.selected);
             this.selected = undefined;
             Selection.deselect(SelectType.TEXT_CREATE);
             env.canvas.requestRender();

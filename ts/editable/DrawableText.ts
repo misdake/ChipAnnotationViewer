@@ -1,6 +1,6 @@
 import { Drawable } from "../drawable/Drawable";
 import { Canvas } from "../Canvas";
-import { Renderer } from "../Renderer";
+import { DEFAULT_RENDER_OPTIONS, Renderer, RenderOptions } from "../Renderer";
 import { Projection2D } from "../scene/Projection2D";
 import { Size } from "../util/Size";
 import { alphaOf, Rgba, rgbaToCss, rgbOf, withAlpha, withRgb } from "../util/Color";
@@ -8,9 +8,7 @@ import { AABB } from "../util/AABB";
 import { html, TemplateResult } from "lit-html";
 import { Primitive, PrimitivePack } from "./Primitive";
 import { EditableColor, EditableDeleteClone, EditableMove, EditablePick } from "./Editable";
-import { LayerTextView } from "../layers/LayerTextView";
-import { LayerName } from "../layers/Layers";
-import { Selection, SelectType } from "../layers/Selection";
+import { Selection, SelectType } from "../scene/Selection";
 import { createHistoryId, reserveHistoryId } from "../history/HistoryId";
 
 export class DrawableTextPack implements PrimitivePack {
@@ -69,6 +67,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
     private sizeValid: boolean = false;
     private canvasScale: number = -1;
     private canvasDpr: number = 0;
+    private canvasSwapped: number = -1;
     private canvasWidth: number = 0;
     private canvasHeight: number = 0;
     private screenWidth: number = 0;
@@ -99,8 +98,8 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this._multiline = next;
         this.text = this._sourceText;
     }
-    public validateCanvasAABB(projection: Projection2D, renderer: Renderer): AABB {
-        this.validate(projection, renderer);
+    public validateCanvasAABB(projection: Projection2D, renderer: Renderer, options: RenderOptions = DEFAULT_RENDER_OPTIONS): AABB {
+        this.validate(projection, renderer, options);
         return this._canvasAABB;
     }
 
@@ -194,8 +193,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this.colorString = rgbaToCss(this.color);
     }
     public deleteOnCanvas(canvas: Canvas): void {
-        let layerView = <LayerTextView>canvas.findLayer(LayerName.TEXT_VIEW);
-        layerView.deleteText(this);
+        canvas.env.removeText(this);
         Selection.deselect(SelectType.TEXT);
         Selection.deselect(SelectType.TEXT_CREATE);
         canvas.requestRender();
@@ -211,9 +209,8 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         )
     }
     public cloneOnCanvas(canvas: Canvas, offsetX: number, offsetY: number): Drawable {
-        let layerView = <LayerTextView>canvas.findLayer(LayerName.TEXT_VIEW);
         let newText = new DrawableText(this.clone(offsetX, offsetY));
-        layerView.addText(newText);
+        canvas.env.addText(newText);
         canvas.requestRender();
         return newText;
     }
@@ -241,29 +238,45 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this.invalidate();
     }
 
-    public render(canvas: Canvas, renderer: Renderer, projection: Projection2D): void {
+    public render(renderer: Renderer, projection: Projection2D, options: RenderOptions = DEFAULT_RENDER_OPTIONS): void {
         const alpha = alphaOf(this.color) / 255;
-        this.validate(projection, renderer);
+        const rotateText = !!(options && options.rotateText);
+        this.validate(projection, renderer, options);
         if (this.screenFontSize < 3 || alpha <= 0) return;
         renderer.setColor(this.colorString);
         let inScreen = projection.localAABBInScreen(this._canvasAABB);
         if (inScreen) {
-            renderer.renderText(projection, this.renderText, this.screenFontSize, this._x, this._y, "center", "middle", alpha);
+            renderer.renderText(projection, this.renderText, this.screenFontSize, this._x, this._y, "center", "middle", alpha, rotateText);
 
             if (this._link) { //draw underline
-                let p1 = projection.toScreen(this._canvasAABB.x1, this._canvasAABB.y1);
-                let p2 = projection.toScreen(this._canvasAABB.x2, this._canvasAABB.y2);
-                renderer.drawRect(
-                    p1.x, p2.y, p2.x, p2.y,
-                    false, true, Renderer.cssPx(2)
-                );
+                if (rotateText) {
+                    const u1 = projection.toScreen(this._canvasAABB.x1, this._canvasAABB.y2);
+                    const u2 = projection.toScreen(this._canvasAABB.x2, this._canvasAABB.y2);
+                    renderer.drawRect(
+                        u1.x, u1.y, u2.x, u2.y,
+                        false, true, Renderer.cssPx(2)
+                    );
+                } else {
+                    let p1 = projection.toScreen(this._canvasAABB.x1, this._canvasAABB.y1);
+                    let p2 = projection.toScreen(this._canvasAABB.x2, this._canvasAABB.y2);
+                    const minX = Math.min(p1.x, p2.x);
+                    const maxX = Math.max(p1.x, p2.x);
+                    const maxY = Math.max(p1.y, p2.y);
+                    renderer.drawRect(
+                        minX, maxY, maxX, maxY,
+                        false, true, Renderer.cssPx(2)
+                    );
+                }
             }
         }
     }
 
-    private validate(projection: Projection2D, renderer: Renderer) {
+    private validate(projection: Projection2D, renderer: Renderer, options: RenderOptions = DEFAULT_RENDER_OPTIONS) {
         const dpr = Renderer.dpr();
-        if (!this.sizeValid || this.canvasScale !== projection.getScale() || this.canvasDpr !== dpr) {
+        const rotateText = !!(options && options.rotateText);
+        const swapped = !rotateText && (projection.getRotation() & 1) === 1;
+        const swappedFlag = swapped ? 1 : 0;
+        if (!this.sizeValid || this.canvasScale !== projection.getScale() || this.canvasDpr !== dpr || this.canvasSwapped !== swappedFlag) {
             if (!renderer) return;
             this.sizeValid = true;
 
@@ -271,8 +284,9 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
             let ratio = projection.sizeToLocal(1);
             this.canvasScale = projection.getScale();
             this.canvasDpr = dpr;
-            this.canvasWidth = width * ratio / 2;
-            this.canvasHeight = totalHeight * ratio / 2;
+            this.canvasSwapped = swappedFlag;
+            this.canvasWidth = (swapped ? totalHeight : width) * ratio / 2;
+            this.canvasHeight = (swapped ? width : totalHeight) * ratio / 2;
             this.screenWidth = width;
             this.screenHeight = totalHeight;
             this.screenFontSize = fontSize;

@@ -1,6 +1,6 @@
 import {Drawable} from "../drawable/Drawable";
 import {Canvas} from "../Canvas";
-import {Renderer} from "../Renderer";
+import {Renderer, RenderOptions} from "../Renderer";
 import {Projection2D} from "../scene/Projection2D";
 import {Size} from "../util/Size";
 import {Rgba, rgbaToCss, withAlpha, withRgb} from "../util/Color";
@@ -9,9 +9,7 @@ import {html, TemplateResult} from "lit-html";
 import {ChipContent} from "../data/Chip";
 import {Primitive, PrimitivePack} from "./Primitive";
 import {EditableColor, EditableDeleteClone, EditableMove, EditablePick} from "./Editable";
-import {LayerPolylineView} from "../layers/LayerPolylineView";
-import {LayerName} from "../layers/Layers";
-import {Selection, SelectType} from "../layers/Selection";
+import {Selection, SelectType} from "../scene/Selection";
 import {createHistoryId, reserveHistoryId} from "../history/HistoryId";
 
 export class Point {
@@ -632,8 +630,7 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
         this.style.setFillColor(rgb, alpha);
     }
     public deleteOnCanvas(canvas: Canvas): void {
-        let layerView = <LayerPolylineView>canvas.findLayer(LayerName.POLYLINE_VIEW);
-        layerView.deletePolyline(this);
+        canvas.env.removePolyline(this);
         Selection.deselect(SelectType.POLYLINE);
         Selection.deselect(SelectType.POLYLINE_CREATE);
         canvas.requestRender();
@@ -647,11 +644,10 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
         pack.points = points;
         return pack;
     }
-    public cloneOnCanvas(canvas:Canvas, offsetX: number, offsetY: number): Drawable {
+    public cloneOnCanvas(canvas: Canvas, offsetX: number, offsetY: number): Drawable {
         if (!this.check()) return undefined;
-        let layerView = <LayerPolylineView>canvas.findLayer(LayerName.POLYLINE_VIEW);
         let newPolyline = new DrawablePolyline(this.clone(offsetX, offsetY));
-        layerView.addPolyline(newPolyline);
+        canvas.env.addPolyline(newPolyline);
         canvas.requestRender();
         return newPolyline;
     }
@@ -687,7 +683,7 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
         return this.cachedPath;
     }
 
-    public render(canvas: Canvas, renderer: Renderer, projection: Projection2D): void {
+    public render(renderer: Renderer, projection: Projection2D, _options?: RenderOptions): void {
         this.validate();
         let inScreen = projection.localAABBInScreen(this.canvasAABB);
         if (inScreen) {

@@ -6,7 +6,7 @@ import { ClientApi } from '../data/ClientApi';
 import { recentUpdatesIcon } from '../util/Icons';
 import { notifyToast, ToastKind } from '../util/Toast';
 import { AppModal, AppModalContext } from '../util/AppModal';
-import { Selection, SelectType } from '../layers/Selection';
+import { Selection, SelectType } from '../scene/Selection';
 import { DrawablePolyline } from '../editable/DrawablePolyline';
 import { DrawableText } from '../editable/DrawableText';
 import { Drawable } from '../drawable/Drawable';

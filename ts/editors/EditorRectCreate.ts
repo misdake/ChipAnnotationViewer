@@ -5,10 +5,8 @@ import { Canvas } from "../Canvas";
 import { Env } from "../Env";
 import { Renderer } from "../Renderer";
 import { DrawablePolyline } from "../editable/DrawablePolyline";
-import { Selection, SelectType } from "../layers/Selection";
+import { Selection, SelectType } from "../scene/Selection";
 import { Ui } from "../util/Ui";
-import { LayerName } from "../layers/Layers";
-import { LayerPolylineView } from "../layers/LayerPolylineView";
 import { annotationHistory } from "../history/AnnotationHistory";
 
 export class EditorRectCreate extends Editor {
@@ -31,7 +29,6 @@ export class EditorRectCreate extends Editor {
 
     enter(env: Env): void {
         this.selected = undefined;
-        const layerView = <LayerPolylineView>env.canvas.findLayer(LayerName.POLYLINE_VIEW);
 
         const { item, type } = Selection.getSelected();
         if (type !== SelectType.POLYLINE_CREATE) return;
@@ -93,7 +90,7 @@ export class EditorRectCreate extends Editor {
                 }
                 if (event.button === 2) {
                     if (started) {
-                        layerView.deletePolyline(polyline);
+                        env.removePolyline(polyline);
                         selectedRef.selected = undefined;
                         Selection.deselect(SelectType.POLYLINE_CREATE);
                         thisCanvas.requestRender();
@@ -125,7 +122,7 @@ export class EditorRectCreate extends Editor {
         };
 
         this._keyboardListener = Ui.createKeyboardListener(this.canvas, () => this.canvas.getActiveProjection(), polyline, () => {
-            layerView.deletePolyline(polyline);
+            env.removePolyline(polyline);
             this.selected = undefined;
             Selection.deselect(SelectType.POLYLINE_CREATE);
             env.canvas.requestRender();
@@ -134,8 +131,7 @@ export class EditorRectCreate extends Editor {
 
     exit(env: Env): void {
         if (this.selected) {
-            const layerView = <LayerPolylineView>env.canvas.findLayer(LayerName.POLYLINE_VIEW);
-            layerView.deletePolyline(this.selected);
+            env.removePolyline(this.selected);
             this.selected = undefined;
             Selection.deselect(SelectType.POLYLINE_CREATE);
             env.canvas.requestRender();

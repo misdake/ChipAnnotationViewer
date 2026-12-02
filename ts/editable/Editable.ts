@@ -1,5 +1,5 @@
 import {Canvas} from "../Canvas";
-import {Selection, SelectType} from "../layers/Selection";
+import {Selection, SelectType} from "../scene/Selection";
 import {Drawable} from "../drawable/Drawable";
 import {AABB} from "../util/AABB";
 

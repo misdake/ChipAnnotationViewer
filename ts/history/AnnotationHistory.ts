@@ -2,7 +2,7 @@ import { Canvas } from "../Canvas";
 import { Drawable } from "../drawable/Drawable";
 import { DrawablePolyline, DrawablePolylinePack, Point } from "../editable/DrawablePolyline";
 import { DrawableText, DrawableTextPack } from "../editable/DrawableText";
-import { Selection, SelectType } from "../layers/Selection";
+import { Selection, SelectType } from "../scene/Selection";
 import { Size } from "../util/Size";
 import { HistoryTimeline } from "./HistoryTimeline";
 import { reconcileEntities } from "./EntityReconciler";

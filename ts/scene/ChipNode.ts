@@ -1,13 +1,14 @@
 import { ChipContent } from "../data/Chip";
 import { AnnotationData } from "../data/Annotation";
-import { DrawablePolyline } from "../editable/DrawablePolyline";
+import { DrawablePolyline, Point } from "../editable/DrawablePolyline";
 import { DrawableText } from "../editable/DrawableText";
 import { Drawable } from "../drawable/Drawable";
-import { Renderer } from "../Renderer";
+import { DEFAULT_RENDER_OPTIONS, Renderer, RenderOptions } from "../Renderer";
 import { AABB } from "../util/AABB";
 import { ChipTransform } from "./ChipTransform";
 import { AffineProjection2D, computeTileLevel } from "./Projection2D";
 import { BoardViewport, ViewportBoundsItem } from "./BoardViewport";
+import { ChipTileMap } from "../tile/ChipTileMap";
 
 let nextChipNodeId = 1;
 
@@ -20,11 +21,26 @@ export class ChipNode implements ViewportBoundsItem {
     public data: AnnotationData = null;
     public polylines: DrawablePolyline[] = [];
     public texts: DrawableText[] = [];
+    private tileMap: ChipTileMap = null;
 
     public constructor(chip: ChipContent, transform: ChipTransform = new ChipTransform(), id?: string) {
         this.id = id || `${chip.name}#${nextChipNodeId++}`;
         this.chip = chip;
         this.transform = transform;
+    }
+
+    public ensureTileMap(onTileLoaded: () => void): ChipTileMap {
+        if (!this.tileMap) {
+            this.tileMap = new ChipTileMap(this.chip, onTileLoaded);
+        }
+        return this.tileMap;
+    }
+
+    public dispose(): void {
+        if (this.tileMap) {
+            this.tileMap.dispose();
+            this.tileMap = null;
+        }
     }
 
     public loadData(data: AnnotationData): void {
@@ -41,6 +57,43 @@ export class ChipNode implements ViewportBoundsItem {
             for (const pack of data.texts) {
                 this.texts.push(new DrawableText(pack));
             }
+        }
+    }
+
+    public saveData(): AnnotationData {
+        const data = AnnotationData.dummy();
+        for (const polyline of this.polylines) {
+            data.polylines.push(polyline.pack());
+        }
+        for (const text of this.texts) {
+            data.texts.push(text.pack());
+        }
+        return data;
+    }
+
+    public tryAlignPoint(point: Point, fromPolyline: DrawablePolyline, radius: number): Point | undefined {
+        let bestDistance = radius;
+        let aligned: Point | undefined;
+        for (const polyline of this.polylines) {
+            if (polyline === fromPolyline) continue;
+            polyline.editor.forEachPoint((x, y) => {
+                const distance = Math.hypot(x - point.x, y - point.y);
+                if (distance < bestDistance) {
+                    aligned = new Point(x, y);
+                    bestDistance = distance;
+                }
+            });
+        }
+        return aligned;
+    }
+
+    public render(renderer: Renderer, options: RenderOptions, onTileLoaded: () => void): void {
+        this.ensureTileMap(onTileLoaded).render(renderer, this.projection);
+        for (const polyline of this.polylines) {
+            polyline.render(renderer, this.projection, options);
+        }
+        for (const text of this.texts) {
+            text.render(renderer, this.projection, options);
         }
     }
 
@@ -107,17 +160,22 @@ export class ChipNode implements ViewportBoundsItem {
         this.syncProjection(viewport);
         const topLeft = this.projection.toLocal(0, 0);
         const bottomRight = this.projection.toLocal(viewport.getViewportWidth(), viewport.getViewportHeight());
-        return new AABB(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y);
+        return new AABB(
+            Math.min(topLeft.x, bottomRight.x),
+            Math.min(topLeft.y, bottomRight.y),
+            Math.max(topLeft.x, bottomRight.x),
+            Math.max(topLeft.y, bottomRight.y),
+        );
     }
 
-    public getDrawablesLocalAABB(drawables: Drawable[], renderer: Renderer): AABB {
+    public getDrawablesLocalAABB(drawables: Drawable[], renderer: Renderer, options: RenderOptions = DEFAULT_RENDER_OPTIONS): AABB {
         const included = new Set(drawables || []);
         const bounds: AABB[] = [];
         for (const polyline of this.polylines) {
             if (included.has(polyline)) bounds.push(polyline.aabb());
         }
         for (const text of this.texts) {
-            if (included.has(text)) bounds.push(text.validateCanvasAABB(this.projection, renderer));
+            if (included.has(text)) bounds.push(text.validateCanvasAABB(this.projection, renderer, options));
         }
         return bounds.length ? AABB.combineAll(bounds) : null;
     }

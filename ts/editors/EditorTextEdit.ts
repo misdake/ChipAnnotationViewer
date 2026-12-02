@@ -4,7 +4,7 @@ import {EditorName} from "./Editors";
 import {Canvas} from "../Canvas";
 import {Env} from "../Env";
 import {Renderer} from "../Renderer";
-import {Selection, SelectType} from "../layers/Selection";
+import {Selection, SelectType} from "../scene/Selection";
 import {Ui} from "../util/Ui";
 import {DrawableText} from "../editable/DrawableText";
 import {annotationHistory, HistoryTransaction} from "../history/AnnotationHistory";

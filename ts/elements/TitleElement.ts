@@ -672,7 +672,7 @@ export class TitleElement extends LitElement {
         const projectLinks = html`
             <div class="userMenuLinks" aria-label="Project links">
                 <a href="https://github.com/misdake/ChipAnnotationViewer" target="_blank" rel="noopener" title="GitHub" aria-label="GitHub"><img src="res/github.png" alt=""></a>
-                <a href="https://twitter.com/rSkip" target="_blank" rel="noopener" title="Twitter" aria-label="Twitter"><img src="res/twitter.png" alt=""></a>
+                <a href="https://x.com/rSkip" target="_blank" rel="noopener" title="@rSkip" aria-label="@rSkip"><img src="res/x.svg" alt=""></a>
                 <a href="https://rgbuv.xyz/chipannotation3/rss/daily.xml" target="_blank" rel="noopener" title="RSS" aria-label="RSS"><img src="res/rss.png" alt=""></a>
             </div>`;
         const loginControl = html`

@@ -100,6 +100,7 @@ export class NumberInputElement extends LitElement {
         return html`
             <input
                 type="number"
+                step="any"
                 class="${this.isEmpty() ? 'empty' : ''}${this.compact ? ' compact' : ''}"
                 .value="${displayValue}"
                 placeholder="${this.placeholder}"

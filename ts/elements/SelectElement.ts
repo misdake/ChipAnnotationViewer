@@ -12,6 +12,7 @@ import { render as renderTemplate } from 'lit-html';
 import { commentsPanel, CommentsTarget } from '../comments/CommentsPanel';
 import { AABB } from '../util/AABB';
 import { groupAdjacentChips } from '../util/ChipGrouping';
+import { computeChipScale } from '../scene/ChipScale';
 
 export interface SharedChipFocus {
     bounds: AABB;
@@ -724,13 +725,14 @@ export class SelectElement extends LitElement {
 
     private cacheAnnotationContents(annotations: Annotation[], reset: boolean) {
         if (reset) this.annotationContentCache.clear();
+        const chipScale = this.chip_content_current ? computeChipScale(this.chip_content_current) : undefined;
         for (let annotation of annotations || []) {
             if (!annotation.title) {
                 annotation.title = 'untitled';
             }
             if (!annotation.content) continue;
             try {
-                this.annotationContentCache.set(annotation.aid, upgradeAnnotationData(annotation.content));
+                this.annotationContentCache.set(annotation.aid, upgradeAnnotationData(annotation.content, chipScale));
             } catch (error) {
                 console.warn('Could not parse annotation content', annotation.aid, error);
             }
@@ -1180,7 +1182,8 @@ export class SelectElement extends LitElement {
             if (this.isCurrentAnnotationDirty && this.isCurrentAnnotationDirty()) return;
             let data: AnnotationData;
             try {
-                data = upgradeAnnotationData(content.content);
+                const chipScale = this.chip_content_current ? computeChipScale(this.chip_content_current) : undefined;
+                data = upgradeAnnotationData(content.content, chipScale);
             } catch (error) {
                 console.warn('Could not parse annotation content', annotation.aid, error);
                 return;

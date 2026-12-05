@@ -118,7 +118,7 @@ class ChipNodeView {
         const tileMap = node.getTileMap();
         if (tileMap) {
             backend.setActiveLayer(this.tileLayer);
-            tileMap.render(renderer, node.projection);
+            tileMap.render(renderer, node.tileProjection);
         }
 
         this.syncPolylines(node, backend);

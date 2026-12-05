@@ -105,16 +105,17 @@ export class BoardScene {
         if (!Number.isFinite(turns) || ((turns % 4) + 4) % 4 === 0) return false;
 
         this.viewport.sync();
+        const fitScale = this.viewport.getFitScale();
         const wasFit = this.nodes.length === 1
-            && Math.abs(this.viewport.getScale() - this.viewport.getFitScale()) <= 1e-4;
+            && Math.abs(this.viewport.getScale() - fitScale) / Math.max(1e-6, fitScale) <= 1e-4;
         const centerScreenX = this.viewport.getViewportWidth() / 2;
         const centerScreenY = this.viewport.getViewportHeight() / 2;
         node.syncProjection(this.viewport);
         const anchorLocal = this.viewport.worldProjection.toLocal(centerScreenX, centerScreenY);
         const anchorChipLocal = node.projection.toLocal(centerScreenX, centerScreenY);
 
-        const localCenterX = node.chip.width / 2;
-        const localCenterY = node.chip.height / 2;
+        const localCenterX = node.chipScale.widthMm / 2;
+        const localCenterY = node.chipScale.heightMm / 2;
         const oldWorldCenter = node.transform.localToWorld(localCenterX, localCenterY);
 
         node.transform.rotateBy(turns);

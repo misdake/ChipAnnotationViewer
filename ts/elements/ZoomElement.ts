@@ -15,6 +15,11 @@ export class ZoomElement extends LitElement {
         this.canvas.registerAfterRender(() => this.refreshState());
     }
 
+    private getPixelToWorldScale(): number {
+        const node = this.canvas ? this.canvas.getActiveNode() : null;
+        return node ? node.chipScale.mmPerPixel * node.transform.scale : 1;
+    }
+
     private zoomIn() {
         this.zoomButtonTo(true);
     }
@@ -27,13 +32,15 @@ export class ZoomElement extends LitElement {
         this.canvas.requestRender();
     }
     private getNextButtonScale(zoomIn: boolean): number {
-        let exponent = Math.log(this.viewport.getScale()) / Math.log(BoardViewport.ZOOM_STEP);
+        const pixelToWorld = this.getPixelToWorldScale();
+        const pixelScale = this.viewport.getScale() * pixelToWorld;
+        let exponent = Math.log(pixelScale) / Math.log(BoardViewport.ZOOM_STEP);
         let nearest = Math.round(exponent);
         let isOnStep = Math.abs(exponent - nearest) < 0.000001;
         let targetExponent = zoomIn
             ? (isOnStep ? nearest + 1 : Math.ceil(exponent))
             : (isOnStep ? nearest - 1 : Math.floor(exponent));
-        return Math.pow(BoardViewport.ZOOM_STEP, targetExponent);
+        return Math.pow(BoardViewport.ZOOM_STEP, targetExponent) / pixelToWorld;
     }
     private fitToScreen() {
         this.viewport.fitAll();
@@ -41,7 +48,7 @@ export class ZoomElement extends LitElement {
         this.canvas.requestRender();
     }
     private actualSize() {
-        this.viewport.setScaleAroundScreenPoint(1, this.canvas.getWidth() / 2, this.canvas.getHeight() / 2);
+        this.viewport.setScaleAroundScreenPoint(1 / this.getPixelToWorldScale(), this.canvas.getWidth() / 2, this.canvas.getHeight() / 2);
         this.viewport.sync();
         this.canvas.requestRender();
     }
@@ -59,7 +66,8 @@ export class ZoomElement extends LitElement {
     private readonly sliderMin: number = 0;
     private readonly sliderMax: number = 1000;
     private refreshState() {
-        let newText = this.formatScale(this.viewport.getScale());
+        const pixelScale = this.viewport.getScale() * this.getPixelToWorldScale();
+        let newText = this.formatScale(pixelScale);
         let newSliderValue = this.scaleToSlider(this.viewport.getScale());
         if (this.zoomText !== newText) {
             this.zoomText = newText;

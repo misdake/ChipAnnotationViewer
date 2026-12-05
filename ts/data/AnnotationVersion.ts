@@ -1,0 +1,1 @@
+export const ANNOTATION_DATA_VERSION = 3;

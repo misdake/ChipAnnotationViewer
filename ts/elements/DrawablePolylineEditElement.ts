@@ -14,6 +14,7 @@ import { TriState, getTriState, getUnifiedValue } from "../util/MultiSelect";
 import { AABB } from "../util/AABB";
 import { DeleteConfirmation } from "../util/DeleteConfirmation";
 import { annotationHistory } from "../history/AnnotationHistory";
+import { computeChipScale } from "../scene/ChipScale";
 
 @customElement("polylineedit-element")
 export class PolylineEdit extends LitElement {
@@ -88,28 +89,21 @@ export class PolylineEdit extends LitElement {
     }
 
     private calculateMeasurement() {
-        let width = this.chipContent.widthMillimeter;
-        let height = this.chipContent.heightMillimeter;
-        let lengthUnit = "mm";
-        let areaUnit = "mm²";
-        if (!(this.chipContent.widthMillimeter > 0 && this.chipContent.heightMillimeter > 0)) {
-            width = this.chipContent.width;
-            height = this.chipContent.height;
-            lengthUnit = "pixels";
-            areaUnit = "pixels²";
-        }
+        const scale = computeChipScale(this.chipContent);
+        const lengthUnit = scale.isPhysical ? "mm" : "pixels";
+        const areaUnit = scale.isPhysical ? "mm²" : "pixels²";
+        const mmToDisplayLength = scale.isPhysical ? 1 : 1 / scale.mmPerPixel;
+        const mmToDisplayArea = scale.isPhysical ? 1 : 1 / (scale.mmPerPixel * scale.mmPerPixel);
         let totalArea = 0;
         let totalLength = 0;
         let hasArea = false;
         let hasLength = false;
         for (const polyline of this.polylines) {
             if (polyline.style.fill) {
-                let area = polyline.calculator.area();
-                totalArea += area / this.chipContent.width / this.chipContent.height * width * height;
+                totalArea += polyline.calculator.area() * mmToDisplayArea;
                 hasArea = true;
             } else {
-                let length = polyline.calculator.length();
-                totalLength += length * Math.sqrt(width * height / this.chipContent.width / this.chipContent.height);
+                totalLength += polyline.calculator.length() * mmToDisplayLength;
                 hasLength = true;
             }
         }

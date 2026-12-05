@@ -1,7 +1,9 @@
-import { ANNOTATION_DATA_VERSION, AnnotationData } from "./Annotation";
+import type { AnnotationData } from "./Annotation";
+import { ANNOTATION_DATA_VERSION } from "./AnnotationVersion";
+import type { ChipScale } from "../scene/ChipScale";
 
 type JsonObject = { [key: string]: any };
-type Upgrade = (data: JsonObject) => JsonObject;
+type Upgrade = (data: JsonObject, chipScale?: ChipScale) => JsonObject;
 
 const LEGACY_COLORS: { [name: string]: { r: number; g: number; b: number } } = {
     red: { r: 255, g: 0, b: 0 },
@@ -56,11 +58,44 @@ const upgradeV1ToV2: Upgrade = data => ({
     })),
 });
 
-const upgrades: { [version: number]: Upgrade } = {
-    1: upgradeV1ToV2,
+const upgradeV2ToV3: Upgrade = (data, chipScale) => {
+    if (!chipScale || !Number.isFinite(chipScale.mmPerPixel) || !(chipScale.mmPerPixel > 0)) {
+        throw new Error("Missing chipScale when upgrading annotation data from v2 to v3");
+    }
+    const scale = chipScale.mmPerPixel;
+    return {
+        version: 3,
+        w: chipScale.widthMm,
+        h: chipScale.heightMm,
+        polylines: (data.polylines || []).map((polyline: JsonObject) => ({
+            ...polyline,
+            points: (polyline.points || []).map((pt: JsonObject) => ({
+                x: (pt.x || 0) * scale,
+                y: (pt.y || 0) * scale,
+            })),
+            lineWidth: {
+                onScreen: polyline.lineWidth ? polyline.lineWidth.onScreen || 0 : 0,
+                onCanvas: polyline.lineWidth ? (polyline.lineWidth.onCanvas || 0) * scale : 0,
+            },
+        })),
+        texts: (data.texts || []).map((text: JsonObject) => ({
+            ...text,
+            x: (text.x || 0) * scale,
+            y: (text.y || 0) * scale,
+            fontSize: {
+                onScreen: text.fontSize ? text.fontSize.onScreen || 0 : 0,
+                onCanvas: text.fontSize ? (text.fontSize.onCanvas || 0) * scale : 0,
+            },
+        })),
+    };
 };
 
-export function upgradeAnnotationData(input: unknown): AnnotationData {
+const upgrades: { [version: number]: Upgrade } = {
+    1: upgradeV1ToV2,
+    2: upgradeV2ToV3,
+};
+
+export function upgradeAnnotationData(input: unknown, chipScale?: ChipScale): AnnotationData {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
         throw new Error("Invalid annotation JSON");
     }
@@ -77,7 +112,7 @@ export function upgradeAnnotationData(input: unknown): AnnotationData {
     while (version < ANNOTATION_DATA_VERSION) {
         const upgrade = upgrades[version];
         if (!upgrade) throw new Error(`Missing annotation JSON upgrade: ${version}`);
-        data = upgrade(data);
+        data = upgrade(data, chipScale);
         version = data.version;
     }
 

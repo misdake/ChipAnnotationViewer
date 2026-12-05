@@ -782,11 +782,12 @@ function ctrlV() {
         } catch (e) {
         }
         if (c && isValidCopy(c)) {
+            const activeNode = canvas.getActiveNode();
             const data = upgradeAnnotationData({
                 version: c.dataVersion,
                 polylines: c.polylines,
                 texts: c.texts,
-            });
+            }, activeNode ? activeNode.chipScale : undefined);
             let newDrawables: Drawable[] = [];
 
             for (let polyline of data.polylines) {

@@ -5,6 +5,7 @@ import { DrawableText } from "../editable/DrawableText";
 import { Drawable } from "../editable/Drawable";
 import { DEFAULT_RENDER_OPTIONS, Renderer, RenderOptions } from "../Renderer";
 import { AABB } from "../util/AABB";
+import { ChipScale, computeChipScale } from "./ChipScale";
 import { ChipTransform } from "./ChipTransform";
 import { AffineProjection2D } from "./Projection2D";
 import { BoardViewport, ViewportBoundsItem } from "./BoardViewport";
@@ -15,8 +16,11 @@ let nextChipNodeId = 1;
 export class ChipNode implements ViewportBoundsItem {
     public readonly id: string;
     public readonly chip: ChipContent;
+    public readonly chipScale: ChipScale;
     public readonly transform: ChipTransform;
     public readonly projection: AffineProjection2D = new AffineProjection2D();
+    public readonly tileProjection: AffineProjection2D = new AffineProjection2D();
+    private readonly pixelToMmTransform: ChipTransform;
 
     public data: AnnotationData = null;
     public polylines: DrawablePolyline[] = [];
@@ -26,7 +30,9 @@ export class ChipNode implements ViewportBoundsItem {
     public constructor(chip: ChipContent, transform: ChipTransform = new ChipTransform(), id?: string) {
         this.id = id || `${chip.name}#${nextChipNodeId++}`;
         this.chip = chip;
+        this.chipScale = computeChipScale(chip);
         this.transform = transform;
+        this.pixelToMmTransform = new ChipTransform(0, 0, this.chipScale.mmPerPixel, 0);
     }
 
     public getTileMap(): ChipTileMap {
@@ -66,6 +72,8 @@ export class ChipNode implements ViewportBoundsItem {
 
     public saveData(): AnnotationData {
         const data = AnnotationData.dummy();
+        data.w = this.chipScale.widthMm;
+        data.h = this.chipScale.heightMm;
         for (const polyline of this.polylines) {
             data.polylines.push(polyline.pack());
         }
@@ -93,7 +101,7 @@ export class ChipNode implements ViewportBoundsItem {
 
     public render(renderer: Renderer, options: RenderOptions): void {
         if (this.tileMap) {
-            this.tileMap.render(renderer, this.projection);
+            this.tileMap.render(renderer, this.tileProjection);
         }
         for (const polyline of this.polylines) {
             polyline.render(renderer, this.projection, options);
@@ -128,16 +136,24 @@ export class ChipNode implements ViewportBoundsItem {
     }
 
     public syncProjection(viewport: BoardViewport): void {
+        const viewportWidth = viewport.getViewportWidth();
+        const viewportHeight = viewport.getViewportHeight();
         this.projection.composeFrom(
             viewport.worldProjection,
             this.transform,
-            viewport.getViewportWidth(),
-            viewport.getViewportHeight(),
+            viewportWidth,
+            viewportHeight,
+        );
+        this.tileProjection.composeFrom(
+            this.projection,
+            this.pixelToMmTransform,
+            viewportWidth,
+            viewportHeight,
         );
     }
 
     public getLocalAABB(): AABB {
-        return new AABB(0, 0, this.chip.width, this.chip.height);
+        return new AABB(0, 0, this.chipScale.widthMm, this.chipScale.heightMm);
     }
 
     public getWorldAABB(): AABB {
@@ -146,15 +162,15 @@ export class ChipNode implements ViewportBoundsItem {
 
     public hitTestWorld(wx: number, wy: number): boolean {
         const local = this.transform.worldToLocal(wx, wy);
-        return local.x >= 0 && local.x <= this.chip.width && local.y >= 0 && local.y <= this.chip.height;
+        return local.x >= 0 && local.x <= this.chipScale.widthMm && local.y >= 0 && local.y <= this.chipScale.heightMm;
     }
 
     public getScaleMinForViewport(): number {
-        return (1.0 / Math.pow(2, this.chip.maxLevel)) / this.transform.scale;
+        return (1.0 / Math.pow(2, this.chip.maxLevel)) / (this.transform.scale * this.chipScale.mmPerPixel);
     }
 
     public getScaleMaxForViewport(): number {
-        return (1.0 / Math.pow(2, -2)) / this.transform.scale;
+        return (1.0 / Math.pow(2, -2)) / (this.transform.scale * this.chipScale.mmPerPixel);
     }
 
     public getVisibleLocalAABB(viewport: BoardViewport): AABB {

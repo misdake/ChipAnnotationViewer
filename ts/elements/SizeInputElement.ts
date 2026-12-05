@@ -61,7 +61,7 @@ export class SizeInputElement extends LitElement {
                     .compact=${true}
                     .onChange=${(value: number) => this.setImage(value)}
                 ></number-input>
-                <label>px</label>
+                <label>mm</label>
             </div>
         `;
     }

@@ -76,7 +76,7 @@ export class DrawablePolylinePicker {
         let dx = p2.x - p1.x;
         let dy = p2.y - p1.y;
         let dd = DrawablePolylinePicker.sqr(dx, dy);
-        if (dd < 0.0001) return null;
+        if (dd < 1e-12) return null;
 
         let scalar = ((x - p1.x) * dx + (y - p1.y) * dy) / dd;
         if (scalar > 1) scalar = 1;

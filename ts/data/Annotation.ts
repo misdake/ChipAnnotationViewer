@@ -1,7 +1,8 @@
 import { DrawablePolylinePack } from '../editable/DrawablePolyline';
 import { DrawableTextPack } from '../editable/DrawableText';
+import { ANNOTATION_DATA_VERSION } from './AnnotationVersion';
 
-export const ANNOTATION_DATA_VERSION = 2;
+export { ANNOTATION_DATA_VERSION };
 
 export class Annotation {
     aid: number; //key
@@ -31,6 +32,8 @@ export type AnnotationContentPayload = AnnotationData | Record<string, unknown>;
 
 export class AnnotationData {
     version: number = ANNOTATION_DATA_VERSION;
+    w?: number;
+    h?: number;
     polylines: DrawablePolylinePack[];
     texts: DrawableTextPack[];
 

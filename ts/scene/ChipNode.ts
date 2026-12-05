@@ -7,7 +7,7 @@ import { DEFAULT_RENDER_OPTIONS, Renderer, RenderOptions } from "../Renderer";
 import { AABB } from "../util/AABB";
 import { ChipScale, computeChipScale } from "./ChipScale";
 import { ChipTransform } from "./ChipTransform";
-import { AffineProjection2D } from "./Projection2D";
+import { AffineProjection2D, snapNearPowerOfTwo } from "./Projection2D";
 import { BoardViewport, ViewportBoundsItem } from "./BoardViewport";
 import { ChipTileMap } from "../tile/ChipTileMap";
 
@@ -150,6 +150,7 @@ export class ChipNode implements ViewportBoundsItem {
             viewportWidth,
             viewportHeight,
         );
+        this.tileProjection.scale = snapNearPowerOfTwo(this.tileProjection.scale);
     }
 
     public getLocalAABB(): AABB {

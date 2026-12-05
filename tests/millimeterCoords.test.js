@@ -5,7 +5,8 @@ const { computeChipScale, DEFAULT_FALLBACK_MM_PER_PIXEL } = require('../.test-di
 const { upgradeAnnotationData } = require('../.test-dist/data/AnnotationDataUpgrade.js');
 const { ANNOTATION_DATA_VERSION } = require('../.test-dist/data/AnnotationVersion.js');
 const { ChipTransform } = require('../.test-dist/scene/ChipTransform.js');
-const { AffineProjection2D } = require('../.test-dist/scene/Projection2D.js');
+const { AffineProjection2D, snapNearPowerOfTwo } = require('../.test-dist/scene/Projection2D.js');
+const { computeTileVertices } = require('../.test-dist/tile/TileGeometry.js');
 const { BoardViewport } = require('../.test-dist/scene/BoardViewport.js');
 const { AABB } = require('../.test-dist/util/AABB.js');
 
@@ -118,5 +119,33 @@ test('dual annotationProjection and tileProjection align chip pixels and mm boun
         const mmFar = annotationProj.toScreen(scale.widthMm, scale.heightMm);
         const pxFar = tileProj.toScreen(chip.width, chip.height);
         assert.ok(Math.hypot(mmFar.x - pxFar.x, mmFar.y - pxFar.y) < 1e-9);
+    }
+});
+
+test('snapNearPowerOfTwo snaps near-exact scales and prevents half-integer tile seam jitter', () => {
+    assert.equal(snapNearPowerOfTwo(1 + 2.22e-16), 1);
+    assert.equal(snapNearPowerOfTwo(1 - 1.11e-16), 1);
+    assert.equal(snapNearPowerOfTwo(0.5 + 1e-15), 0.5);
+    assert.equal(snapNearPowerOfTwo(2 - 1e-15), 2);
+    assert.equal(snapNearPowerOfTwo(0.25 + 1e-15), 0.25);
+
+    const mmPerPixel = Math.sqrt((23.7 * 17.3) / (19200 * 14000));
+    const roundTrip = (1 / mmPerPixel) * mmPerPixel;
+    assert.equal(snapNearPowerOfTwo(roundTrip), 1);
+
+    assert.equal(snapNearPowerOfTwo(1.000001), 1.000001);
+    assert.equal(snapNearPowerOfTwo(Math.SQRT2), Math.SQRT2);
+    assert.equal(snapNearPowerOfTwo(0), 0);
+    assert.equal(snapNearPowerOfTwo(-1), -1);
+    assert.ok(Number.isNaN(snapNearPowerOfTwo(NaN)));
+    assert.equal(snapNearPowerOfTwo(Infinity), Infinity);
+
+    const proj = new AffineProjection2D();
+    proj.set(snapNearPowerOfTwo(1 - 1.11e-16), 0.5, 0.5, 1600, 1000, 0);
+    const out = [];
+    computeTileVertices(proj, 64, 512, true, out);
+    assert.equal(out.length, 65);
+    for (let i = 0; i < 64; i++) {
+        assert.equal(out[i + 1] - out[i], 512);
     }
 });

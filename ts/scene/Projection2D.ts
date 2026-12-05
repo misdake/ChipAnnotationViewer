@@ -25,6 +25,14 @@ export function computeTileLevel(zoom: number, maxLevel: number): number {
     return Math.min(Math.max(Math.round(zoom), 0), maxLevel);
 }
 
+export function snapNearPowerOfTwo(scale: number, relTolerance: number = 1e-12): number {
+    if (!(scale > 0) || !Number.isFinite(scale)) return scale;
+    const exp = Math.round(Math.log2(scale));
+    const exact = Math.pow(2, exp);
+    if (!(exact > 0) || !Number.isFinite(exact)) return scale;
+    return Math.abs(scale / exact - 1) < relTolerance ? exact : scale;
+}
+
 export class AffineProjection2D implements Projection2D {
     public scale: number = 1;
     public tx: number = 0;

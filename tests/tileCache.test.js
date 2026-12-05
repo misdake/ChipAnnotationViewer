@@ -351,3 +351,50 @@ test('computeChipScreenRect clips padded edge tiles to exact chip dimensions acr
         }
     }
 });
+
+test('TileCache fires onEvict listeners when cached tiles are evicted from LRU', () => {
+    const { loader, loads } = createFakeTileLoader();
+    const cache = new TileCache(2, 64 * MB, loader);
+    const evicted = [];
+    const unsubscribe = cache.onEvict((img, src) => {
+        evicted.push({ img, src });
+    });
+
+    cache.getOrLoad('chip/0/0_0.jpg', 512);
+    loads[0].complete(512, 512);
+    cache.getOrLoad('chip/0/1_0.jpg', 512);
+    loads[1].complete(512, 512);
+    assert.equal(evicted.length, 0);
+
+    // Inserting a third entry evicts the least recently used entry
+    cache.getOrLoad('chip/0/2_0.jpg', 512);
+    loads[2].complete(512, 512);
+    assert.equal(evicted.length, 1);
+    assert.equal(evicted[0].src, 'chip/0/0_0.jpg');
+    assert.equal(evicted[0].img.naturalWidth, 512);
+
+    unsubscribe();
+    cache.getOrLoad('chip/0/3_0.jpg', 512);
+    loads[3].complete(512, 512);
+    assert.equal(evicted.length, 1);
+});
+
+test('LRU.clear notifies onEvict for all entries and resets size and totalWeight', () => {
+    const evicted = [];
+    const lru = new LRU(10, 1024, (key, value) => {
+        evicted.push({ key, value });
+    });
+
+    lru.set('a', { id: 1 }, 128);
+    lru.set('b', { id: 2 }, 256);
+    assert.equal(lru.size, 2);
+    assert.equal(lru.totalWeight, 384);
+
+    lru.clear();
+    assert.equal(lru.size, 0);
+    assert.equal(lru.totalWeight, 0);
+    assert.deepEqual(evicted, [
+        { key: 'a', value: { id: 1 } },
+        { key: 'b', value: { id: 2 } },
+    ]);
+});

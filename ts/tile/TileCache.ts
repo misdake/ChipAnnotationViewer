@@ -116,10 +116,22 @@ export class TileCache<T extends TileImageLike = HTMLImageElement> {
     private readonly lru: LRU<string, TileEntry<T>>;
     private readonly pinned: Map<string, PinnedRecord<T>> = new Map();
     private readonly loader: TileLoader<T>;
+    private readonly evictListeners: Set<(img: T, src: string) => void> = new Set();
 
     public constructor(maxEntries: number, maxBytes: number, loader: TileLoader<T>) {
-        this.lru = new LRU<string, TileEntry<T>>(maxEntries, maxBytes);
+        this.lru = new LRU<string, TileEntry<T>>(maxEntries, maxBytes, (src, entry) => {
+            if (entry && entry.img) {
+                for (const listener of this.evictListeners) {
+                    listener(entry.img, src);
+                }
+            }
+        });
         this.loader = loader;
+    }
+
+    public onEvict(listener: (img: T, src: string) => void): () => void {
+        this.evictListeners.add(listener);
+        return () => this.evictListeners.delete(listener);
     }
 
     private createEntry(src: string, tileSize: number): TileEntry<T> {
@@ -240,6 +252,7 @@ export class TileCache<T extends TileImageLike = HTMLImageElement> {
 export class BrowserTileLoader implements TileLoader<HTMLImageElement> {
     public load(src: string, _tileSize: number, onReady: (img: HTMLImageElement) => void, onError?: () => void): TileHandle<HTMLImageElement> {
         const img = new Image();
+        img.crossOrigin = 'anonymous';
         img.decoding = 'async';
         let cancelled = false;
 

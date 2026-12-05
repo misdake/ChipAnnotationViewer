@@ -8,11 +8,13 @@ export class LRU<K, V> {
     private readonly maxWeightLimit: number;
     private readonly cache: Map<K, LruEntry<V>>;
     private _totalWeight: number = 0;
+    private readonly onEvict?: (key: K, value: V) => void;
 
-    constructor(max = 10, maxWeight: number = Infinity) {
+    constructor(max = 10, maxWeight: number = Infinity, onEvict?: (key: K, value: V) => void) {
         this.max = max;
         this.maxWeightLimit = maxWeight;
         this.cache = new Map();
+        this.onEvict = onEvict;
     }
 
     get size(): number {
@@ -77,6 +79,16 @@ export class LRU<K, V> {
         this.cache.delete(key);
     }
 
+    clear(): void {
+        if (this.onEvict) {
+            for (const [k, entry] of this.cache) {
+                this.onEvict(k, entry.value);
+            }
+        }
+        this.cache.clear();
+        this._totalWeight = 0;
+    }
+
     private normalizeWeight(weight: number): number {
         return Number.isFinite(weight) && weight >= 0 ? weight : 0;
     }
@@ -88,6 +100,7 @@ export class LRU<K, V> {
                 if (protectedKey !== undefined && k === protectedKey) continue;
                 this._totalWeight -= entry.weight;
                 this.cache.delete(k);
+                this.onEvict?.(k, entry.value);
                 evicted = true;
                 break;
             }

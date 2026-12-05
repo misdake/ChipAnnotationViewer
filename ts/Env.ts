@@ -17,17 +17,15 @@ export class Env {
     scene: BoardScene;
     viewport: BoardViewport;
     renderer: Renderer;
-    overlayRenderer: Renderer;
 
     private static readonly EMPTY_POLYLINES: DrawablePolyline[] = [];
     private static readonly EMPTY_TEXTS: DrawableText[] = [];
 
-    loadCanvas(canvas: Canvas, scene: BoardScene, renderer: Renderer, overlayRenderer: Renderer) {
+    loadCanvas(canvas: Canvas, scene: BoardScene, renderer: Renderer) {
         this.canvas = canvas;
         this.scene = scene;
         this.viewport = scene.viewport;
         this.renderer = renderer;
-        this.overlayRenderer = overlayRenderer;
     }
 
     //after selected map

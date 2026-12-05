@@ -11,6 +11,13 @@ import { EditableColor, EditableDeleteClone, EditableMove, EditablePick } from "
 import { Selection, SelectType } from "../scene/Selection";
 import { createHistoryId, reserveHistoryId } from "../history/HistoryId";
 
+export interface DrawableTextRenderState {
+    readonly screenFontSize: number;
+    readonly aabb: AABB;
+    readonly displayText: string;
+    readonly alpha: number;
+}
+
 export class DrawableTextPack implements PrimitivePack {
     public constructor(text: string, color: Rgba, fontSize: Size, x: number, y: number, multiline: boolean = false) {
         this.text = text;
@@ -269,6 +276,20 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
                 }
             }
         }
+    }
+
+    public syncRenderState(
+        projection: Projection2D,
+        renderer: Renderer,
+        options: RenderOptions = DEFAULT_RENDER_OPTIONS,
+    ): DrawableTextRenderState {
+        this.validate(projection, renderer, options);
+        return {
+            screenFontSize: this.screenFontSize,
+            aabb: this._canvasAABB,
+            displayText: this.renderText,
+            alpha: alphaOf(this.color) / 255,
+        };
     }
 
     private validate(projection: Projection2D, renderer: Renderer, options: RenderOptions = DEFAULT_RENDER_OPTIONS) {

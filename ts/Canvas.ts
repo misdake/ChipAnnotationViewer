@@ -1,5 +1,5 @@
 import {ChipContent} from "./data/Chip";
-import {Renderer, RenderOptions} from "./Renderer";
+import {Renderer, RendererBackendPreference, RenderOptions} from "./Renderer";
 import {BoardScene} from "./scene/BoardScene";
 import {BoardViewport} from "./scene/BoardViewport";
 import {ChipNode} from "./scene/ChipNode";
@@ -19,22 +19,25 @@ export interface CanvasHooks {
     onUsagesChange?: (usagesHtml: string) => void;
 }
 
+export type RequestedRendererBackend = "webgl" | "webgpu" | "canvas";
+
 export class Canvas {
     private readonly domElement: HTMLElement;
-    private readonly canvasElement: HTMLCanvasElement;
-    private readonly overlayCanvasElement: HTMLCanvasElement;
-    private readonly context: CanvasRenderingContext2D;
-    private readonly overlayContext: CanvasRenderingContext2D;
-    private readonly renderer: Renderer;
-    private readonly overlayRenderer: Renderer;
+    private readonly canvasId: string;
+    private canvasElement: HTMLCanvasElement;
+    private renderer: Renderer;
     private readonly viewport: BoardViewport;
     private readonly scene: BoardScene;
     private readonly hooks: CanvasHooks;
+    private readonly resizeObserver?: ResizeObserver;
+    private hammer?: HammerManager;
+    private eventsBound: boolean = false;
+    private rendererGeneration: number = 0;
 
     private width: number;
     private height: number;
     private sizeDirty: boolean = true;
-    private lastDpr: number = window.devicePixelRatio || 1;
+    private lastDpr: number = Renderer.dpr();
     private _isDragging: boolean = false;
 
     private sceneDirty: boolean = true;
@@ -42,6 +45,7 @@ export class Canvas {
 
     public constructor(domElement: HTMLElement, id: string, hooks: CanvasHooks = {}) {
         this.domElement = domElement;
+        this.canvasId = id;
         this.hooks = hooks;
 
         this.domElement.oncontextmenu = function (ev) {
@@ -53,35 +57,123 @@ export class Canvas {
         this.canvasElement.tabIndex = 0;
         this.domElement.appendChild(this.canvasElement);
 
-        this.overlayCanvasElement = document.createElement("canvas");
-        this.overlayCanvasElement.id = `${id}-overlay`;
-        this.overlayCanvasElement.setAttribute("aria-hidden", "true");
-        this.domElement.appendChild(this.overlayCanvasElement);
-
-        this.context = this.canvasElement.getContext("2d");
-        this.overlayContext = this.overlayCanvasElement.getContext("2d");
-
         this.viewport = new BoardViewport();
         this.viewport.attach(this);
         this.scene = new BoardScene(this.viewport, () => this.requestRender());
-        this.renderer = new Renderer(this.canvasElement, this.context);
-        this.overlayRenderer = new Renderer(this.overlayCanvasElement, this.overlayContext);
+
+        const generation = ++this.rendererGeneration;
+        this.renderer = new Renderer(this.canvasElement, () => {
+            if (generation !== this.rendererGeneration) return;
+            this.recoverWithPixiCanvas("WebGL context lost");
+        });
 
         this.updateSize();
 
-        this.env.loadCanvas(this, this.scene, this.renderer, this.overlayRenderer);
+        this.env.loadCanvas(this, this.scene, this.renderer);
+
+        const requested = this.resolveRequestedBackend();
+        const preference: RendererBackendPreference =
+            requested === "canvas" ? ["canvas"] :
+            requested === "webgpu" ? ["webgpu", "webgl", "canvas"] :
+            ["webgl", "canvas"];
+        this.initRenderer(this.renderer, generation, preference);
 
         if (typeof ResizeObserver !== 'undefined') {
-            const observer = new ResizeObserver(() => {
+            this.resizeObserver = new ResizeObserver(() => {
                 this.sizeDirty = true;
                 this.requestRender();
             });
-            observer.observe(this.canvasElement);
+            this.resizeObserver.observe(this.canvasElement);
         }
         window.addEventListener('resize', () => {
             this.sizeDirty = true;
             this.requestRender();
         });
+    }
+
+    private resolveRequestedBackend(): RequestedRendererBackend {
+        if (typeof window === "undefined" || !window.location) return "webgl";
+        const param = new URLSearchParams(window.location.search).get("renderer");
+        if (param === "canvas2d" || param === "canvas") return "canvas";
+        if (param === "webgpu") return "webgpu";
+        return "webgl";
+    }
+
+    private initRenderer(renderer: Renderer, generation: number, preference: RendererBackendPreference): void {
+        renderer.init(preference).then(() => {
+            if (generation !== this.rendererGeneration || renderer !== this.renderer) {
+                return;
+            }
+            renderer.resize(this.width, this.height);
+            this.sceneDirty = true;
+            this.overlayDirty = true;
+            this.requestRender();
+            console.info(`[Canvas] Renderer ready: ${renderer.getBackendName()}`);
+        }).catch(err => {
+            if (generation !== this.rendererGeneration || renderer !== this.renderer) return;
+            const reason = err instanceof Error ? err.message : String(err);
+            const isCanvasOnly = Array.isArray(preference) && preference.length === 1 && preference[0] === "canvas";
+            if (!isCanvasOnly) {
+                this.recoverWithPixiCanvas(reason);
+            } else {
+                console.error(`[Canvas] Failed to initialize PixiJS renderer (${reason})`);
+            }
+        });
+    }
+
+    private recoverWithPixiCanvas(reason: string): void {
+        const generation = ++this.rendererGeneration;
+        const prevRenderer = this.renderer;
+        const prevCanvas = this.canvasElement;
+        if (prevRenderer) {
+            prevRenderer.dispose();
+        }
+
+        if (this.hammer) {
+            this.hammer.destroy();
+            this.hammer = undefined;
+        }
+        if (this.resizeObserver) {
+            this.resizeObserver.unobserve(prevCanvas);
+        }
+
+        this.clearCanvasElementHandlers(prevCanvas);
+        const freshCanvas = document.createElement("canvas");
+        freshCanvas.id = this.canvasId;
+        freshCanvas.tabIndex = 0;
+        freshCanvas.style.cursor = prevCanvas.style.cursor;
+        if (prevCanvas.parentNode === this.domElement) {
+            this.domElement.replaceChild(freshCanvas, prevCanvas);
+        } else {
+            this.domElement.appendChild(freshCanvas);
+        }
+        this.canvasElement = freshCanvas;
+        if (this.resizeObserver) {
+            this.resizeObserver.observe(this.canvasElement);
+        }
+        if (this.eventsBound) {
+            this.bindCanvasElementEvents();
+        }
+
+        const recovered = new Renderer(this.canvasElement);
+        this.renderer = recovered;
+        this.env.renderer = recovered;
+        this.updateSize();
+        console.warn(`[Canvas] Reinitializing PixiJS canvas backend (${reason})`);
+        this.initRenderer(recovered, generation, ["canvas"]);
+    }
+
+    private clearCanvasElementHandlers(el: HTMLCanvasElement): void {
+        el.onclick = null;
+        el.ondblclick = null;
+        el.onwheel = null;
+        el.onmousedown = null;
+        el.onmouseup = null;
+        el.onmousemove = null;
+        el.onmouseout = null;
+        el.onkeydown = null;
+        el.onkeyup = null;
+        el.onkeypress = null;
     }
 
     public getViewport(): BoardViewport {
@@ -112,16 +204,22 @@ export class Canvas {
     }
 
     public init(): void {
+        this.eventsBound = true;
+        this.bindCanvasElementEvents();
+    }
+
+    private bindCanvasElementEvents(): void {
         let self = this;
         let convertMouseEvent = (event: MouseEvent) => {
             const rect = this.canvasElement.getBoundingClientRect();
+            const dpr = Renderer.dpr();
             return {
                 button: event.button,
                 buttons: event.buttons,
-                offsetX: (event.clientX - rect.left) * window.devicePixelRatio,
-                offsetY: (event.clientY - rect.top) * window.devicePixelRatio,
-                movementX: event.movementX * window.devicePixelRatio,
-                movementY: event.movementY * window.devicePixelRatio,
+                offsetX: (event.clientX - rect.left) * dpr,
+                offsetY: (event.clientY - rect.top) * dpr,
+                movementX: event.movementX * dpr,
+                movementY: event.movementY * dpr,
                 ctrlKey: event.ctrlKey,
                 altKey: event.altKey,
                 shiftKey: event.shiftKey,
@@ -129,13 +227,14 @@ export class Canvas {
         };
         let convertWheelEvent = (event: WheelEvent) => {
             const rect = this.canvasElement.getBoundingClientRect();
+            const dpr = Renderer.dpr();
             return {
                 button: event.button,
                 buttons: event.buttons,
-                offsetX: (event.clientX - rect.left) * window.devicePixelRatio,
-                offsetY: (event.clientY - rect.top) * window.devicePixelRatio,
-                movementX: event.movementX * window.devicePixelRatio,
-                movementY: event.movementY * window.devicePixelRatio,
+                offsetX: (event.clientX - rect.left) * dpr,
+                offsetY: (event.clientY - rect.top) * dpr,
+                movementX: event.movementX * dpr,
+                movementY: event.movementY * dpr,
                 ctrlKey: event.ctrlKey,
                 altKey: event.altKey,
                 shiftKey: event.shiftKey,
@@ -291,13 +390,15 @@ export class Canvas {
 
         if (Ui.isMobile()) {
             let hammer = new Hammer(this.canvasElement);
+            this.hammer = hammer;
             hammer.get('pan').set({direction: Hammer.DIRECTION_ALL});
             hammer.get('pinch').set({enable: true});
             hammer.get('pinch').recognizeWith(hammer.get('pan'));
             hammer.get('pan').recognizeWith(hammer.get('pinch'));
             hammer.on("pan", (event: HammerInput) => {
-                event.deltaX *= window.devicePixelRatio;
-                event.deltaY *= window.devicePixelRatio;
+                const dpr = Renderer.dpr();
+                event.deltaX *= dpr;
+                event.deltaY *= dpr;
                 event.preventDefault();
                 let length = this.currentEditors.length;
                 for (let i = length - 1; i >= 0; i--) {
@@ -491,22 +592,21 @@ export class Canvas {
     }
 
     private ensureSize(): void {
-        const dpr = window.devicePixelRatio || 1;
+        const dpr = Renderer.dpr();
         if (this.sizeDirty || dpr !== this.lastDpr || !this.width || !this.height) {
             this.updateSize();
         }
     }
 
     private updateSize(): void {
-        const dpr = window.devicePixelRatio || 1;
+        const dpr = Renderer.dpr();
         this.lastDpr = dpr;
         this.sizeDirty = false;
         this.width = Math.max(1, Math.round(this.canvasElement.clientWidth * dpr));
         this.height = Math.max(1, Math.round(this.canvasElement.clientHeight * dpr));
         if (this.canvasElement.width !== this.width) this.canvasElement.width = this.width;
         if (this.canvasElement.height !== this.height) this.canvasElement.height = this.height;
-        if (this.overlayCanvasElement.width !== this.width) this.overlayCanvasElement.width = this.width;
-        if (this.overlayCanvasElement.height !== this.height) this.overlayCanvasElement.height = this.height;
+        if (this.renderer) this.renderer.resize(this.width, this.height);
         this.sceneDirty = true;
         this.overlayDirty = true;
     }
@@ -516,28 +616,30 @@ export class Canvas {
 
         this.scene.syncProjections();
 
+        if (!this.renderer.isReady()) return;
+
         const didScene = this.sceneDirty;
         const didOverlay = this.overlayDirty;
 
         if (didScene) {
             this.sceneDirty = false;
-            this.renderer.clear();
-            const options = this.scene.getRenderOptions();
-            for (const node of this.scene.getNodes()) {
-                if (!this.viewport.worldProjection.localAABBInScreen(node.getWorldAABB())) continue;
-                node.render(this.renderer, options);
-            }
+            this.renderer.renderScene(
+                this.scene.getNodes(),
+                this.viewport.worldProjection,
+                this.scene.getRenderOptions(),
+            );
         }
 
         if (didOverlay) {
             this.overlayDirty = false;
-            this.overlayRenderer.clearTransparent();
+            this.renderer.beginOverlay();
             for (const editor of this.currentEditors) {
-                editor.render(this.env, this.overlayRenderer);
+                editor.render(this.env, this.renderer);
             }
         }
 
         if (didScene || didOverlay) {
+            this.renderer.present();
             for (const callback of this.afterRenderList) {
                 callback();
             }

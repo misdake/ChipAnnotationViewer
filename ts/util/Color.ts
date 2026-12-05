@@ -38,6 +38,13 @@ export function rgbaToCss(rgba: Rgba): string {
     return `rgba(${r},${g},${b},${alphaOf(rgba) / 255})`;
 }
 
+export function unpackRgba(rgba: Rgba): { color: number; alpha: number } {
+    return {
+        color: (rgba >>> 8) & 0xffffff,
+        alpha: alphaOf(rgba) / 255,
+    };
+}
+
 export const RGB_PRESETS = [
     packRgba(255, 0, 0, 0),
     packRgba(255, 127, 0, 0),

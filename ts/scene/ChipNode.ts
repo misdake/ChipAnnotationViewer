@@ -29,6 +29,10 @@ export class ChipNode implements ViewportBoundsItem {
         this.transform = transform;
     }
 
+    public getTileMap(): ChipTileMap {
+        return this.tileMap;
+    }
+
     public ensureTileMap(onTileLoaded: () => void): ChipTileMap {
         if (!this.tileMap) {
             this.tileMap = new ChipTileMap(this.chip, onTileLoaded);

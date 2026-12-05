@@ -1171,24 +1171,15 @@ body {
     background: #090d13;
 }
 
-#canvas2d,
-#canvas2d-overlay {
+#canvas2d {
     position: absolute !important;
     top: var(--editor-top);
     left: 0;
     width: 100% !important;
     height: calc(100% - var(--editor-top)) !important;
-}
-
-#canvas2d {
     background-color: #090d13;
     background-image: radial-gradient(circle, rgba(95, 111, 135, .17) 1px, transparent 1px);
     background-size: 20px 20px;
-}
-
-#canvas2d-overlay {
-    pointer-events: none;
-    background: transparent;
 }
 
 #topBar,

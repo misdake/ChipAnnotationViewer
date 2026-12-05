@@ -654,33 +654,26 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
 
     public invalidate() {
         this.valid = false;
-        this.cachedPath = null;
+        this._geometryVersion++;
     }
     private canvasAABB: AABB = new AABB();
     private valid: boolean = false;
-    private cachedPath: Path2D = null;
-    private cachedPathClosed: boolean = false;
+    private _geometryVersion: number = 1;
+    public get geometryVersion(): number {
+        return this._geometryVersion;
+    }
+    public getPoints(): readonly Point[] {
+        return this.points;
+    }
+    public getLocalAABB(): AABB {
+        this.validate();
+        return this.canvasAABB;
+    }
     private validate() {
         if (!this.valid) {
             this.calculator.aabb(this.canvasAABB);
             this.valid = true;
         }
-    }
-    private getPath2D(): Path2D {
-        if (typeof Path2D === 'undefined' || this.points.length === 0) return null;
-        if (!this.cachedPath || this.cachedPathClosed !== this.style.closed) {
-            const path = new Path2D();
-            path.moveTo(this.points[0].x, this.points[0].y);
-            for (let i = 1; i < this.points.length; i++) {
-                path.lineTo(this.points[i].x, this.points[i].y);
-            }
-            if (this.style.closed) {
-                path.closePath();
-            }
-            this.cachedPath = path;
-            this.cachedPathClosed = this.style.closed;
-        }
-        return this.cachedPath;
     }
 
     public render(renderer: Renderer, projection: Projection2D, _options?: RenderOptions): void {
@@ -689,12 +682,7 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
         if (inScreen) {
             renderer.setFillColor(this.style.fillString);
             renderer.setStrokeColor(this.style.strokeString);
-            const path = this.getPath2D();
-            if (path) {
-                renderer.renderPolylinePath(projection, path, this.style.fill, this.style.stroke, this.style.lineWidth);
-            } else {
-                renderer.renderPolyline(projection, this.points, this.style.closed, this.style.fill, this.style.stroke, this.style.lineWidth);
-            }
+            renderer.renderPolyline(projection, this.points, this.style.closed, this.style.fill, this.style.stroke, this.style.lineWidth);
         }
     }
 

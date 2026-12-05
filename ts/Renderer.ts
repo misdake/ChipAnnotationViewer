@@ -1,8 +1,25 @@
-import { Projection2D } from './scene/Projection2D';
-import { Size } from './util/Size';
-import { ScreenRect } from './util/ScreenRect';
+import {
+    autoDetectRenderer,
+    CanvasTextMetrics,
+    Color,
+    Container,
+    Rectangle,
+    Renderer as PixiCoreRenderer,
+    RendererPreference,
+    TextStyle,
+    TextStyleAlign,
+    Texture,
+} from 'pixi.js';
 import { Point } from './editable/DrawablePolyline';
-import { quarterTurnCosSin, QuarterTurn } from './scene/ChipTransform';
+import { PixiLayerPool } from './render/PixiLayerPool';
+import { quantizeFontSize, quantizeStrokeAlpha, quarterTurnToRadians, splitTextLines } from './render/RenderMetrics';
+import { RetainedScenePresenter, SceneRenderBackend } from './render/RetainedScenePresenter';
+import { TileTextureCache } from './render/TileTextureCache';
+import { ChipNode } from './scene/ChipNode';
+import { QuarterTurn } from './scene/ChipTransform';
+import { Projection2D } from './scene/Projection2D';
+import { ScreenRect } from './util/ScreenRect';
+import { Size } from './util/Size';
 
 export interface RenderOptions {
     readonly rotateText: boolean;
@@ -12,16 +29,70 @@ export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
     rotateText: false,
 };
 
-export class Renderer {
-    private splitTextLines(text: string): string[] {
-        return text.split(/\^\^|\r?\n/);
-    }
-    private canvasElement: HTMLCanvasElement;
-    private context: CanvasRenderingContext2D;
+export type RendererBackendPreference = RendererPreference | RendererPreference[];
 
-    public constructor(canvasElement: HTMLCanvasElement, context: CanvasRenderingContext2D) {
+interface ParsedColor {
+    color: number;
+    alpha: number;
+}
+
+export class Renderer implements SceneRenderBackend {
+    private readonly canvasElement: HTMLCanvasElement;
+    private readonly onContextLost?: () => void;
+    private readonly contextLostListener: (event: Event) => void;
+
+    private pixiRenderer: PixiCoreRenderer | null = null;
+    private readonly stage: Container = new Container();
+    private readonly scenePresenter: RetainedScenePresenter = new RetainedScenePresenter();
+    private readonly overlayLayer: PixiLayerPool = new PixiLayerPool();
+    private activeLayer: PixiLayerPool = this.overlayLayer;
+
+    private readonly tileTextures: TileTextureCache = new TileTextureCache();
+    private readonly measureStyle: TextStyle = new TextStyle({ fontFamily: 'Arial', fontSize: 16 });
+    private readonly textWidthCache: Map<string, number> = new Map();
+    private readonly textStyleCache: Map<string, TextStyle> = new Map();
+
+    private readonly colorScratch: Color = new Color();
+    private readonly colorCache: Map<string, ParsedColor> = new Map();
+    private currentFillColor: string = '#ffffff';
+    private currentStrokeColor: string = '#ffffff';
+    private disposed: boolean = false;
+
+    public constructor(canvasElement: HTMLCanvasElement, onContextLost?: () => void) {
         this.canvasElement = canvasElement;
-        this.context = context;
+        this.onContextLost = onContextLost;
+
+        this.stage.addChild(this.scenePresenter.root);
+        this.stage.addChild(this.overlayLayer.root);
+
+        this.contextLostListener = (event: Event) => {
+            event.preventDefault();
+            this.onContextLost?.();
+        };
+        this.canvasElement.addEventListener('webglcontextlost', this.contextLostListener);
+    }
+
+    public async init(preference: RendererBackendPreference = ['webgl', 'canvas']): Promise<void> {
+        if (this.disposed) return;
+        const width = Math.max(1, this.canvasElement.width || Math.round(this.canvasElement.clientWidth * Renderer.dpr()) || 1);
+        const height = Math.max(1, this.canvasElement.height || Math.round(this.canvasElement.clientHeight * Renderer.dpr()) || 1);
+        const pixiRenderer = await autoDetectRenderer({
+            canvas: this.canvasElement,
+            width,
+            height,
+            resolution: 1,
+            autoDensity: false,
+            backgroundColor: 0x000000,
+            backgroundAlpha: 1,
+            antialias: true,
+            clearBeforeRender: true,
+            preference,
+        });
+        if (this.disposed) {
+            pixiRenderer.destroy(false);
+            return;
+        }
+        this.pixiRenderer = pixiRenderer;
     }
 
     public getWidth(): number {
@@ -32,37 +103,76 @@ export class Renderer {
         return this.canvasElement.height;
     }
 
-    public clear(): void {
-        this.context.fillStyle = "#000000";
-        this.context.fillRect(0, 0, this.canvasElement.width, this.canvasElement.height);
+    public isReady(): boolean {
+        return !this.disposed && this.pixiRenderer !== null;
     }
 
-    public clearTransparent(): void {
-        this.context.clearRect(0, 0, this.canvasElement.width, this.canvasElement.height);
+    public getBackendName(): string {
+        if (!this.pixiRenderer) return 'pending';
+        return `pixi-${this.pixiRenderer.name || 'unknown'}`;
     }
 
-    public withClipRect(rect: ScreenRect, draw: () => void): void {
-        if (!rect || rect.width <= 0 || rect.height <= 0) return;
-        this.context.save();
-        try {
-            this.context.beginPath();
-            this.context.rect(rect.left, rect.top, rect.width, rect.height);
-            this.context.clip();
-            draw();
-        } finally {
-            this.context.restore();
+    public get dpr(): number {
+        return Renderer.dpr();
+    }
+
+    public setActiveLayer(layer: PixiLayerPool): void {
+        this.activeLayer = layer;
+    }
+
+    public flushRetiredTileTextures(): void {
+        this.tileTextures.flushRetired();
+    }
+
+    public renderScene(nodes: readonly ChipNode[], worldProjection: Projection2D, options: RenderOptions): void {
+        if (this.disposed) return;
+        this.clear();
+        this.scenePresenter.sync(nodes, worldProjection, this, this, options);
+        this.activeLayer = this.overlayLayer;
+    }
+
+    public beginOverlay(): void {
+        if (this.disposed) return;
+        this.overlayLayer.reset();
+        this.activeLayer = this.overlayLayer;
+    }
+
+    public present(): void {
+        if (!this.isReady()) return;
+        this.pixiRenderer.render({ container: this.stage });
+    }
+
+    public resize(width: number, height: number): void {
+        if (!this.isReady()) return;
+        const safeW = Math.max(1, Math.round(width));
+        const safeH = Math.max(1, Math.round(height));
+        if (this.pixiRenderer.width !== safeW || this.pixiRenderer.height !== safeH) {
+            this.pixiRenderer.resize(safeW, safeH, 1);
         }
     }
 
-    public setColor(color: string) {
-        this.context.fillStyle = color;
-        this.context.strokeStyle = color;
+    public clear(): void {
+        if (!this.isReady()) return;
+        this.pixiRenderer.background.color = 0x000000;
+        this.pixiRenderer.background.alpha = 1;
     }
-    public setFillColor(color: string) {
-        this.context.fillStyle = color;
+
+    public withClipRect(rect: ScreenRect, draw: () => void): void {
+        if (this.disposed) return;
+        this.activeLayer.withClipRect(rect, draw);
     }
-    public setStrokeColor(color: string) {
-        this.context.strokeStyle = color;
+
+    public setColor(color: string): void {
+        this.currentFillColor = color;
+        this.currentStrokeColor = color;
+    }
+
+    public setFillColor(color: string): void {
+        this.currentFillColor = color;
+    }
+
+    public setStrokeColor(color: string): void {
+        this.currentStrokeColor = color;
     }
 
     public calculateLineWidth(projection: Projection2D, lineWidth?: Size): number {
@@ -85,236 +195,417 @@ export class Renderer {
         return Renderer.dpr();
     }
 
-
     //---------------------------------------------
     //polyline
 
-    public renderPolylinePath(projection: Projection2D, path: Path2D, fill: boolean, stroke: boolean, lineWidth?: Size): void {
-        if (!path) return;
-        const { a, b, c, d, e, f } = projection.getMatrix();
-        const scale = projection.getScale();
-        if (!(scale > 0)) return;
+    public renderPolyline(
+        projection: Projection2D,
+        points: Point[],
+        closed: boolean,
+        fill: boolean,
+        stroke: boolean,
+        lineWidth?: Size,
+    ): void {
+        if (this.disposed || points.length === 0) return;
+        const g = this.activeLayer.borrowGraphics();
+        g.clear();
 
-        this.context.setTransform(a, b, c, d, e, f);
-        try {
-            this.context.lineCap = "round";
-            this.context.lineJoin = "round";
-
-            if (fill) {
-                this.context.fill(path);
-            }
-            if (stroke) {
-                this.context.lineWidth = this.calculateLineWidth(projection, lineWidth) / scale;
-                this.context.stroke(path);
-            }
-        } finally {
-            this.context.setTransform(1, 0, 0, 1, 0, 0);
-        }
-    }
-
-    public renderPolyline(projection: Projection2D, points: Point[], closed: boolean, fill: boolean, stroke: boolean, lineWidth?: Size) {
-        if (points.length === 0) return;
-
-        this.context.lineWidth = this.calculateLineWidth(projection, lineWidth);
-        this.context.beginPath();
-        this.context.lineCap = "round";
-        this.context.lineJoin = "round";
-
-        let start = projection.toScreen(points[0].x, points[0].y);
-        this.context.moveTo(start.x, start.y);
+        const start = projection.toScreen(points[0].x, points[0].y);
+        g.moveTo(start.x, start.y);
         for (let i = 1; i < points.length; i++) {
-            let point = projection.toScreen(points[i].x, points[i].y);
-            this.context.lineTo(point.x, point.y);
+            const pt = projection.toScreen(points[i].x, points[i].y);
+            g.lineTo(pt.x, pt.y);
         }
         if (closed) {
-            this.context.closePath();
+            g.closePath();
         }
 
         if (fill) {
-            this.context.fill();
+            const f = this.parseColor(this.currentFillColor);
+            if (f.alpha > 0) {
+                g.fill({ color: f.color, alpha: f.alpha });
+            }
         }
         if (stroke) {
-            this.context.stroke();
+            const s = this.parseColor(this.currentStrokeColor);
+            if (s.alpha > 0) {
+                g.stroke({
+                    width: this.calculateLineWidth(projection, lineWidth),
+                    color: s.color,
+                    alpha: s.alpha,
+                    cap: 'round',
+                    join: 'round',
+                });
+            }
         }
+        this.activeLayer.currentContainer.addChild(g);
     }
 
     //polyline
     //---------------------------------------------
-
 
     //---------------------------------------------
     //image
 
-    private drawWithRotation(
-        rotation: QuarterTurn,
+    public drawImage(image: HTMLImageElement, rect: ScreenRect, rotation: QuarterTurn = 0): void {
+        if (this.disposed || !rect || rect.width <= 0 || rect.height <= 0) return;
+        const cached = this.tileTextures.getOrCreate(image);
+        if (!cached) return;
+        this.addRotatedSprite(cached.fullTexture, rect.left, rect.top, rect.width, rect.height, rotation);
+    }
+
+    public drawCroppedImage(
+        image: HTMLImageElement,
+        sx: number,
+        sy: number,
+        sw: number,
+        sh: number,
         dx: number,
         dy: number,
         dw: number,
         dh: number,
-        paint: (localW: number, localH: number) => void,
+        rotation: QuarterTurn = 0,
     ): void {
-        try {
-            switch (rotation) {
-                case 1:
-                    this.context.setTransform(0, 1, -1, 0, dx + dw, dy);
-                    paint(dh, dw);
-                    break;
-                case 2:
-                    this.context.setTransform(-1, 0, 0, -1, dx + dw, dy + dh);
-                    paint(dw, dh);
-                    break;
-                case 3:
-                    this.context.setTransform(0, -1, 1, 0, dx, dy + dh);
-                    paint(dh, dw);
-                    break;
-                default:
-                    paint(dw, dh);
-                    break;
-            }
-        } finally {
-            this.context.setTransform(1, 0, 0, 1, 0, 0);
-        }
-    }
+        if (this.disposed || dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
+        const cached = this.tileTextures.getOrCreate(image);
+        if (!cached) return;
 
-    public drawImage(image: HTMLImageElement, rect: ScreenRect, rotation: QuarterTurn = 0) {
-        if (!rect) return;
-        if (!rotation) {
-            this.context.drawImage(image, rect.left, rect.top, rect.width, rect.height);
-            return;
-        }
-        this.drawWithRotation(rotation, rect.left, rect.top, rect.width, rect.height, (w, h) => {
-            this.context.drawImage(image, 0, 0, w, h);
-        });
-    }
+        const imgW = image.naturalWidth;
+        const imgH = image.naturalHeight;
+        const cx = Math.max(0, Math.min(imgW, sx));
+        const cy = Math.max(0, Math.min(imgH, sy));
+        const cw = Math.max(0, Math.min(imgW - cx, sw));
+        const ch = Math.max(0, Math.min(imgH - cy, sh));
+        if (cw <= 0 || ch <= 0) return;
 
-    public drawCroppedImage(image: HTMLImageElement, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number, rotation: QuarterTurn = 0) {
-        if (!rotation) {
-            this.context.drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh);
-            return;
-        }
-        this.drawWithRotation(rotation, dx, dy, dw, dh, (w, h) => {
-            this.context.drawImage(image, sx, sy, sw, sh, 0, 0, w, h);
+        const tex = new Texture({
+            source: cached.source,
+            frame: new Rectangle(cx, cy, cw, ch),
         });
+        this.activeLayer.trackTempTexture(tex);
+        this.addRotatedSprite(tex, dx, dy, dw, dh, rotation);
     }
 
     //image
     //---------------------------------------------
 
-
     //---------------------------------------------
     //shape
 
-    public renderCircle(projection: Projection2D, x: number, y: number, radius: number, fill: boolean, stroke: boolean, lineWidth?: Size) {
-        let position = projection.toScreen(x, y);
-        let size = projection.sizeToScreen(radius);
+    public renderCircle(
+        projection: Projection2D,
+        x: number,
+        y: number,
+        radius: number,
+        fill: boolean,
+        stroke: boolean,
+        lineWidth?: Size,
+    ): void {
+        const position = projection.toScreen(x, y);
+        const size = projection.sizeToScreen(radius);
         this.drawCircle(position.x, position.y, size, fill, stroke, this.calculateLineWidth(projection, lineWidth));
     }
 
-    public drawCircle(x: number, y: number, radius: number, fill: boolean, stroke: boolean, lineWidth?: number) {
-        this.context.lineWidth = lineWidth || 1;
-
-        this.context.beginPath();
-        this.context.arc(x, y, radius, 0, Math.PI * 2);
-        this.context.closePath();
-
+    public drawCircle(
+        x: number,
+        y: number,
+        radius: number,
+        fill: boolean,
+        stroke: boolean,
+        lineWidth?: number,
+    ): void {
+        if (this.disposed || radius <= 0) return;
+        const g = this.activeLayer.borrowGraphics();
+        g.clear();
+        g.circle(x, y, radius);
         if (fill) {
-            this.context.fill();
+            const f = this.parseColor(this.currentFillColor);
+            if (f.alpha > 0) {
+                g.fill({ color: f.color, alpha: f.alpha });
+            }
         }
         if (stroke) {
-            this.context.stroke();
+            const s = this.parseColor(this.currentStrokeColor);
+            if (s.alpha > 0) {
+                g.stroke({
+                    width: lineWidth || 1,
+                    color: s.color,
+                    alpha: s.alpha,
+                });
+            }
         }
+        this.activeLayer.currentContainer.addChild(g);
     }
 
-    public drawRect(x1: number, y1: number, x2: number, y2: number, fill: boolean, stroke: boolean, lineWidth?: number) {
-        this.context.lineWidth = lineWidth || 1;
+    public drawRect(
+        x1: number,
+        y1: number,
+        x2: number,
+        y2: number,
+        fill: boolean,
+        stroke: boolean,
+        lineWidth?: number,
+    ): void {
+        if (this.disposed) return;
+        const dx = Math.abs(x2 - x1);
+        const dy = Math.abs(y2 - y1);
+        const isLine = dx < 1e-6 || dy < 1e-6;
+        if (isLine && dx < 1e-6 && dy < 1e-6) return;
 
-        this.context.beginPath();
-        this.context.moveTo(x1, y1);
-        this.context.lineTo(x1, y2);
-        this.context.lineTo(x2, y2);
-        this.context.lineTo(x2, y1);
-        this.context.closePath();
-
-        if (fill) {
-            this.context.fill();
+        const g = this.activeLayer.borrowGraphics();
+        g.clear();
+        if (isLine) {
+            g.moveTo(x1, y1);
+            g.lineTo(x2, y2);
+        } else {
+            g.moveTo(x1, y1);
+            g.lineTo(x1, y2);
+            g.lineTo(x2, y2);
+            g.lineTo(x2, y1);
+            g.closePath();
+            if (fill) {
+                const f = this.parseColor(this.currentFillColor);
+                if (f.alpha > 0) {
+                    g.fill({ color: f.color, alpha: f.alpha });
+                }
+            }
         }
         if (stroke) {
-            this.context.stroke();
+            const s = this.parseColor(this.currentStrokeColor);
+            if (s.alpha > 0) {
+                g.stroke({
+                    width: lineWidth || 1,
+                    color: s.color,
+                    alpha: s.alpha,
+                });
+            }
         }
+        this.activeLayer.currentContainer.addChild(g);
     }
 
     //shape
     //---------------------------------------------
-
 
     //---------------------------------------------
     //text
 
     public measureText(projection: Projection2D, text: string, fontSize: Size) {
-        let lines = this.splitTextLines(text);
-        let size = this.calculateLineWidth(projection, fontSize);
-        this.context.font = size + "px Arial";
-        let maxWidth = 0;
-        for (let line of lines) {
-            let textMetrics = this.context.measureText(line);
-            maxWidth = Math.max(textMetrics.width, maxWidth);
+        const lines = splitTextLines(text);
+        const size = this.calculateLineWidth(projection, fontSize);
+        if (!(size > 0)) {
+            return { width: 0, totalHeight: 0, fontSize: size };
         }
-        return {width: maxWidth, totalHeight: size * lines.length, fontSize: size};
+        const qSize = quantizeFontSize(size);
+        const content = lines.join('\n');
+        const key = `${content}\0${qSize}`;
+        let baseWidth = this.textWidthCache.get(key);
+        if (baseWidth === undefined) {
+            this.measureStyle.fontSize = qSize;
+            baseWidth = CanvasTextMetrics.measureText(content, this.measureStyle).maxLineWidth;
+            if (this.textWidthCache.size >= 1024) {
+                this.textWidthCache.clear();
+            }
+            this.textWidthCache.set(key, baseWidth);
+        }
+        return { width: baseWidth * (size / qSize), totalHeight: size * lines.length, fontSize: size };
     }
 
-    public renderText(projection: Projection2D, text: string, fontSize: number, x: number, y: number, anchorX: CanvasTextAlign, anchorY: CanvasTextBaseline, alpha: number = 1, rotateText: boolean = false) {
-        if (alpha <= 0) return;
-        let position = projection.toScreen(x, y);
-        let lines = this.splitTextLines(text);
-        let offsetY = (lines.length - 1) * fontSize / 2;
-        const rotation = rotateText ? projection.getRotation() : 0;
-        if (!rotation) {
-            for (let i = 0; i < lines.length; i++) {
-                let line = lines[i];
-                this.drawText(line, fontSize, position.x, position.y + (i * fontSize) - offsetY, anchorX, anchorY, alpha);
-            }
-            return;
-        }
-        const { cos, sin } = quarterTurnCosSin(rotation);
-        this.context.setTransform(cos, sin, -sin, cos, position.x, position.y);
-        try {
-            for (let i = 0; i < lines.length; i++) {
-                let line = lines[i];
-                this.drawText(line, fontSize, 0, (i * fontSize) - offsetY, anchorX, anchorY, alpha);
-            }
-        } finally {
-            this.context.setTransform(1, 0, 0, 1, 0, 0);
-        }
+    public renderText(
+        projection: Projection2D,
+        text: string,
+        fontSize: number,
+        x: number,
+        y: number,
+        anchorX: CanvasTextAlign,
+        anchorY: CanvasTextBaseline,
+        alpha: number = 1,
+        rotateText: boolean = false,
+    ): void {
+        if (this.disposed || alpha <= 0) return;
+        const position = projection.toScreen(x, y);
+        const content = splitTextLines(text).join('\n');
+        const angle = rotateText ? quarterTurnToRadians(projection.getRotation()) : 0;
+        this.drawTextBlock(content, fontSize, position.x, position.y, anchorX, anchorY, alpha, angle);
     }
 
-    public drawText(text: string, fontSize: number, x: number, y: number, anchorX: CanvasTextAlign, anchorY: CanvasTextBaseline, alpha: number = 1) {
-        const clampedAlpha = Math.max(0, Math.min(1, alpha));
-        if (fontSize < 3 || clampedAlpha <= 0) return;
-        this.context.textAlign = anchorX;
-        this.context.textBaseline = anchorY;
-        this.context.font = fontSize + "px Arial";
-
-        const prevStrokeStyle = this.context.strokeStyle;
-        const prevLineWidth = this.context.lineWidth;
-        const prevLineJoin = this.context.lineJoin;
-        const prevMiterLimit = this.context.miterLimit;
-
-        const strokeAlpha = 0.92 * Math.pow(clampedAlpha, 1.5);
-        if (strokeAlpha > 0.001) {
-            this.context.lineJoin = "round";
-            this.context.miterLimit = 2;
-            this.context.strokeStyle = `rgba(0, 0, 0, ${strokeAlpha})`;
-            this.context.lineWidth = Math.min(Renderer.cssPx(2.2), fontSize * 0.35);
-            this.context.strokeText(text, x, y);
-        }
-        this.context.fillText(text, x, y);
-
-        this.context.strokeStyle = prevStrokeStyle;
-        this.context.lineWidth = prevLineWidth;
-        this.context.lineJoin = prevLineJoin;
-        this.context.miterLimit = prevMiterLimit;
+    public drawText(
+        text: string,
+        fontSize: number,
+        x: number,
+        y: number,
+        anchorX: CanvasTextAlign,
+        anchorY: CanvasTextBaseline,
+        alpha: number = 1,
+    ): void {
+        this.drawTextBlock(text, fontSize, x, y, anchorX, anchorY, alpha, 0);
     }
 
     //text
     //---------------------------------------------
+
+    public getOrCreateTextStyle(
+        qSize: number,
+        color: string,
+        qAlpha: number,
+        dpr: number,
+        align: TextStyleAlign,
+    ): { style: TextStyle; styleKey: string } {
+        const qDpr = Math.round(dpr * 100) / 100;
+        const styleKey = `${qSize}\0${color}\0${qAlpha}\0${qDpr}\0${align}`;
+        let style = this.textStyleCache.get(styleKey);
+        if (!style) {
+            const strokeAlpha = 0.92 * Math.pow(qAlpha, 1.5);
+            const strokeWidth = Math.min(2.2 * dpr, qSize * 0.35);
+            style = new TextStyle({
+                fontFamily: 'Arial',
+                fontSize: qSize,
+                lineHeight: qSize,
+                align,
+                fill: color,
+                stroke: strokeAlpha > 0.001
+                    ? {
+                        color: 0x000000,
+                        alpha: strokeAlpha,
+                        width: strokeWidth,
+                        join: 'round',
+                        miterLimit: 2,
+                    }
+                    : undefined,
+            });
+            if (this.textStyleCache.size >= 256) {
+                this.textStyleCache.clear();
+            }
+            this.textStyleCache.set(styleKey, style);
+        }
+        return { style, styleKey };
+    }
+
+    private drawTextBlock(
+        content: string,
+        fontSize: number,
+        x: number,
+        y: number,
+        anchorX: CanvasTextAlign,
+        anchorY: CanvasTextBaseline,
+        alpha: number,
+        rotationRad: number,
+    ): void {
+        if (this.disposed) return;
+        const clampedAlpha = Math.max(0, Math.min(1, alpha));
+        if (fontSize < 3 || clampedAlpha <= 0 || !content) return;
+
+        const qSize = quantizeFontSize(fontSize);
+        const qAlpha = quantizeStrokeAlpha(clampedAlpha);
+
+        let align: TextStyleAlign = 'center';
+        let ax = 0.5;
+        if (anchorX === 'left' || anchorX === 'start') {
+            align = 'left';
+            ax = 0;
+        } else if (anchorX === 'right' || anchorX === 'end') {
+            align = 'right';
+            ax = 1;
+        }
+
+        let ay = 0.5;
+        if (anchorY === 'top' || anchorY === 'hanging') ay = 0;
+        else if (anchorY === 'bottom' || anchorY === 'ideographic' || anchorY === 'alphabetic') ay = 1;
+
+        const { style, styleKey } = this.getOrCreateTextStyle(qSize, this.currentFillColor, qAlpha, Renderer.dpr(), align);
+
+        const pooled = this.activeLayer.borrowText();
+        if (pooled.text !== content) {
+            pooled.node.text = content;
+            pooled.text = content;
+        }
+        if (pooled.styleKey !== styleKey) {
+            pooled.node.style = style;
+            pooled.styleKey = styleKey;
+        }
+        pooled.node.anchor.set(ax, ay);
+        pooled.node.position.set(x, y);
+        pooled.node.rotation = rotationRad;
+        const ratio = fontSize / qSize;
+        pooled.node.scale.set(ratio, ratio);
+        this.activeLayer.currentContainer.addChild(pooled.node);
+    }
+
+    private addRotatedSprite(
+        texture: Texture,
+        dx: number,
+        dy: number,
+        dw: number,
+        dh: number,
+        rotation: QuarterTurn,
+    ): void {
+        const texW = texture.width;
+        const texH = texture.height;
+        if (texW <= 0 || texH <= 0) return;
+
+        const sprite = this.activeLayer.borrowSprite();
+        sprite.texture = texture;
+        sprite.anchor.set(0, 0);
+
+        switch (rotation) {
+            case 1:
+                sprite.rotation = Math.PI / 2;
+                sprite.position.set(dx + dw, dy);
+                sprite.scale.set(dh / texW, dw / texH);
+                break;
+            case 2:
+                sprite.rotation = Math.PI;
+                sprite.position.set(dx + dw, dy + dh);
+                sprite.scale.set(dw / texW, dh / texH);
+                break;
+            case 3:
+                sprite.rotation = -Math.PI / 2;
+                sprite.position.set(dx, dy + dh);
+                sprite.scale.set(dh / texW, dw / texH);
+                break;
+            default:
+                sprite.rotation = 0;
+                sprite.position.set(dx, dy);
+                sprite.scale.set(dw / texW, dh / texH);
+                break;
+        }
+        this.activeLayer.currentContainer.addChild(sprite);
+    }
+
+    public parseColor(colorStr: string): ParsedColor {
+        if (!colorStr) return { color: 0xffffff, alpha: 1 };
+        const cached = this.colorCache.get(colorStr);
+        if (cached) return cached;
+        try {
+            this.colorScratch.setValue(colorStr);
+            const parsed: ParsedColor = {
+                color: this.colorScratch.toNumber(),
+                alpha: this.colorScratch.alpha,
+            };
+            if (this.colorCache.size > 512) {
+                this.colorCache.clear();
+            }
+            this.colorCache.set(colorStr, parsed);
+            return parsed;
+        } catch {
+            return { color: 0xffffff, alpha: 1 };
+        }
+    }
+
+    public dispose(): void {
+        if (this.disposed) return;
+        this.disposed = true;
+        this.canvasElement.removeEventListener('webglcontextlost', this.contextLostListener);
+
+        this.scenePresenter.dispose();
+        this.overlayLayer.destroy();
+        this.tileTextures.dispose();
+        this.textWidthCache.clear();
+        this.textStyleCache.clear();
+
+        if (!this.stage.destroyed) this.stage.destroy({ children: false });
+        if (this.pixiRenderer) {
+            this.pixiRenderer.destroy(false);
+            this.pixiRenderer = null;
+        }
+    }
 }

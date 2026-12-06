@@ -1145,7 +1145,7 @@ input.linkUrlInput {
 /* Professional editor workspace ------------------------------------------------ */
 :root {
     --editor-top: 45px;
-    --editor-tools: 46px;
+    --editor-tools: 96px;
     --editor-inspector: 294px;
     --editor-status: 30px;
     --panel-0: #0b0f16;
@@ -1666,50 +1666,6 @@ body {
 .recentUpdatesFilterOn:hover {
     background: var(--filter-tone-hover);
     color: var(--filter-tone);
-}
-
-.chipRotateCell {
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: center;
-}
-
-.chipRotateCell .topBarIconButton:first-child {
-    margin-left: 0;
-}
-
-.chipRotateTextToggle {
-    box-sizing: border-box;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 29px;
-    margin-left: 4px;
-    padding: 0 8px;
-    border: 1px solid var(--line);
-    border-radius: 5px;
-    background: var(--panel-2);
-    color: var(--text-secondary);
-    font-size: 11px;
-    white-space: nowrap;
-    user-select: none;
-    cursor: pointer;
-}
-
-.chipRotateTextToggle:hover:not(.disabled) {
-    border-color: var(--primary-color);
-    color: var(--ink);
-}
-
-.chipRotateTextToggle.disabled {
-    opacity: .45;
-    cursor: default;
-}
-
-.chipRotateTextToggle input {
-    margin: 0;
-    accent-color: var(--brand);
-    cursor: inherit;
 }
 
 .recentUpdatesCell {
@@ -2509,10 +2465,66 @@ button.advanced-chip-row.selected {
     bottom: auto;
     left: 0;
     width: var(--editor-tools);
-    padding: 5px 5px 3px;
+    padding: 6px 6px 5px;
     border: 1px solid var(--line-strong);
     border-radius: 0 0 9px 0;
     background: rgba(14, 25, 43, .68);
+}
+
+.mode-tabs {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 7px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--line);
+}
+
+.mode-tabs[hidden] {
+    display: none !important;
+}
+
+.mode-tab {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    width: 100%;
+    height: 27px;
+    padding: 0 7px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ink-muted);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .01em;
+    cursor: pointer;
+    box-sizing: border-box;
+}
+
+.mode-tab svg {
+    width: 13px;
+    height: 13px;
+    flex: 0 0 auto;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.mode-tab:hover {
+    border-color: var(--line);
+    background: var(--panel-2);
+    color: var(--ink);
+}
+
+.mode-tab.active {
+    border-color: rgba(79, 140, 255, .7);
+    background: rgba(79, 140, 255, .2);
+    color: #9dc0ff;
 }
 
 .rail-label {
@@ -2520,21 +2532,24 @@ button.advanced-chip-row.selected {
     text-align: center;
 }
 
-#editControls[hidden] {
+.rail-group[hidden] {
     display: none !important;
 }
 
-#editControls:not([hidden]) {
-    display: contents;
+.tool-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    justify-items: center;
 }
 
 .tool-button {
     position: relative;
     display: grid;
     place-items: center;
-    width: 34px;
-    height: 34px;
-    margin: 0 auto 2px;
+    width: 37px;
+    height: 36px;
+    margin: 0;
     border: 1px solid transparent;
     border-radius: 6px;
     background: transparent;
@@ -2584,10 +2599,89 @@ button.advanced-chip-row.selected {
     color: var(--ink-muted);
 }
 
+.rail-toggle-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: 100%;
+    height: 30px;
+    padding: 0 6px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel-2);
+    color: var(--ink-muted);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    box-sizing: border-box;
+}
+
+.rail-toggle-button svg {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 auto;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.rail-toggle-button:hover {
+    border-color: var(--line-strong);
+    color: var(--ink);
+}
+
+.rail-toggle-button.active {
+    border-color: rgba(245, 158, 11, .75);
+    background: rgba(245, 158, 11, .16);
+    color: #fcd34d;
+}
+
 .rail-separator {
     height: 1px;
-    margin: 4px 3px 5px;
+    margin: 6px 2px;
     background: var(--line);
+}
+
+.chipResetRotationButton {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: -.02em;
+}
+
+.chipEditInfo {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+}
+
+.chipEditRow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+}
+
+.chipEditLabel {
+    flex: 0 0 auto;
+    color: var(--ink-muted);
+}
+
+.chipEditValue {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink);
+    font-weight: 600;
+    text-align: right;
 }
 
 #propertyPanel {
@@ -3292,10 +3386,13 @@ body.comments-panel-visible #toast {
 
 .viewSettingsFooter {
     display: flex;
-    justify-content: flex-end;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
 }
 
-.viewSettingsResetBtn {
+.viewSettingsResetBtn,
+.viewSettingsSaveDefaultBtn {
     padding: 4px 10px;
     border: 1px solid var(--line);
     border-radius: 5px;
@@ -3303,12 +3400,38 @@ body.comments-panel-visible #toast {
     color: var(--ink-muted);
     font: inherit;
     font-size: 11px;
+    font-weight: 500;
     cursor: pointer;
+    transition: border-color .15s ease, background-color .15s ease, color .15s ease;
 }
 
-.viewSettingsResetBtn:hover {
-    border-color: var(--brand);
+.viewSettingsSaveDefaultBtn {
+    border-color: rgba(79, 140, 255, .45);
+    background: rgba(79, 140, 255, .14);
+    color: #9dc0ff;
+}
+
+.viewSettingsSaveDefaultBtn.saved {
+    border-color: rgba(16, 185, 129, .6);
+    background: rgba(16, 185, 129, .18);
+    color: #6ee7b7;
+}
+
+.viewSettingsResetBtn:hover:not(:disabled) {
+    border-color: var(--line-strong);
     color: var(--ink);
+}
+
+.viewSettingsSaveDefaultBtn:hover:not(:disabled) {
+    border-color: var(--brand);
+    background: rgba(79, 140, 255, .24);
+    color: #fff;
+}
+
+.viewSettingsResetBtn:disabled,
+.viewSettingsSaveDefaultBtn:disabled {
+    opacity: .42;
+    cursor: default;
 }
 
 #scaleBarPanel {

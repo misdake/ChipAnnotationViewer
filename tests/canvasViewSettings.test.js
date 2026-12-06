@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+    areCanvasViewSettingsEqual,
     CANVAS_VIEW_SETTINGS_STORAGE_KEY,
     computeGridSpec,
     computeScaleBar,
@@ -60,6 +61,17 @@ test('normalizeCanvasViewSettings validates colors, enums, bounds, and storage p
 
     store.set(CANVAS_VIEW_SETTINGS_STORAGE_KEY, '{bad-json');
     assert.deepEqual(loadCanvasViewSettings(mockStorage), defaults);
+
+    assert.equal(areCanvasViewSettingsEqual(defaults, createDefaultCanvasViewSettings()), true);
+    assert.equal(areCanvasViewSettingsEqual(normalized, {
+        ...normalized,
+        grid: { ...normalized.grid, opacity: normalized.grid.opacity + 1e-11 },
+    }), true);
+    assert.equal(areCanvasViewSettingsEqual(normalized, defaults), false);
+    assert.equal(areCanvasViewSettingsEqual(normalized, {
+        ...normalized,
+        backgroundColor: '#334155',
+    }), false);
 });
 
 test('computeGridSpec picks 1-2-5 millimeter steps in auto mode and protects dense fixed mode', () => {

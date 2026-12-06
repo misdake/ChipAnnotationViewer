@@ -2,6 +2,7 @@ import { customElement, html, LitElement, property } from 'lit-element';
 import { Canvas } from '../Canvas';
 import './ColorAlphaElement';
 import {
+    areCanvasViewSettingsEqual,
     BACKGROUND_COLOR_PRESETS,
     CanvasViewSettings,
     createDefaultCanvasViewSettings,
@@ -25,10 +26,15 @@ export class CanvasViewSettingsElement extends LitElement {
     private open: boolean = false;
     @property()
     private settings: CanvasViewSettings = createDefaultCanvasViewSettings();
+    @property()
+    private savedDefault: CanvasViewSettings = createDefaultCanvasViewSettings();
+    @property({ type: Boolean })
+    private justSaved: boolean = false;
     @property({ type: Boolean })
     private hasActiveChip: boolean = false;
     @property({ type: Boolean })
     private activeChipPhysical: boolean = true;
+    private savedFeedbackTimer: number = null;
 
     private readonly onOutsidePointerDown = (event: PointerEvent) => {
         if (!this.open || this.contains(event.target as Node)) return;
@@ -50,6 +56,10 @@ export class CanvasViewSettingsElement extends LitElement {
     disconnectedCallback(): void {
         document.removeEventListener('pointerdown', this.onOutsidePointerDown);
         window.removeEventListener('keydown', this.onWindowKeyDown);
+        if (this.savedFeedbackTimer !== null) {
+            window.clearTimeout(this.savedFeedbackTimer);
+            this.savedFeedbackTimer = null;
+        }
         super.disconnectedCallback();
     }
 
@@ -57,6 +67,7 @@ export class CanvasViewSettingsElement extends LitElement {
         super.firstUpdated(_changedProperties);
         if (this.canvas) {
             this.settings = this.canvas.getViewSettings();
+            this.savedDefault = this.canvas.getSavedDefaultViewSettings();
             this.canvas.registerAfterRender(() => this.syncChipPhysicalState());
             this.syncChipPhysicalState();
         }
@@ -73,6 +84,7 @@ export class CanvasViewSettingsElement extends LitElement {
 
     private updateSettings(next: CanvasViewSettings): void {
         if (!this.canvas) return;
+        this.justSaved = false;
         this.canvas.setViewSettings(next);
         this.settings = this.canvas.getViewSettings();
     }
@@ -98,9 +110,23 @@ export class CanvasViewSettingsElement extends LitElement {
         this.updateSettings(createDefaultCanvasViewSettings());
     }
 
+    private saveAsDefault(): void {
+        if (!this.canvas) return;
+        this.savedDefault = this.canvas.saveViewSettingsAsDefault();
+        this.justSaved = true;
+        if (this.savedFeedbackTimer !== null) {
+            window.clearTimeout(this.savedFeedbackTimer);
+        }
+        this.savedFeedbackTimer = window.setTimeout(() => {
+            this.savedFeedbackTimer = null;
+            this.justSaved = false;
+        }, 1500);
+    }
+
     private toggleOpen(): void {
         if (this.canvas) {
             this.settings = this.canvas.getViewSettings();
+            this.savedDefault = this.canvas.getSavedDefaultViewSettings();
             this.syncChipPhysicalState();
         }
         this.open = !this.open;
@@ -111,6 +137,8 @@ export class CanvasViewSettingsElement extends LitElement {
         const g = s.grid;
         const defaults = createDefaultCanvasViewSettings();
         const hasCustomVisual = g.enabled || s.backgroundColor !== defaults.backgroundColor;
+        const isFactoryDefault = areCanvasViewSettingsEqual(s, defaults);
+        const matchesSavedDefault = areCanvasViewSettingsEqual(s, this.savedDefault);
 
         return html`
             <div class="viewSettingsRoot">
@@ -274,8 +302,23 @@ export class CanvasViewSettingsElement extends LitElement {
                         </div>
 
                         <div class="viewSettingsFooter">
-                            <button type="button" class="viewSettingsResetBtn" @click=${() => this.resetDefaults()}>
-                                Reset defaults
+                            <button
+                                type="button"
+                                class="viewSettingsResetBtn"
+                                ?disabled=${isFactoryDefault}
+                                title="Reset current session to built-in defaults"
+                                @click=${() => this.resetDefaults()}
+                            >
+                                Reset
+                            </button>
+                            <button
+                                type="button"
+                                class="viewSettingsSaveDefaultBtn ${this.justSaved ? 'saved' : ''}"
+                                ?disabled=${matchesSavedDefault && !this.justSaved}
+                                title="Save current canvas settings as startup default"
+                                @click=${() => this.saveAsDefault()}
+                            >
+                                ${this.justSaved ? 'Saved' : 'Save as default'}
                             </button>
                         </div>
                     </div>

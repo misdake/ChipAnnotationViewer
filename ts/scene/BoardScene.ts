@@ -1,15 +1,25 @@
-import { AnnotationData } from "../data/Annotation";
+import { AnnotationChipInstance, AnnotationData } from "../data/Annotation";
 import { ChipContent } from "../data/Chip";
 import { Drawable } from "../editable/Drawable";
+import { DrawablePolyline, Point } from "../editable/DrawablePolyline";
+import { DrawableText } from "../editable/DrawableText";
 import { DEFAULT_RENDER_OPTIONS, Renderer, RenderOptions } from "../Renderer";
 import { AABB } from "../util/AABB";
 import { BoardViewport } from "./BoardViewport";
 import { ChipNode } from "./ChipNode";
-import { ChipTransform } from "./ChipTransform";
+import { ChipTransform, normalizeQuarterTurns, QuarterTurn } from "./ChipTransform";
 import { Projection2D } from "./Projection2D";
 
+export interface ChipTransformSnapshot {
+    readonly id: string;
+    readonly x: number;
+    readonly y: number;
+    readonly scale: number;
+    readonly rotation: QuarterTurn;
+}
+
 /**
- * Owns the active board's chip nodes, viewport bounds, projections, and render options.
+ * Owns the active board's chip nodes, world-space annotations, viewport bounds, projections, and render options.
  */
 export class BoardScene {
     public readonly viewport: BoardViewport;
@@ -17,7 +27,10 @@ export class BoardScene {
 
     private nodes: ChipNode[] = [];
     private activeNode: ChipNode = null;
-    private renderOptions: RenderOptions = { rotateText: DEFAULT_RENDER_OPTIONS.rotateText };
+    public data: AnnotationData = null;
+    public polylines: DrawablePolyline[] = [];
+    public texts: DrawableText[] = [];
+    private renderOptions: RenderOptions = { ...DEFAULT_RENDER_OPTIONS };
 
     public constructor(viewport: BoardViewport, onTileLoaded?: () => void) {
         this.viewport = viewport;
@@ -38,22 +51,33 @@ export class BoardScene {
         }
     }
 
+    public findNodeById(id: string): ChipNode {
+        if (!id) return null;
+        return this.nodes.find(node => node.id === id) || null;
+    }
+
     public getActiveProjection(): Projection2D {
-        return this.activeNode ? this.activeNode.projection : this.viewport.worldProjection;
+        return this.viewport.worldProjection;
     }
 
     public getRenderOptions(): RenderOptions {
         return this.renderOptions;
     }
 
-    public getRotateText(): boolean {
-        return this.renderOptions.rotateText;
-    }
-
-    public setRotateText(rotateText: boolean): boolean {
-        const next = !!rotateText;
-        if (this.renderOptions.rotateText === next) return false;
-        this.renderOptions = { ...this.renderOptions, rotateText: next };
+    public setRenderOptions(patch: Partial<RenderOptions>): boolean {
+        const next: RenderOptions = {
+            annotationAlpha: patch.annotationAlpha !== undefined
+                ? Math.max(0, Math.min(1, patch.annotationAlpha))
+                : this.renderOptions.annotationAlpha,
+            showAnnotations: patch.showAnnotations !== undefined
+                ? !!patch.showAnnotations
+                : this.renderOptions.showAnnotations,
+        };
+        if (next.annotationAlpha === this.renderOptions.annotationAlpha
+            && next.showAnnotations === this.renderOptions.showAnnotations) {
+            return false;
+        }
+        this.renderOptions = next;
         return true;
     }
 
@@ -101,8 +125,8 @@ export class BoardScene {
 
     public rotateChipNode(node: ChipNode, deltaQuarterTurns: number): boolean {
         if (!node) return false;
-        const turns = Math.round(deltaQuarterTurns);
-        if (!Number.isFinite(turns) || ((turns % 4) + 4) % 4 === 0) return false;
+        const turns = normalizeQuarterTurns(deltaQuarterTurns);
+        if (turns === 0) return false;
 
         this.viewport.sync();
         const fitScale = this.viewport.getFitScale();
@@ -142,19 +166,125 @@ export class BoardScene {
         return true;
     }
 
+    public setChipRotation(node: ChipNode, targetRotation: QuarterTurn): boolean {
+        if (!node) return false;
+        const delta = normalizeQuarterTurns(targetRotation - node.transform.rotation);
+        return this.rotateChipNode(node, delta);
+    }
+
     public rotateActiveChip(deltaQuarterTurns: number): boolean {
         if (!this.activeNode) return false;
         return this.rotateChipNode(this.activeNode, deltaQuarterTurns);
     }
 
+    public applyChipTransformSnapshot(node: ChipNode, snapshot: ChipTransformSnapshot): boolean {
+        if (!node || !snapshot) return false;
+        this.viewport.sync();
+        const fitScale = this.viewport.getFitScale();
+        const wasFit = this.nodes.length === 1
+            && Math.abs(this.viewport.getScale() - fitScale) / Math.max(1e-6, fitScale) <= 1e-4;
+
+        node.transform.setRotation(snapshot.rotation);
+        node.transform.setScale(snapshot.scale);
+        node.transform.setPosition(snapshot.x, snapshot.y);
+        this.viewport.updateBounds(this.nodes);
+        if (wasFit) {
+            this.viewport.fitAll();
+        } else {
+            this.viewport.sync();
+        }
+        return true;
+    }
+
     public loadActiveData(data: AnnotationData): boolean {
-        if (!this.activeNode || this.activeNode.data === data) return false;
-        this.activeNode.loadData(data);
+        if (!this.activeNode || this.data === data) return false;
+        this.data = data;
+        this.polylines = [];
+        this.texts = [];
+
+        if (data && data.polylines) {
+            for (const pack of data.polylines) {
+                this.polylines.push(new DrawablePolyline(pack));
+            }
+        }
+        if (data && data.texts) {
+            for (const pack of data.texts) {
+                this.texts.push(new DrawableText(pack));
+            }
+        }
+
+        if (this.nodes.length === 1 && this.activeNode) {
+            const prevRotation = this.activeNode.transform.rotation;
+            const chips = data && Array.isArray(data.chips) ? data.chips : [];
+            const chipEntry = chips.find(entry => entry && entry.chip === this.activeNode.chip.name) || chips[0];
+            const targetRotation = chipEntry ? normalizeQuarterTurns(chipEntry.rotation) : 0;
+            this.activeNode.transform.setRotation(targetRotation);
+            this.activeNode.transform.alignLocalAABBTopLeftTo(this.activeNode.getLocalAABB(), 0, 0);
+            this.viewport.updateBounds(this.nodes);
+            if (prevRotation !== targetRotation) {
+                this.viewport.fitAll();
+            }
+        }
         return true;
     }
 
     public saveActiveData(): AnnotationData {
-        return this.activeNode ? this.activeNode.saveData() : AnnotationData.dummy();
+        const chips: AnnotationChipInstance[] = this.nodes.map(node => ({
+            chip: node.chip.name,
+            x: node.transform.x === 0 ? 0 : node.transform.x,
+            y: node.transform.y === 0 ? 0 : node.transform.y,
+            rotation: node.transform.rotation,
+            w: node.chipScale.widthMm,
+            h: node.chipScale.heightMm,
+        }));
+        const data = AnnotationData.dummy(chips);
+        for (const polyline of this.polylines) {
+            data.polylines.push(polyline.pack());
+        }
+        for (const text of this.texts) {
+            data.texts.push(text.pack());
+        }
+        return data;
+    }
+
+    public addPolyline(polyline: DrawablePolyline, index: number = this.polylines.length): void {
+        const bounded = Math.max(0, Math.min(index, this.polylines.length));
+        this.polylines.splice(bounded, 0, polyline);
+    }
+
+    public removePolyline(polyline: DrawablePolyline): boolean {
+        const index = this.polylines.indexOf(polyline);
+        if (index < 0) return false;
+        this.polylines.splice(index, 1);
+        return true;
+    }
+
+    public addText(text: DrawableText, index: number = this.texts.length): void {
+        const bounded = Math.max(0, Math.min(index, this.texts.length));
+        this.texts.splice(bounded, 0, text);
+    }
+
+    public removeText(text: DrawableText): boolean {
+        const index = this.texts.indexOf(text);
+        if (index < 0) return false;
+        this.texts.splice(index, 1);
+        return true;
+    }
+
+    public tryAlignPoint(point: Point, fromPolyline: DrawablePolyline, radius: number): Point | undefined {
+        let bestDistance = radius;
+        let aligned: Point | undefined;
+        for (const polyline of this.polylines) {
+            if (polyline === fromPolyline) continue;
+            polyline.editor.forEachPoint((x, y) => {
+                const distance = Math.hypot(x - point.x, y - point.y);
+                if (distance < bestDistance) {
+                    aligned = new Point(x, y);
+                    bestDistance = distance;
+                }
+            });
+        }
+        return aligned;
     }
 
     public syncProjections(): void {
@@ -164,26 +294,25 @@ export class BoardScene {
         }
     }
 
-    public getDrawablesLocalAABB(drawables: Drawable[], renderer: Renderer): AABB {
-        if (!this.activeNode) return null;
+    public getDrawablesWorldAABB(drawables: Drawable[], renderer: Renderer): AABB {
         this.viewport.sync();
-        this.activeNode.syncProjection(this.viewport);
-        return this.activeNode.getDrawablesLocalAABB(drawables, renderer, this.renderOptions);
-    }
-
-    public focusLocalAABB(bounds: AABB, paddingPx: number): boolean {
-        if (!bounds) return false;
-        const worldBounds = this.activeNode ? this.activeNode.transform.localAABBToWorld(bounds) : bounds;
-        return this.focusWorldAABB(worldBounds, paddingPx);
+        const included = new Set(drawables || []);
+        const bounds: AABB[] = [];
+        for (const polyline of this.polylines) {
+            if (included.has(polyline)) bounds.push(polyline.aabb());
+        }
+        for (const text of this.texts) {
+            if (included.has(text)) bounds.push(text.validateCanvasAABB(this.viewport.worldProjection, renderer));
+        }
+        return bounds.length ? AABB.combineAll(bounds) : null;
     }
 
     public focusWorldAABB(bounds: AABB, paddingPx: number): boolean {
         return this.viewport.fitToWorldAABB(bounds, paddingPx);
     }
 
-    public getVisibleLocalAABB(): AABB {
-        if (!this.activeNode) return this.viewport.getVisibleWorldAABB();
-        return this.activeNode.getVisibleLocalAABB(this.viewport);
+    public getVisibleWorldAABB(): AABB {
+        return this.viewport.getVisibleWorldAABB();
     }
 
     public dispose(): void {
@@ -192,6 +321,9 @@ export class BoardScene {
         }
         this.nodes = [];
         this.activeNode = null;
+        this.data = null;
+        this.polylines = [];
+        this.texts = [];
         this.viewport.updateBounds([]);
     }
 }

@@ -3,7 +3,7 @@ import { Annotation } from '../data/Annotation';
 import { ChipContent } from '../data/Chip';
 import { Canvas } from '../Canvas';
 import { ClientApi } from '../data/ClientApi';
-import { recentUpdatesIcon, rotateCCWIcon, rotateCWIcon } from '../util/Icons';
+import { recentUpdatesIcon } from '../util/Icons';
 import { notifyToast, ToastKind } from '../util/Toast';
 import { AppModal, AppModalContext } from '../util/AppModal';
 import { Selection, SelectType } from '../scene/Selection';
@@ -32,8 +32,6 @@ export class TitleElement extends LitElement {
     userName: string;
     @property()
     menuOpen: boolean = false;
-    @property({ type: Boolean })
-    private rotateText: boolean = false;
 
     userId: number;
     private readonly closeUserMenuOnOutsideClick = (event: PointerEvent) => {
@@ -378,16 +376,6 @@ export class TitleElement extends LitElement {
         window.dispatchEvent(new CustomEvent('chipannotation-open-recent-updates'));
     }
 
-    private rotateChip(deltaQuarterTurns: number) {
-        this.canvas?.rotateActiveChip(deltaQuarterTurns);
-    }
-
-    private onToggleRotateText(event: Event) {
-        const checked = (event.target as HTMLInputElement).checked;
-        this.rotateText = checked;
-        this.canvas?.setRotateText(checked);
-    }
-
     render() {
         const projectLinks = html`
             <div class="userMenuLinks" aria-label="Project links">
@@ -415,14 +403,6 @@ export class TitleElement extends LitElement {
             </div>`;
 
         return html`
-            <div class="chipRotateCell">
-                <button type="button" class="topBarIconButton" ?disabled=${!this.chipContent} title="Rotate chip 90° CCW" aria-label="Rotate chip 90° CCW" @click=${() => this.rotateChip(-1)}>${rotateCCWIcon}</button>
-                <button type="button" class="topBarIconButton" ?disabled=${!this.chipContent} title="Rotate chip 90° CW" aria-label="Rotate chip 90° CW" @click=${() => this.rotateChip(1)}>${rotateCWIcon}</button>
-                <label class="chipRotateTextToggle ${!this.chipContent ? 'disabled' : ''}" title="Rotate text labels with chip">
-                    <input type="checkbox" ?disabled=${!this.chipContent} .checked=${this.canvas ? this.canvas.getRotateText() : this.rotateText} @change=${(event: Event) => this.onToggleRotateText(event)}>
-                    <span>Rotate text</span>
-                </label>
-            </div>
             <div class="recentUpdatesCell">
                 <button class="topBarIconButton recentUpdatesButton" title="Recent updates" aria-label="Recent updates" @click=${() => this.openRecentUpdates()}>${recentUpdatesIcon}<span>Recent</span></button>
             </div>

@@ -11,6 +11,8 @@ import {
     Texture,
 } from 'pixi.js';
 import { Point } from './editable/DrawablePolyline';
+import { DrawablePolyline } from './editable/DrawablePolyline';
+import { DrawableText } from './editable/DrawableText';
 import {
     CanvasViewSettings,
     createDefaultCanvasViewSettings,
@@ -18,7 +20,7 @@ import {
 } from './render/CanvasViewSettings';
 import { PhysicalGridLayer } from './render/PhysicalGridLayer';
 import { PixiLayerPool } from './render/PixiLayerPool';
-import { quantizeFontSize, quantizeStrokeAlpha, quarterTurnToRadians, splitTextLines } from './render/RenderMetrics';
+import { quantizeFontSize, quantizeStrokeAlpha, splitTextLines } from './render/RenderMetrics';
 import { RetainedScenePresenter, SceneRenderBackend } from './render/RetainedScenePresenter';
 import { TileTextureCache } from './render/TileTextureCache';
 import { ChipNode } from './scene/ChipNode';
@@ -28,11 +30,13 @@ import { ScreenRect } from './util/ScreenRect';
 import { Size } from './util/Size';
 
 export interface RenderOptions {
-    readonly rotateText: boolean;
+    readonly annotationAlpha: number;
+    readonly showAnnotations: boolean;
 }
 
 export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
-    rotateText: false,
+    annotationAlpha: 1,
+    showAnnotations: true,
 };
 
 export type RendererBackendPreference = RendererPreference | RendererPreference[];
@@ -142,14 +146,20 @@ export class Renderer implements SceneRenderBackend {
         }
     }
 
-    public renderScene(nodes: readonly ChipNode[], worldProjection: Projection2D, options: RenderOptions): void {
+    public renderScene(
+        nodes: readonly ChipNode[],
+        polylines: readonly DrawablePolyline[],
+        texts: readonly DrawableText[],
+        worldProjection: Projection2D,
+        options: RenderOptions,
+    ): void {
         if (this.disposed) return;
         this.clear();
         const width = this.getWidth();
         const height = this.getHeight();
         const dpr = Renderer.dpr();
         this.backgroundGridLayer.sync(worldProjection, width, height, dpr, this.viewSettings.grid, 'background');
-        this.scenePresenter.sync(nodes, worldProjection, this, this, options);
+        this.scenePresenter.sync(nodes, polylines, texts, worldProjection, this, this, options);
         this.foregroundGridLayer.sync(worldProjection, width, height, dpr, this.viewSettings.grid, 'foreground');
         this.activeLayer = this.overlayLayer;
     }
@@ -442,13 +452,11 @@ export class Renderer implements SceneRenderBackend {
         anchorX: CanvasTextAlign,
         anchorY: CanvasTextBaseline,
         alpha: number = 1,
-        rotateText: boolean = false,
     ): void {
         if (this.disposed || alpha <= 0) return;
         const position = projection.toScreen(x, y);
         const content = splitTextLines(text).join('\n');
-        const angle = rotateText ? quarterTurnToRadians(projection.getRotation()) : 0;
-        this.drawTextBlock(content, fontSize, position.x, position.y, anchorX, anchorY, alpha, angle);
+        this.drawTextBlock(content, fontSize, position.x, position.y, anchorX, anchorY, alpha, 0);
     }
 
     public drawText(

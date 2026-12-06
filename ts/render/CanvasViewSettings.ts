@@ -141,6 +141,21 @@ export function parseHexColorNumber(hex: string, fallback: number = 0x000000): n
     return parseInt(normalized.slice(1), 16);
 }
 
+export function areCanvasViewSettingsEqual(a: CanvasViewSettings, b: CanvasViewSettings): boolean {
+    const na = normalizeCanvasViewSettings(a);
+    const nb = normalizeCanvasViewSettings(b);
+    return na.backgroundColor === nb.backgroundColor
+        && na.scaleBar.enabled === nb.scaleBar.enabled
+        && na.grid.enabled === nb.grid.enabled
+        && na.grid.layer === nb.grid.layer
+        && na.grid.spacingMode === nb.grid.spacingMode
+        && Math.abs(na.grid.fixedSpacingMm - nb.grid.fixedSpacingMm) < 1e-9
+        && na.grid.style === nb.grid.style
+        && na.grid.color === nb.grid.color
+        && Math.abs(na.grid.opacity - nb.grid.opacity) < 1e-9
+        && na.grid.showSubgrid === nb.grid.showSubgrid;
+}
+
 function getDefaultStorage(): Storage | undefined {
     try {
         if (typeof window !== 'undefined' && window.localStorage) {

@@ -113,3 +113,17 @@ export const shareIcon = html`
         <path d="M8.6 13.5 15.4 17.5M15.4 6.5 8.6 10.5"/>
     </svg>
 `;
+
+export const focusSelectionIcon = html`
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 3H5a2 2 0 0 0-2 2v4M15 3h4a2 2 0 0 1 2 2v4M21 15v4a2 2 0 0 1-2 2h-4M9 21H5a2 2 0 0 1-2-2v-4"/>
+        <rect x="8" y="8" width="8" height="8" rx="1"/>
+    </svg>
+`;
+
+export const resetRotationIcon = html`
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="6" y="6" width="12" height="12" rx="2"/>
+        <path d="M12 2v2M12 20v2"/>
+    </svg>
+`;

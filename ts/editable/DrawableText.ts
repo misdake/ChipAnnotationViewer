@@ -1,6 +1,6 @@
 import { Drawable } from "./Drawable";
 import { Canvas } from "../Canvas";
-import { DEFAULT_RENDER_OPTIONS, Renderer, RenderOptions } from "../Renderer";
+import { Renderer, RenderOptions } from "../Renderer";
 import { Projection2D } from "../scene/Projection2D";
 import { Size } from "../util/Size";
 import { alphaOf, Rgba, rgbaToCss, rgbOf, withAlpha, withRgb } from "../util/Color";
@@ -74,7 +74,6 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
     private sizeValid: boolean = false;
     private canvasScale: number = -1;
     private canvasDpr: number = 0;
-    private canvasSwapped: number = -1;
     private canvasWidth: number = 0;
     private canvasHeight: number = 0;
     private screenWidth: number = 0;
@@ -105,8 +104,8 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this._multiline = next;
         this.text = this._sourceText;
     }
-    public validateCanvasAABB(projection: Projection2D, renderer: Renderer, options: RenderOptions = DEFAULT_RENDER_OPTIONS): AABB {
-        this.validate(projection, renderer, options);
+    public validateCanvasAABB(projection: Projection2D, renderer: Renderer): AABB {
+        this.validate(projection, renderer);
         return this._canvasAABB;
     }
 
@@ -245,35 +244,25 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this.invalidate();
     }
 
-    public render(renderer: Renderer, projection: Projection2D, options: RenderOptions = DEFAULT_RENDER_OPTIONS): void {
+    public render(renderer: Renderer, projection: Projection2D, _options?: RenderOptions): void {
         const alpha = alphaOf(this.color) / 255;
-        const rotateText = !!(options && options.rotateText);
-        this.validate(projection, renderer, options);
+        this.validate(projection, renderer);
         if (this.screenFontSize < 3 || alpha <= 0) return;
         renderer.setColor(this.colorString);
         let inScreen = projection.localAABBInScreen(this._canvasAABB);
         if (inScreen) {
-            renderer.renderText(projection, this.renderText, this.screenFontSize, this._x, this._y, "center", "middle", alpha, rotateText);
+            renderer.renderText(projection, this.renderText, this.screenFontSize, this._x, this._y, "center", "middle", alpha);
 
             if (this._link) { //draw underline
-                if (rotateText) {
-                    const u1 = projection.toScreen(this._canvasAABB.x1, this._canvasAABB.y2);
-                    const u2 = projection.toScreen(this._canvasAABB.x2, this._canvasAABB.y2);
-                    renderer.drawRect(
-                        u1.x, u1.y, u2.x, u2.y,
-                        false, true, Renderer.cssPx(2)
-                    );
-                } else {
-                    let p1 = projection.toScreen(this._canvasAABB.x1, this._canvasAABB.y1);
-                    let p2 = projection.toScreen(this._canvasAABB.x2, this._canvasAABB.y2);
-                    const minX = Math.min(p1.x, p2.x);
-                    const maxX = Math.max(p1.x, p2.x);
-                    const maxY = Math.max(p1.y, p2.y);
-                    renderer.drawRect(
-                        minX, maxY, maxX, maxY,
-                        false, true, Renderer.cssPx(2)
-                    );
-                }
+                let p1 = projection.toScreen(this._canvasAABB.x1, this._canvasAABB.y1);
+                let p2 = projection.toScreen(this._canvasAABB.x2, this._canvasAABB.y2);
+                const minX = Math.min(p1.x, p2.x);
+                const maxX = Math.max(p1.x, p2.x);
+                const maxY = Math.max(p1.y, p2.y);
+                renderer.drawRect(
+                    minX, maxY, maxX, maxY,
+                    false, true, Renderer.cssPx(2)
+                );
             }
         }
     }
@@ -281,9 +270,8 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
     public syncRenderState(
         projection: Projection2D,
         renderer: Renderer,
-        options: RenderOptions = DEFAULT_RENDER_OPTIONS,
     ): DrawableTextRenderState {
-        this.validate(projection, renderer, options);
+        this.validate(projection, renderer);
         return {
             screenFontSize: this.screenFontSize,
             aabb: this._canvasAABB,
@@ -292,12 +280,9 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         };
     }
 
-    private validate(projection: Projection2D, renderer: Renderer, options: RenderOptions = DEFAULT_RENDER_OPTIONS) {
+    private validate(projection: Projection2D, renderer: Renderer) {
         const dpr = Renderer.dpr();
-        const rotateText = !!(options && options.rotateText);
-        const swapped = !rotateText && (projection.getRotation() & 1) === 1;
-        const swappedFlag = swapped ? 1 : 0;
-        if (!this.sizeValid || this.canvasScale !== projection.getScale() || this.canvasDpr !== dpr || this.canvasSwapped !== swappedFlag) {
+        if (!this.sizeValid || this.canvasScale !== projection.getScale() || this.canvasDpr !== dpr) {
             if (!renderer) return;
             this.sizeValid = true;
 
@@ -305,9 +290,8 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
             let ratio = projection.sizeToLocal(1);
             this.canvasScale = projection.getScale();
             this.canvasDpr = dpr;
-            this.canvasSwapped = swappedFlag;
-            this.canvasWidth = (swapped ? totalHeight : width) * ratio / 2;
-            this.canvasHeight = (swapped ? width : totalHeight) * ratio / 2;
+            this.canvasWidth = width * ratio / 2;
+            this.canvasHeight = totalHeight * ratio / 2;
             this.screenWidth = width;
             this.screenHeight = totalHeight;
             this.screenFontSize = fontSize;

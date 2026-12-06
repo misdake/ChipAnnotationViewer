@@ -1,9 +1,9 @@
 import {ChipContent} from "./data/Chip";
 import {Renderer, RendererBackendPreference, RenderOptions} from "./Renderer";
-import {BoardScene} from "./scene/BoardScene";
+import {BoardScene, ChipTransformSnapshot} from "./scene/BoardScene";
 import {BoardViewport} from "./scene/BoardViewport";
 import {ChipNode} from "./scene/ChipNode";
-import {ChipTransform} from "./scene/ChipTransform";
+import {ChipTransform, QuarterTurn} from "./scene/ChipTransform";
 import {Projection2D} from "./scene/Projection2D";
 import {AnnotationData} from "./data/Annotation";
 import {Ui} from "./util/Ui";
@@ -201,11 +201,15 @@ export class Canvas {
     public getElement(): HTMLCanvasElement {
         return this.canvasElement;
     }
-    public getRotateText(): boolean {
-        return this.scene.getRotateText();
-    }
     public getRenderOptions(): RenderOptions {
         return this.scene.getRenderOptions();
+    }
+    public setRenderOptions(patch: Partial<RenderOptions>): boolean {
+        if (this.scene.setRenderOptions(patch)) {
+            this.requestRender();
+            return true;
+        }
+        return false;
     }
     public getViewSettings(): CanvasViewSettings {
         return this.viewSettings;
@@ -213,16 +217,17 @@ export class Canvas {
     public setViewSettings(settings: CanvasViewSettings): void {
         const normalized = normalizeCanvasViewSettings(settings);
         this.viewSettings = normalized;
-        saveCanvasViewSettings(normalized);
         if (this.renderer) {
             this.renderer.setViewSettings(normalized);
         }
         this.requestRender();
     }
-    public setRotateText(rotateText: boolean): void {
-        if (this.scene.setRotateText(rotateText)) {
-            this.requestRender();
-        }
+    public saveViewSettingsAsDefault(): CanvasViewSettings {
+        saveCanvasViewSettings(this.viewSettings);
+        return this.viewSettings;
+    }
+    public getSavedDefaultViewSettings(): CanvasViewSettings {
+        return loadCanvasViewSettings();
     }
 
     public init(): void {
@@ -502,21 +507,45 @@ export class Canvas {
         return true;
     }
 
+    public findNodeById(id: string): ChipNode {
+        return this.scene.findNodeById(id);
+    }
+
     public setChipTransform(node: ChipNode, x: number, y: number, scale?: number, rotation?: number): void {
         this.scene.setChipTransform(node, x, y, scale, rotation);
         this.requestRender();
     }
 
-    public rotateChipNode(node: ChipNode, deltaQuarterTurns: number): void {
+    public rotateChipNode(node: ChipNode, deltaQuarterTurns: number): boolean {
         if (this.scene.rotateChipNode(node, deltaQuarterTurns)) {
             this.requestRender();
+            return true;
         }
+        return false;
     }
 
-    public rotateActiveChip(deltaQuarterTurns: number): void {
+    public setChipRotation(node: ChipNode, targetRotation: QuarterTurn): boolean {
+        if (this.scene.setChipRotation(node, targetRotation)) {
+            this.requestRender();
+            return true;
+        }
+        return false;
+    }
+
+    public applyChipTransformSnapshot(node: ChipNode, snapshot: ChipTransformSnapshot): boolean {
+        if (this.scene.applyChipTransformSnapshot(node, snapshot)) {
+            this.requestRender();
+            return true;
+        }
+        return false;
+    }
+
+    public rotateActiveChip(deltaQuarterTurns: number): boolean {
         if (this.scene.rotateActiveChip(deltaQuarterTurns)) {
             this.requestRender();
+            return true;
         }
+        return false;
     }
 
     public loadData(data: AnnotationData): void {
@@ -528,16 +557,14 @@ export class Canvas {
         return this.focusDrawables([...(this.env.polylines || []), ...(this.env.texts || [])], padding);
     }
     public getDrawablesAABB(drawables: Drawable[]): AABB {
-        return this.scene.getDrawablesLocalAABB(drawables, this.renderer);
+        return this.scene.getDrawablesWorldAABB(drawables, this.renderer);
     }
     public focusDrawables(drawables: Drawable[], padding: number = 48): boolean {
         const bounds = this.getDrawablesAABB(drawables);
         return bounds ? this.focusAABB(bounds, padding) : false;
     }
     public focusAABB(bounds: AABB, padding: number = 48): boolean {
-        const focused = this.scene.focusLocalAABB(bounds, Renderer.cssPx(padding));
-        if (focused) this.requestRender();
-        return focused;
+        return this.focusWorldAABB(bounds, padding);
     }
     public focusWorldAABB(bounds: AABB, padding: number = 48): boolean {
         const focused = this.scene.focusWorldAABB(bounds, Renderer.cssPx(padding));
@@ -545,10 +572,10 @@ export class Canvas {
         return focused;
     }
     public getVisibleAABB(): AABB {
-        return this.scene.getVisibleLocalAABB();
+        return this.getVisibleWorldAABB();
     }
     public getVisibleWorldAABB(): AABB {
-        return this.viewport.getVisibleWorldAABB();
+        return this.scene.getVisibleWorldAABB();
     }
 
     public save(): AnnotationData {
@@ -647,6 +674,8 @@ export class Canvas {
             this.sceneDirty = false;
             this.renderer.renderScene(
                 this.scene.getNodes(),
+                this.scene.polylines,
+                this.scene.texts,
                 this.viewport.worldProjection,
                 this.scene.getRenderOptions(),
             );

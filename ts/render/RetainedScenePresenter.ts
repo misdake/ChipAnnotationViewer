@@ -10,7 +10,6 @@ import { PixiLayerPool } from './PixiLayerPool';
 import {
     needsStrokeRebuild,
     quantizeStrokeAlpha,
-    quarterTurnToRadians,
     selectTextFontBucket,
     splitTextLines,
 } from './RenderMetrics';
@@ -92,47 +91,147 @@ class ChipNodeView {
     public readonly root: Container = new Container();
     public epoch: number = 0;
     private readonly tileLayer: PixiLayerPool = new PixiLayerPool();
-    private readonly polylineLayer: Container = new Container();
-    private readonly textLayer: Container = new Container();
-    private readonly underlineLayer: Container = new Container();
-    private readonly labelLayer: Container = new Container();
-
-    private readonly polylineViews: Map<DrawablePolyline, PolylineView> = new Map();
-    private readonly textViews: Map<DrawableText, TextView> = new Map();
-    private polylineEpoch: number = 0;
-    private textEpoch: number = 0;
 
     public constructor() {
-        this.textLayer.addChild(this.underlineLayer);
-        this.textLayer.addChild(this.labelLayer);
         this.root.addChild(this.tileLayer.root);
-        this.root.addChild(this.polylineLayer);
-        this.root.addChild(this.textLayer);
     }
 
     public resetTiles(): void {
         this.tileLayer.reset();
     }
 
-    public sync(node: ChipNode, renderer: Renderer, backend: SceneRenderBackend, options: RenderOptions): void {
+    public sync(node: ChipNode, renderer: Renderer, backend: SceneRenderBackend): void {
         const tileMap = node.getTileMap();
         if (tileMap) {
             backend.setActiveLayer(this.tileLayer);
             tileMap.render(renderer, node.tileProjection);
         }
-
-        this.syncPolylines(node, backend);
-        this.syncTexts(node, renderer, backend, options);
     }
 
-    private syncPolylines(node: ChipNode, backend: SceneRenderBackend): void {
-        const proj = node.projection;
+    public destroy(): void {
+        this.tileLayer.destroy();
+        this.root.removeFromParent();
+        if (!this.root.destroyed) this.root.destroy({ children: true });
+    }
+}
+
+export class RetainedScenePresenter {
+    public readonly root: Container = new Container();
+    private readonly chipsContainer: Container = new Container();
+    private readonly annotationsContainer: Container = new Container();
+    private readonly polylineLayer: Container = new Container();
+    private readonly textLayer: Container = new Container();
+    private readonly underlineLayer: Container = new Container();
+    private readonly labelLayer: Container = new Container();
+
+    private readonly nodeViews: Map<ChipNode, ChipNodeView> = new Map();
+    private readonly polylineViews: Map<DrawablePolyline, PolylineView> = new Map();
+    private readonly textViews: Map<DrawableText, TextView> = new Map();
+    private syncEpoch: number = 0;
+    private polylineEpoch: number = 0;
+    private textEpoch: number = 0;
+
+    public constructor() {
+        this.textLayer.addChild(this.underlineLayer);
+        this.textLayer.addChild(this.labelLayer);
+        this.annotationsContainer.addChild(this.polylineLayer);
+        this.annotationsContainer.addChild(this.textLayer);
+        this.root.addChild(this.chipsContainer);
+        this.root.addChild(this.annotationsContainer);
+    }
+
+    public sync(
+        nodes: readonly ChipNode[],
+        polylines: readonly DrawablePolyline[],
+        texts: readonly DrawableText[],
+        worldProjection: Projection2D,
+        renderer: Renderer,
+        backend: SceneRenderBackend,
+        options: RenderOptions,
+    ): void {
+        const epoch = ++this.syncEpoch;
+
+        for (const view of this.nodeViews.values()) {
+            view.resetTiles();
+        }
+        backend.flushRetiredTileTextures();
+
+        for (let i = 0; i < nodes.length; i++) {
+            const node = nodes[i];
+            let view = this.nodeViews.get(node);
+            if (!view) {
+                view = new ChipNodeView();
+                this.nodeViews.set(node, view);
+            }
+            view.epoch = epoch;
+            ensureChildOrder(this.chipsContainer, view.root, i);
+
+            const visible = worldProjection.localAABBInScreen(node.getWorldAABB());
+            view.root.visible = visible;
+            if (visible) {
+                view.sync(node, renderer, backend);
+            }
+        }
+
+        if (this.nodeViews.size !== nodes.length) {
+            for (const [node, view] of this.nodeViews) {
+                if (view.epoch !== epoch) {
+                    view.destroy();
+                    this.nodeViews.delete(node);
+                }
+            }
+        }
+
+        const alpha = options && typeof options.annotationAlpha === 'number'
+            ? Math.max(0, Math.min(1, options.annotationAlpha))
+            : 1;
+        const showAnnotations = !options || options.showAnnotations !== false;
+        const visible = showAnnotations && alpha > 0;
+        this.annotationsContainer.visible = visible;
+        this.annotationsContainer.alpha = alpha;
+
+        if (visible) {
+            this.syncPolylines(polylines, worldProjection, backend);
+            this.syncTexts(texts, worldProjection, renderer, backend);
+        } else {
+            this.pruneHiddenAnnotationViews(polylines, texts);
+        }
+    }
+
+    private pruneHiddenAnnotationViews(
+        polylines: readonly DrawablePolyline[],
+        texts: readonly DrawableText[],
+    ): void {
+        if (this.polylineViews.size > 0) {
+            const livePolylines = new Set(polylines);
+            for (const [polyline, view] of this.polylineViews) {
+                if (!livePolylines.has(polyline)) {
+                    destroyPolylineView(view);
+                    this.polylineViews.delete(polyline);
+                }
+            }
+        }
+        if (this.textViews.size > 0) {
+            const liveTexts = new Set(texts);
+            for (const [text, view] of this.textViews) {
+                if (!liveTexts.has(text)) {
+                    destroyTextView(view);
+                    this.textViews.delete(text);
+                }
+            }
+        }
+    }
+
+    private syncPolylines(
+        polylines: readonly DrawablePolyline[],
+        proj: Projection2D,
+        backend: SceneRenderBackend,
+    ): void {
         const scale = proj.getScale();
         this.polylineLayer.position.set(proj.tx, proj.ty);
         this.polylineLayer.scale.set(scale, scale);
-        this.polylineLayer.rotation = quarterTurnToRadians(proj.getRotation());
+        this.polylineLayer.rotation = 0;
 
-        const polylines = node.polylines;
         const epoch = ++this.polylineEpoch;
 
         for (let i = 0; i < polylines.length; i++) {
@@ -247,14 +346,14 @@ class ChipNodeView {
         }
     }
 
-    private syncTexts(node: ChipNode, renderer: Renderer, backend: SceneRenderBackend, options: RenderOptions): void {
-        const proj = node.projection;
-        const rotateText = !!(options && options.rotateText);
-        const texts = node.texts;
+    private syncTexts(
+        texts: readonly DrawableText[],
+        proj: Projection2D,
+        renderer: Renderer,
+        backend: SceneRenderBackend,
+    ): void {
         const epoch = ++this.textEpoch;
-
         const dpr = backend.dpr;
-        const textAngle = rotateText ? quarterTurnToRadians(proj.getRotation()) : 0;
 
         for (let i = 0; i < texts.length; i++) {
             const item = texts[i];
@@ -274,7 +373,7 @@ class ChipNodeView {
             }
             ensureChildOrder(this.labelLayer, view.node, i);
 
-            const state = item.syncRenderState(proj, renderer, options);
+            const state = item.syncRenderState(proj, renderer);
             const visible = state.screenFontSize >= 3 && state.alpha > 0 && proj.localAABBInScreen(state.aabb);
             view.node.visible = visible;
             if (!visible) {
@@ -300,7 +399,7 @@ class ChipNodeView {
             const screenPos = proj.toScreen(item.x, item.y);
             view.node.anchor.set(0.5, 0.5);
             view.node.position.set(screenPos.x, screenPos.y);
-            view.node.rotation = textAngle;
+            view.node.rotation = 0;
             const ratio = state.screenFontSize / qSize;
             view.node.scale.set(ratio, ratio);
 
@@ -313,29 +412,15 @@ class ChipNodeView {
                 ul.visible = true;
                 ul.clear();
 
-                let ux1: number;
-                let uy1: number;
-                let ux2: number;
-                let uy2: number;
-                if (rotateText) {
-                    const u1 = proj.toScreen(state.aabb.x1, state.aabb.y2);
-                    const u2 = proj.toScreen(state.aabb.x2, state.aabb.y2);
-                    ux1 = u1.x;
-                    uy1 = u1.y;
-                    ux2 = u2.x;
-                    uy2 = u2.y;
-                } else {
-                    const p1 = proj.toScreen(state.aabb.x1, state.aabb.y1);
-                    const p2 = proj.toScreen(state.aabb.x2, state.aabb.y2);
-                    ux1 = Math.min(p1.x, p2.x);
-                    ux2 = Math.max(p1.x, p2.x);
-                    uy1 = Math.max(p1.y, p2.y);
-                    uy2 = uy1;
-                }
+                const p1 = proj.toScreen(state.aabb.x1, state.aabb.y1);
+                const p2 = proj.toScreen(state.aabb.x2, state.aabb.y2);
+                const ux1 = Math.min(p1.x, p2.x);
+                const ux2 = Math.max(p1.x, p2.x);
+                const uy = Math.max(p1.y, p2.y);
 
                 const parsed = unpackRgba(item.color);
                 if (parsed.alpha > 0) {
-                    ul.moveTo(ux1, uy1).lineTo(ux2, uy2).stroke({
+                    ul.moveTo(ux1, uy).lineTo(ux2, uy).stroke({
                         width: 2 * dpr,
                         color: parsed.color,
                         alpha: parsed.alpha,
@@ -358,8 +443,11 @@ class ChipNodeView {
         }
     }
 
-    public destroy(): void {
-        this.tileLayer.destroy();
+    public dispose(): void {
+        for (const view of this.nodeViews.values()) {
+            view.destroy();
+        }
+        this.nodeViews.clear();
         for (const view of this.polylineViews.values()) {
             destroyPolylineView(view);
         }
@@ -370,61 +458,5 @@ class ChipNodeView {
         this.textViews.clear();
         this.root.removeFromParent();
         if (!this.root.destroyed) this.root.destroy({ children: true });
-    }
-}
-
-export class RetainedScenePresenter {
-    public readonly root: Container = new Container();
-    private readonly nodeViews: Map<ChipNode, ChipNodeView> = new Map();
-    private syncEpoch: number = 0;
-
-    public sync(
-        nodes: readonly ChipNode[],
-        worldProjection: Projection2D,
-        renderer: Renderer,
-        backend: SceneRenderBackend,
-        options: RenderOptions,
-    ): void {
-        const epoch = ++this.syncEpoch;
-
-        for (const view of this.nodeViews.values()) {
-            view.resetTiles();
-        }
-        backend.flushRetiredTileTextures();
-
-        for (let i = 0; i < nodes.length; i++) {
-            const node = nodes[i];
-            let view = this.nodeViews.get(node);
-            if (!view) {
-                view = new ChipNodeView();
-                this.nodeViews.set(node, view);
-            }
-            view.epoch = epoch;
-            ensureChildOrder(this.root, view.root, i);
-
-            const visible = worldProjection.localAABBInScreen(node.getWorldAABB());
-            view.root.visible = visible;
-            if (visible) {
-                view.sync(node, renderer, backend, options);
-            }
-        }
-
-        if (this.nodeViews.size !== nodes.length) {
-            for (const [node, view] of this.nodeViews) {
-                if (view.epoch !== epoch) {
-                    view.destroy();
-                    this.nodeViews.delete(node);
-                }
-            }
-        }
-    }
-
-    public dispose(): void {
-        for (const view of this.nodeViews.values()) {
-            view.destroy();
-        }
-        this.nodeViews.clear();
-        this.root.removeFromParent();
-        if (!this.root.destroyed) this.root.destroy({ children: false });
     }
 }

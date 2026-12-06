@@ -1,6 +1,7 @@
 import {Drawable} from "../editable/Drawable";
 import {DrawablePolyline} from "../editable/DrawablePolyline";
 import {DrawableText} from "../editable/DrawableText";
+import {ChipNode} from "./ChipNode";
 
 export enum SelectType {
     POLYLINE = 1, // => Drawable
@@ -8,6 +9,7 @@ export enum SelectType {
     TEXT, // => Drawable
     TEXT_CREATE, // => Drawable
     MULTIPLE, // => Drawable[]. modify array content to change selected instead of Select(MULTIPLE, new_array)
+    CHIP, // => ChipNode
 }
 
 export type SingleSelectType =
@@ -22,10 +24,11 @@ export type SelectionItemMap = {
     [SelectType.TEXT]: DrawableText;
     [SelectType.TEXT_CREATE]: DrawableText;
     [SelectType.MULTIPLE]: Drawable[];
+    [SelectType.CHIP]: ChipNode;
 };
 
 type SelectionItem = SelectionItemMap[SelectType];
-type SelectionAnyItem = Drawable | Drawable[];
+type SelectionAnyItem = Drawable | Drawable[] | ChipNode;
 type SelectedState =
     | { type: null; item: null }
     | { [K in SelectType]: { type: K; item: SelectionItemMap[K] } }[SelectType];

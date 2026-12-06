@@ -11,6 +11,7 @@ import "./elements/CanvasViewSettingsElement";
 import "./elements/DrawablePolylineEditElement";
 import "./elements/DrawableTextEditElement";
 import "./elements/DrawableMultipleEditElement";
+import "./elements/ChipEditElement";
 import {Selection, SelectType} from "./scene/Selection";
 import {DrawablePolyline, DrawablePolylinePack} from "./editable/DrawablePolyline";
 import {DrawableText, DrawableTextPack} from "./editable/DrawableText";
@@ -31,6 +32,9 @@ const editorLayoutMedia = window.matchMedia("(min-width: 900px)");
 let isEditingEnabled = false;
 let isScratchEditing = false;
 let isSelectionEnabled = false;
+type WorkspaceMode = "annotate" | "chip";
+let workspaceMode: WorkspaceMode = "annotate";
+let hideAnnotationsInChipMode = false;
 type PrimaryMouseTool = "select" | "pan";
 let primaryMouseTool: PrimaryMouseTool = "select";
 let primaryMouseToolSelectedByUser = false;
@@ -59,14 +63,100 @@ if (viewSettingsPanel) {
 }
 canvas.addEditors(...Editors.create(canvas));
 
+function syncRenderOptionsForMode() {
+    if (!canvas) return;
+    if (isEditingEnabled && workspaceMode === "chip") {
+        canvas.setRenderOptions({
+            showAnnotations: !hideAnnotationsInChipMode,
+            annotationAlpha: 0.32,
+        });
+    } else {
+        canvas.setRenderOptions({
+            showAnnotations: true,
+            annotationAlpha: 1,
+        });
+    }
+}
+
+function syncModeUi() {
+    const inChipMode = isEditingEnabled && workspaceMode === "chip";
+    const modeTabs = document.getElementById("modeTabs");
+    if (modeTabs) modeTabs.hidden = !isEditingEnabled;
+
+    const annotateTab = document.getElementById("buttonModeAnnotate");
+    const chipTab = document.getElementById("buttonModeChip");
+    if (annotateTab) {
+        annotateTab.classList.toggle("active", !inChipMode);
+        annotateTab.setAttribute("aria-selected", String(!inChipMode));
+    }
+    if (chipTab) {
+        chipTab.classList.toggle("active", inChipMode);
+        chipTab.setAttribute("aria-selected", String(inChipMode));
+    }
+
+    const annotateControls = document.getElementById("annotateEditControls");
+    if (annotateControls) annotateControls.hidden = !isEditingEnabled || inChipMode;
+
+    const chipControls = document.getElementById("chipEditControls");
+    if (chipControls) chipControls.hidden = !inChipMode;
+
+    const historyControls = document.getElementById("historyControls");
+    if (historyControls) historyControls.hidden = !isEditingEnabled;
+
+    const toggleAnnotationsButton = document.getElementById("buttonToggleAnnotations") as HTMLButtonElement;
+    if (toggleAnnotationsButton) {
+        toggleAnnotationsButton.classList.toggle("active", hideAnnotationsInChipMode);
+        toggleAnnotationsButton.setAttribute("aria-pressed", String(hideAnnotationsInChipMode));
+        toggleAnnotationsButton.title = hideAnnotationsInChipMode
+            ? "Show annotations while editing chip"
+            : "Hide annotations while editing chip";
+    }
+
+    const selectButton = document.getElementById("buttonSelect") as HTMLButtonElement;
+    if (selectButton) {
+        const title = !isEditingEnabled
+            ? "Select and measure (1)"
+            : inChipMode
+                ? "Select chip (1)"
+                : "Select and edit (1)";
+        const ariaLabel = !isEditingEnabled
+            ? "Select and measure"
+            : inChipMode
+                ? "Select chip"
+                : "Select and edit";
+        selectButton.title = title;
+        selectButton.setAttribute("aria-label", ariaLabel);
+    }
+}
+
+function setWorkspaceMode(nextMode: WorkspaceMode, options?: { keepSelection?: boolean }) {
+    const resolved: WorkspaceMode = isEditingEnabled ? nextMode : "annotate";
+    const changed = workspaceMode !== resolved;
+    workspaceMode = resolved;
+    if (changed && !options?.keepSelection) {
+        Selection.deselectAny();
+    }
+    syncModeUi();
+    syncRenderOptionsForMode();
+    if (!options?.keepSelection) {
+        enterBaseEditors();
+        if (resolved === "chip" && primaryMouseTool === "select" && canvas.getNodes().length === 1) {
+            const node = canvas.getActiveNode();
+            if (node) Selection.select(SelectType.CHIP, node);
+        }
+    }
+}
+
 function enterBaseEditors() {
+    const inChipMode = isEditingEnabled && workspaceMode === "chip";
     const selectEditor = canvas.findEditor(EditorName.SELECT) as EditorSelect;
     if (selectEditor) selectEditor.measurementOnly = !isEditingEnabled;
     EditorCameraControl.allowLeftMousePan = !isSelectionEnabled || primaryMouseTool === "pan";
     canvas.getElement().style.cursor = primaryMouseTool === "pan" ? "grab" : "";
+    const baseSelectionEditor = inChipMode ? EditorName.CHIP_SELECT : EditorName.SELECT;
     canvas.enterEditors(
         EditorName.CAMERA_CONTROL,
-        ...(isSelectionEnabled && primaryMouseTool === "select" ? [EditorName.SELECT] : []),
+        ...(isSelectionEnabled && primaryMouseTool === "select" ? [baseSelectionEditor] : []),
     );
     restorePrimaryToolHighlight();
 }
@@ -134,16 +224,33 @@ function prepareCreateTool(buttonId: string, selectionType: SelectType): boolean
     return !togglingOff;
 }
 
+document.getElementById("buttonModeAnnotate").onclick = () => {
+    if (isEditingEnabled) setWorkspaceMode("annotate");
+};
+document.getElementById("buttonModeChip").onclick = () => {
+    if (isEditingEnabled) setWorkspaceMode("chip");
+};
+document.getElementById("buttonToggleAnnotations").onclick = () => {
+    if (!isEditingEnabled || workspaceMode !== "chip") return;
+    hideAnnotationsInChipMode = !hideAnnotationsInChipMode;
+    syncModeUi();
+    syncRenderOptionsForMode();
+};
+
 document.getElementById("buttonSelect").onclick = () => {
     if (!isSelectionEnabled) return;
     activatePrimaryMouseTool("select");
+    if (isEditingEnabled && workspaceMode === "chip" && canvas.getNodes().length === 1) {
+        const node = canvas.getActiveNode();
+        if (node) Selection.select(SelectType.CHIP, node);
+    }
 };
 document.getElementById("buttonPan").onclick = () => {
     activatePrimaryMouseTool("pan");
 };
 
 document.getElementById("buttonCreatePolyline").onclick = () => {
-    if (!isEditingEnabled) return;
+    if (!isEditingEnabled || workspaceMode !== "annotate") return;
     if (!prepareCreateTool("buttonCreatePolyline", SelectType.POLYLINE_CREATE)) return;
     polylineCreateMode = "polyline";
     let polyline = new DrawablePolyline(new DrawablePolylinePack(
@@ -156,7 +263,7 @@ document.getElementById("buttonCreatePolyline").onclick = () => {
     setActiveTool("buttonCreatePolyline");
 };
 document.getElementById("buttonCreateRect").onclick = () => {
-    if (!isEditingEnabled) return;
+    if (!isEditingEnabled || workspaceMode !== "annotate") return;
     if (!prepareCreateTool("buttonCreateRect", SelectType.POLYLINE_CREATE)) return;
     polylineCreateMode = "rect";
     let polyline = new DrawablePolyline(new DrawablePolylinePack(
@@ -170,7 +277,7 @@ document.getElementById("buttonCreateRect").onclick = () => {
 };
 
 document.getElementById("buttonCreateText").onclick = () => {
-    if (!isEditingEnabled) return;
+    if (!isEditingEnabled || workspaceMode !== "annotate") return;
     if (!prepareCreateTool("buttonCreateText", SelectType.TEXT_CREATE)) return;
     let text = new DrawableText(new DrawableTextPack(
         "text",
@@ -208,6 +315,7 @@ class App {
     private annotationTitleDraft: string = '';
     private allowNextDocumentDiscard: boolean = false;
     private promotedAnnotationData: Map<number, AnnotationData> = new Map();
+    private pendingSharedFocus: SharedChipFocus = null;
 
     private hasLoadedCurrentChip(): boolean {
         return !!this.chipContent && (!this.chip || this.chip.name === this.chipContent.name);
@@ -268,16 +376,15 @@ class App {
         isEditingEnabled = editorEnabled;
         isScratchEditing = scratch;
         isSelectionEnabled = selectable;
-        document.getElementById("editControls").hidden = !isEditingEnabled;
+        if (!isEditingEnabled) {
+            workspaceMode = "annotate";
+        }
+        syncModeUi();
+        syncRenderOptionsForMode();
         const textButton = document.getElementById("buttonCreateText") as HTMLButtonElement;
         if (textButton) {
             textButton.title = scratch ? "Temporary text (5)" : "Text (5)";
             textButton.setAttribute("aria-label", scratch ? "Temporary text" : "New text");
-        }
-        const selectButton = document.getElementById("buttonSelect") as HTMLButtonElement;
-        if (selectButton) {
-            selectButton.title = editorEnabled ? "Select and edit (1)" : "Select and measure (1)";
-            selectButton.setAttribute("aria-label", editorEnabled ? "Select and edit" : "Select and measure");
         }
         const polylineButton = document.getElementById("buttonCreatePolyline") as HTMLButtonElement;
         if (polylineButton) {
@@ -326,6 +433,9 @@ class App {
         const panelDivider = html`<div class="panel-divider"></div>`;
 
         Selection.register(SelectType.POLYLINE, (polyline) => {
+            if (isEditingEnabled && workspaceMode !== "annotate") {
+                setWorkspaceMode("annotate", { keepSelection: true });
+            }
             const focusAction = renderFocusSelectionButton([polyline]);
             const panel = html`<polylineedit-element .polylines=${[polyline]} .canvas=${canvas} .chipContent=${this.chipContent}
                 .measurementOnly=${!isEditingEnabled} .extraActions=${focusAction}></polylineedit-element>`;
@@ -351,6 +461,9 @@ class App {
         });
 
         Selection.register(SelectType.TEXT, (text) => {
+            if (isEditingEnabled && workspaceMode !== "annotate") {
+                setWorkspaceMode("annotate", { keepSelection: true });
+            }
             const focusAction = renderFocusSelectionButton([text]);
             const panel = isEditingEnabled
                 ? html`<textedit-element .texts=${[text]} .canvas=${canvas} .extraActions=${focusAction}></textedit-element>`
@@ -375,6 +488,9 @@ class App {
         });
 
         Selection.register(SelectType.MULTIPLE, (items) => {
+            if (isEditingEnabled && workspaceMode !== "annotate") {
+                setWorkspaceMode("annotate", { keepSelection: true });
+            }
             const polylines: DrawablePolyline[] = [];
             const texts: DrawableText[] = [];
             for (const d of items) {
@@ -397,6 +513,22 @@ class App {
             render(html`${panelDivider}${selectionActions}${polylinePanel}${textPanel}`, document.getElementById("panelSelected"));
             if (isEditingEnabled) enterEditingEditors(EditorName.MULTIPLE_EDIT);
             else enterBaseEditors();
+            setActiveTool("buttonSelect");
+        }, () => {
+            render(html``, document.getElementById("panelSelected"));
+            enterBaseEditors();
+            restorePrimaryToolHighlight();
+        });
+
+        Selection.register(SelectType.CHIP, (node) => {
+            if (isEditingEnabled && workspaceMode !== "chip") {
+                setWorkspaceMode("chip", { keepSelection: true });
+            }
+            render(html`${panelDivider}<chipedit-element .node=${node} .canvas=${canvas}></chipedit-element>`, document.getElementById("panelSelected"));
+            primaryMouseTool = "select";
+            EditorCameraControl.allowLeftMousePan = false;
+            canvas.getElement().style.cursor = "";
+            canvas.enterEditors(EditorName.CAMERA_CONTROL, EditorName.CHIP_SELECT);
             setActiveTool("buttonSelect");
         }, () => {
             render(html``, document.getElementById("panelSelected"));
@@ -478,6 +610,9 @@ class App {
         this.chipContent = null;
         this.annotation = null;
         this.annotationTitleDraft = '';
+        this.pendingSharedFocus = null;
+        workspaceMode = "annotate";
+        hideAnnotationsInChipMode = false;
         canvas.getElement().focus({preventScroll: true});
         annotationHistory.reset();
         this.markDocumentClean(false);
@@ -489,6 +624,9 @@ class App {
     onSelectChipContent(chipContent: ChipContent, sharedFocus?: SharedChipFocus) {
         this.chipContent = chipContent;
         this.annotationTitleDraft = '';
+        this.pendingSharedFocus = sharedFocus || null;
+        workspaceMode = "annotate";
+        hideAnnotationsInChipMode = false;
         this.refresh();
         canvas.loadChip(chipContent);
         canvas.loadData(AnnotationData.dummy());
@@ -505,8 +643,11 @@ class App {
         const promotedData = annotation && annotation.aid > 0
             ? this.promotedAnnotationData.get(annotation.aid)
             : null;
+        const sharedFocusToApply = annotation && annotation.aid > 0 ? this.pendingSharedFocus : null;
+        if (annotation && annotation.aid > 0) this.pendingSharedFocus = null;
         this.annotation = annotation;
         this.annotationTitleDraft = annotation ? (annotation.title || '') : '';
+        workspaceMode = "annotate";
         if (annotation && annotation.aid > 0 && annotation.aid !== previousAnnotationId && !this.ownsCurrentAnnotation()) {
             primaryMouseTool = "pan";
             primaryMouseToolSelectedByUser = false;
@@ -520,6 +661,7 @@ class App {
         }
         canvas.loadData(dataToLoad);
         if (focus) canvas.focusData();
+        else if (sharedFocusToApply) canvas.focusAABB(sharedFocusToApply.bounds, sharedFocusToApply.padding);
         annotationHistory.reset();
 
         Selection.deselectAny();
@@ -532,6 +674,7 @@ class App {
     onDetachDeletedAnnotation() {
         this.annotation = null;
         this.annotationTitleDraft = '';
+        workspaceMode = "annotate";
         Selection.deselectAny();
         enterBaseEditors();
         canvas.requestRender();
@@ -572,6 +715,8 @@ class App {
 
     private hasScratchData(): boolean {
         if (!this.isScratchDocument() || !canvas) return false;
+        const activeNode = canvas.getActiveNode();
+        if (activeNode && activeNode.transform.rotation !== 0) return true;
         const selected = Selection.getSelected();
         const pendingItem = (selected.type === SelectType.POLYLINE_CREATE || selected.type === SelectType.TEXT_CREATE)
             ? selected.item
@@ -675,11 +820,19 @@ function interceptKeys(evt: KeyboardEvent) {
         const buttonId = toolButtonByKey[key];
         const button = buttonId ? document.getElementById(buttonId) as HTMLButtonElement : null;
         const primaryToolAvailable = buttonId === "buttonPan" || (buttonId === "buttonSelect" && isSelectionEnabled);
-        if (button && !button.disabled && (primaryToolAvailable || isEditingEnabled)) {
+        const createToolAvailable = isEditingEnabled && workspaceMode === "annotate";
+        if (button && !button.disabled && (primaryToolAvailable || createToolAvailable)) {
             evt.preventDefault();
             button.click();
             return false;
         }
+    }
+
+    if (ctrlDown && !evt.shiftKey && evt.key.toLowerCase() === 'a') {
+        if (!isSelectionEnabled || workspaceMode !== "annotate") return true;
+        evt.preventDefault();
+        selectAllAnnotations();
+        return false;
     }
 
     // Check for undo/redo
@@ -697,12 +850,32 @@ function interceptKeys(evt: KeyboardEvent) {
     }
 
     // Check for ctrl+c, v and x
-    else if (ctrlDown && evt.key === 'c') return ctrlC();
-    else if (ctrlDown && evt.key === 'v') return ctrlV();
-    else if (ctrlDown && evt.key === 'x') return ctrlX();
+    else if (ctrlDown && evt.key.toLowerCase() === 'c') return ctrlC();
+    else if (ctrlDown && evt.key.toLowerCase() === 'v') return ctrlV();
+    else if (ctrlDown && evt.key.toLowerCase() === 'x') return ctrlX();
 
     // Otherwise allow
     return true;
+}
+
+function selectAllAnnotations() {
+    const selected = Selection.getSelected();
+    if (selected.type === SelectType.POLYLINE_CREATE || selected.type === SelectType.TEXT_CREATE) {
+        Selection.deselect(selected.type);
+    }
+    primaryMouseTool = "select";
+    const items: (DrawablePolyline | DrawableText)[] = isEditingEnabled
+        ? [...canvas.env.polylines, ...canvas.env.texts]
+        : [...canvas.env.polylines];
+    if (items.length === 0) {
+        Selection.deselectAny();
+    } else if (items.length === 1) {
+        if (items[0] instanceof DrawablePolyline) Selection.select(SelectType.POLYLINE, items[0]);
+        else Selection.select(SelectType.TEXT, items[0]);
+    } else {
+        Selection.select(SelectType.MULTIPLE, items);
+    }
+    canvas.requestOverlayRender();
 }
 
 interface CopyFormat {
@@ -764,10 +937,10 @@ function generateCopyData(selected: { item: Drawable | Drawable[]; type: SelectT
 }
 function ctrlX() {
     console.log("ctrlX");
-    if (!isEditingEnabled) return true;
+    if (!isEditingEnabled || workspaceMode !== "annotate") return true;
     let selected = Selection.getSelected();
-    if (!selected.type) return false;
-    let obj = generateCopyData(selected);
+    if (!selected.type || selected.type === SelectType.CHIP) return false;
+    let obj = generateCopyData(selected as { item: Drawable | Drawable[]; type: SelectType });
     const items = Array.isArray(selected.item) ? selected.item as Drawable[] : [selected.item as Drawable];
     annotationHistory.removeDrawables(canvas, items, "selection.cut");
     navigator.clipboard.writeText(JSON.stringify(obj)).then(() => {
@@ -782,8 +955,8 @@ function ctrlX() {
 function ctrlC() {
     console.log("ctrlC");
     let selected = Selection.getSelected();
-    if (!selected.type) return false;
-    let obj = generateCopyData(selected);
+    if (!selected.type || selected.type === SelectType.CHIP) return false;
+    let obj = generateCopyData(selected as { item: Drawable | Drawable[]; type: SelectType });
     navigator.clipboard.writeText(JSON.stringify(obj)).then(() => {
         notifyToast("Copied", "copied");
     });
@@ -792,7 +965,7 @@ function ctrlC() {
 }
 function ctrlV() {
     console.log("ctrlV");
-    if (!isEditingEnabled) return true;
+    if (!isEditingEnabled || workspaceMode !== "annotate") return true;
 
     navigator.clipboard.readText().then(str => {
         let c: unknown = undefined;

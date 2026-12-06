@@ -146,22 +146,18 @@ export class PolylineEdit extends LitElement {
     flipX() {
         const center = this.getSelectionCenter();
         if (!center) return;
-        const swapped = (this.canvas.getActiveProjection().getRotation() & 1) === 1;
-        annotationHistory.mutateDrawables(this.canvas, this.getTransformTargets(), swapped ? "selection.flipY" : "selection.flipX", (items) => {
+        annotationHistory.mutateDrawables(this.canvas, this.getTransformTargets(), "selection.flipX", (items) => {
             for (const item of items as (DrawablePolyline | DrawableText)[]) {
-                if (swapped) item.flipY(center.y);
-                else item.flipX(center.x);
+                item.flipX(center.x);
             }
         });
     }
     flipY() {
         const center = this.getSelectionCenter();
         if (!center) return;
-        const swapped = (this.canvas.getActiveProjection().getRotation() & 1) === 1;
-        annotationHistory.mutateDrawables(this.canvas, this.getTransformTargets(), swapped ? "selection.flipX" : "selection.flipY", (items) => {
+        annotationHistory.mutateDrawables(this.canvas, this.getTransformTargets(), "selection.flipY", (items) => {
             for (const item of items as (DrawablePolyline | DrawableText)[]) {
-                if (swapped) item.flipX(center.x);
-                else item.flipY(center.y);
+                item.flipY(center.y);
             }
         });
     }

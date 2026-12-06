@@ -44,18 +44,15 @@ export class Env {
     }
 
     get data(): AnnotationData {
-        const node = this.activeNode;
-        return node ? node.data : null;
+        return this.scene ? this.scene.data : null;
     }
 
     get polylines(): DrawablePolyline[] {
-        const node = this.activeNode;
-        return node ? node.polylines : Env.EMPTY_POLYLINES;
+        return this.scene ? this.scene.polylines : Env.EMPTY_POLYLINES;
     }
 
     get texts(): DrawableText[] {
-        const node = this.activeNode;
-        return node ? node.texts : Env.EMPTY_TEXTS;
+        return this.scene ? this.scene.texts : Env.EMPTY_TEXTS;
     }
 
     get activeProjection(): Projection2D {
@@ -71,28 +68,23 @@ export class Env {
     }
 
     addPolyline(polyline: DrawablePolyline, index?: number): void {
-        const node = this.activeNode;
-        if (node) node.addPolyline(polyline, index);
+        if (this.scene) this.scene.addPolyline(polyline, index);
     }
 
     removePolyline(polyline: DrawablePolyline): boolean {
-        const node = this.activeNode;
-        return node ? node.removePolyline(polyline) : false;
+        return this.scene ? this.scene.removePolyline(polyline) : false;
     }
 
     addText(text: DrawableText, index?: number): void {
-        const node = this.activeNode;
-        if (node) node.addText(text, index);
+        if (this.scene) this.scene.addText(text, index);
     }
 
     removeText(text: DrawableText): boolean {
-        const node = this.activeNode;
-        return node ? node.removeText(text) : false;
+        return this.scene ? this.scene.removeText(text) : false;
     }
 
     tryAlignPoint(point: Point, fromPolyline: DrawablePolyline, radius: number): Point | undefined {
-        const node = this.activeNode;
-        return node ? node.tryAlignPoint(point, fromPolyline, radius) : undefined;
+        return this.scene ? this.scene.tryAlignPoint(point, fromPolyline, radius) : undefined;
     }
 
 }

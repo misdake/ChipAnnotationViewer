@@ -8,6 +8,7 @@ import {EditorPolylineCreate} from "./EditorPolylineCreate";
 import {EditorTextCreate} from "./EditorTextCreate";
 import {EditorMultiple} from "./EditorMultiple";
 import { EditorRectCreate } from "./EditorRectCreate";
+import { EditorChipSelect } from "./EditorChipSelect";
 
 export enum EditorName {
     CAMERA_CONTROL = 1,
@@ -18,6 +19,7 @@ export enum EditorName {
     TEXT_EDIT,
     TEXT_CREATE,
     MULTIPLE_EDIT,
+    CHIP_SELECT,
 }
 
 export class Editors {
@@ -32,6 +34,7 @@ export class Editors {
             new EditorTextEdit(canvas),
             new EditorTextCreate(canvas),
             new EditorMultiple(canvas),
+            new EditorChipSelect(canvas),
         ];
     }
 

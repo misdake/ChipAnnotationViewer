@@ -298,3 +298,47 @@ test('single-chip rotation aligns world AABB top-left to (0, 0) while keeping zo
         assertClose(screenPt.y, 400);
     }
 });
+
+test('world-space annotation projection decouples annotations from chip rotation while preserving world coordinates', () => {
+    const viewport = new BoardViewport();
+    viewport.attach({ getWidth: () => 1200, getHeight: () => 800 });
+
+    const widthMm = 20;
+    const heightMm = 10;
+    const localBox = new AABB(0, 0, widthMm, heightMm);
+    const chipTransform = new ChipTransform(0, 0, 1, 0);
+    viewport.updateBounds([{
+        getWorldAABB: () => chipTransform.localAABBToWorld(localBox),
+        getScaleMinForViewport: () => 1,
+        getScaleMaxForViewport: () => 500,
+    }]);
+    viewport.setScaleTo(40);
+    viewport.setCenterWorld(5, 5);
+    viewport.sync();
+
+    const annotationWorldPt = { x: 4, y: 3 };
+    const screenBeforeRotate = viewport.worldProjection.toScreen(annotationWorldPt.x, annotationWorldPt.y);
+
+    chipTransform.setRotation(1);
+    chipTransform.alignLocalAABBTopLeftTo(localBox, 0, 0);
+    const rotatedChipWorldBox = chipTransform.localAABBToWorld(localBox);
+    assertClose(rotatedChipWorldBox.x1, 0);
+    assertClose(rotatedChipWorldBox.y1, 0);
+    assertClose(rotatedChipWorldBox.x2, 10);
+    assertClose(rotatedChipWorldBox.y2, 20);
+
+    viewport.updateBounds([{
+        getWorldAABB: () => rotatedChipWorldBox,
+        getScaleMinForViewport: () => 1,
+        getScaleMaxForViewport: () => 500,
+    }]);
+    viewport.setCenterWorld(5, 5);
+    viewport.sync();
+
+    const screenAfterRotate = viewport.worldProjection.toScreen(annotationWorldPt.x, annotationWorldPt.y);
+    assertClose(screenAfterRotate.x, screenBeforeRotate.x);
+    assertClose(screenAfterRotate.y, screenBeforeRotate.y);
+    const roundTrip = viewport.worldProjection.toLocal(screenAfterRotate.x, screenAfterRotate.y);
+    assertClose(roundTrip.x, annotationWorldPt.x);
+    assertClose(roundTrip.y, annotationWorldPt.y);
+});

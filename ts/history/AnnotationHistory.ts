@@ -235,19 +235,26 @@ export class AnnotationHistory {
     }
 
     public rotateChip(canvas: Canvas, node: ChipNode, deltaQuarterTurns: number, kind: string = "chip.rotate"): boolean {
-        if (!node) return false;
-        this.commitActive(canvas);
-        const before = this.captureChipState(node);
-        if (!canvas.rotateChipNode(node, deltaQuarterTurns)) return false;
-        const after = this.captureChipState(node);
-        return this.record(kind, before, after);
+        return this.mutateChipOrientation(canvas, node, kind, () => canvas.rotateChipNode(node, deltaQuarterTurns));
+    }
+
+    public flipChip(canvas: Canvas, node: ChipNode, axis: "x" | "y", kind: string = axis === "x" ? "chip.flipX" : "chip.flipY"): boolean {
+        return this.mutateChipOrientation(canvas, node, kind, () => canvas.flipChipNode(node, axis));
+    }
+
+    public resetChipOrientation(canvas: Canvas, node: ChipNode, kind: string = "chip.orientation.reset"): boolean {
+        return this.mutateChipOrientation(canvas, node, kind, () => canvas.resetChipOrientation(node));
     }
 
     public setChipRotation(canvas: Canvas, node: ChipNode, targetRotation: QuarterTurn, kind: string = "chip.rotate.reset"): boolean {
+        return this.mutateChipOrientation(canvas, node, kind, () => canvas.setChipRotation(node, targetRotation));
+    }
+
+    private mutateChipOrientation(canvas: Canvas, node: ChipNode, kind: string, mutate: () => boolean): boolean {
         if (!node) return false;
         this.commitActive(canvas);
         const before = this.captureChipState(node);
-        if (!canvas.setChipRotation(node, targetRotation)) return false;
+        if (!mutate()) return false;
         const after = this.captureChipState(node);
         return this.record(kind, before, after);
     }
@@ -377,6 +384,7 @@ function captureChip(node: ChipNode): ChipTransformSnapshot {
         y: node.transform.y,
         scale: node.transform.scale,
         rotation: node.transform.rotation,
+        flipX: node.transform.flipX,
     };
 }
 

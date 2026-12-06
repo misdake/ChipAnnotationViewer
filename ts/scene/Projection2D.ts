@@ -7,10 +7,12 @@ export interface Projection2D {
     readonly tx: number;
     readonly ty: number;
     readonly rotation: QuarterTurn;
+    readonly flipX: boolean;
 
     getScale(): number;
     getZoom(): number;
     getRotation(): QuarterTurn;
+    getFlipX(): boolean;
     getTransform(): { scale: number; tx: number; ty: number };
     getMatrix(): { a: number; b: number; c: number; d: number; e: number; f: number };
     toScreen(x: number, y: number): Position;
@@ -38,25 +40,42 @@ export class AffineProjection2D implements Projection2D {
     public tx: number = 0;
     public ty: number = 0;
     public rotation: QuarterTurn = 0;
+    public flipX: boolean = false;
     private screenWidth: number = 1;
     private screenHeight: number = 1;
 
-    public set(scale: number, tx: number, ty: number, screenWidth: number, screenHeight: number, rotation: number = 0): void {
+    public set(
+        scale: number,
+        tx: number,
+        ty: number,
+        screenWidth: number,
+        screenHeight: number,
+        rotation: number = 0,
+        flipX: boolean = false,
+    ): void {
         this.scale = scale;
         this.tx = tx;
         this.ty = ty;
         this.rotation = normalizeQuarterTurns(rotation);
+        this.flipX = !!flipX;
         this.screenWidth = screenWidth;
         this.screenHeight = screenHeight;
     }
 
     public composeFrom(viewportProjection: Projection2D, chipTransform: ChipTransform, screenWidth: number, screenHeight: number): void {
         const vpRot = viewportProjection.getRotation();
-        const { cos: vCos, sin: vSin } = quarterTurnCosSin(vpRot);
+        const vpFlip = viewportProjection.getFlipX();
+        const origin = viewportProjection.toScreen(chipTransform.x, chipTransform.y);
         this.scale = viewportProjection.scale * chipTransform.scale;
-        this.rotation = normalizeQuarterTurns(vpRot + chipTransform.rotation);
-        this.tx = (vCos * chipTransform.x - vSin * chipTransform.y) * viewportProjection.scale + viewportProjection.tx;
-        this.ty = (vSin * chipTransform.x + vCos * chipTransform.y) * viewportProjection.scale + viewportProjection.ty;
+        if (vpFlip) {
+            this.rotation = normalizeQuarterTurns(vpRot - chipTransform.rotation);
+            this.flipX = !chipTransform.flipX;
+        } else {
+            this.rotation = normalizeQuarterTurns(vpRot + chipTransform.rotation);
+            this.flipX = chipTransform.flipX;
+        }
+        this.tx = origin.x;
+        this.ty = origin.y;
         this.screenWidth = screenWidth;
         this.screenHeight = screenHeight;
     }
@@ -73,15 +92,20 @@ export class AffineProjection2D implements Projection2D {
         return this.rotation;
     }
 
+    public getFlipX(): boolean {
+        return this.flipX;
+    }
+
     public getTransform(): { scale: number; tx: number; ty: number } {
         return { scale: this.scale, tx: this.tx, ty: this.ty };
     }
 
     public getMatrix(): { a: number; b: number; c: number; d: number; e: number; f: number } {
         const { cos, sin } = quarterTurnCosSin(this.rotation);
+        const xSign = this.flipX ? -1 : 1;
         return {
-            a: cos * this.scale,
-            b: sin * this.scale,
+            a: cos * xSign * this.scale,
+            b: sin * xSign * this.scale,
             c: -sin * this.scale,
             d: cos * this.scale,
             e: this.tx,
@@ -91,9 +115,10 @@ export class AffineProjection2D implements Projection2D {
 
     public toScreen(x: number, y: number): Position {
         const { cos, sin } = quarterTurnCosSin(this.rotation);
+        const sx = this.flipX ? -x : x;
         return new Position(
-            (cos * x - sin * y) * this.scale + this.tx,
-            (sin * x + cos * y) * this.scale + this.ty,
+            (cos * sx - sin * y) * this.scale + this.tx,
+            (sin * sx + cos * y) * this.scale + this.ty,
         );
     }
 
@@ -101,17 +126,21 @@ export class AffineProjection2D implements Projection2D {
         const { cos, sin } = quarterTurnCosSin(this.rotation);
         const dx = (screenX - this.tx) / this.scale;
         const dy = (screenY - this.ty) / this.scale;
+        const rx = cos * dx + sin * dy;
+        const ry = -sin * dx + cos * dy;
         return new Position(
-            cos * dx + sin * dy,
-            -sin * dx + cos * dy,
+            this.flipX ? -rx : rx,
+            ry,
         );
     }
 
     public screenDeltaToLocal(dxScreen: number, dyScreen: number): Position {
         const { cos, sin } = quarterTurnCosSin(this.rotation);
+        const rx = (cos * dxScreen + sin * dyScreen) / this.scale;
+        const ry = (-sin * dxScreen + cos * dyScreen) / this.scale;
         return new Position(
-            (cos * dxScreen + sin * dyScreen) / this.scale,
-            (-sin * dxScreen + cos * dyScreen) / this.scale,
+            this.flipX ? -rx : rx,
+            ry,
         );
     }
 

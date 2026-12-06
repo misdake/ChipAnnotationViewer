@@ -24,19 +24,28 @@ export class ChipTransform {
     public y: number;
     public scale: number;
     public rotation: QuarterTurn;
+    public flipX: boolean;
 
-    public constructor(x: number = 0, y: number = 0, scale: number = 1, rotation: number = 0) {
+    public constructor(
+        x: number = 0,
+        y: number = 0,
+        scale: number = 1,
+        rotation: number = 0,
+        flipX: boolean = false,
+    ) {
         this.x = Number.isFinite(x) ? x : 0;
         this.y = Number.isFinite(y) ? y : 0;
         this.scale = Number.isFinite(scale) && scale > 0 ? scale : 1;
         this.rotation = normalizeQuarterTurns(rotation);
+        this.flipX = !!flipX;
     }
 
     public localToWorld(lx: number, ly: number): Position {
         const { cos, sin } = quarterTurnCosSin(this.rotation);
+        const sx = this.flipX ? -lx : lx;
         return new Position(
-            (cos * lx - sin * ly) * this.scale + this.x,
-            (sin * lx + cos * ly) * this.scale + this.y,
+            (cos * sx - sin * ly) * this.scale + this.x,
+            (sin * sx + cos * ly) * this.scale + this.y,
         );
     }
 
@@ -44,9 +53,11 @@ export class ChipTransform {
         const { cos, sin } = quarterTurnCosSin(this.rotation);
         const dx = (wx - this.x) / this.scale;
         const dy = (wy - this.y) / this.scale;
+        const rx = cos * dx + sin * dy;
+        const ry = -sin * dx + cos * dy;
         return new Position(
-            cos * dx + sin * dy,
-            -sin * dx + cos * dy,
+            this.flipX ? -rx : rx,
+            ry,
         );
     }
 
@@ -104,7 +115,21 @@ export class ChipTransform {
         this.rotation = normalizeQuarterTurns(this.rotation + deltaQuarterTurns);
     }
 
+    public setFlipX(flipX: boolean): void {
+        this.flipX = !!flipX;
+    }
+
+    public flipWorldX(): void {
+        this.rotation = normalizeQuarterTurns(-this.rotation);
+        this.flipX = !this.flipX;
+    }
+
+    public flipWorldY(): void {
+        this.rotation = normalizeQuarterTurns(2 - this.rotation);
+        this.flipX = !this.flipX;
+    }
+
     public clone(): ChipTransform {
-        return new ChipTransform(this.x, this.y, this.scale, this.rotation);
+        return new ChipTransform(this.x, this.y, this.scale, this.rotation, this.flipX);
     }
 }

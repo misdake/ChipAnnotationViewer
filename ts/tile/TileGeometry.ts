@@ -24,7 +24,7 @@ export function computeTileVertices(
 }
 
 /**
- * Resolves a snapped tile screen rectangle from grid vertices under a 90-degree rotation.
+ * Resolves a snapped tile screen rectangle from grid vertices under a 90-degree rotation and optional mirror.
  */
 export function computeTileScreenRect(
     uVertices: readonly number[],
@@ -37,31 +37,24 @@ export function computeTileScreenRect(
     let right: number;
     let top: number;
     let bottom: number;
-    switch (rotation) {
-        case 1:
-            left = vVertices[j + 1];
-            right = vVertices[j];
-            top = uVertices[i];
-            bottom = uVertices[i + 1];
-            break;
-        case 2:
-            left = uVertices[i + 1];
-            right = uVertices[i];
-            top = vVertices[j + 1];
-            bottom = vVertices[j];
-            break;
-        case 3:
-            left = vVertices[j];
-            right = vVertices[j + 1];
-            top = uVertices[i + 1];
-            bottom = uVertices[i];
-            break;
-        default:
-            left = uVertices[i];
-            right = uVertices[i + 1];
-            top = vVertices[j];
-            bottom = vVertices[j + 1];
-            break;
+    if ((rotation & 1) === 1) {
+        const vx0 = vVertices[j];
+        const vx1 = vVertices[j + 1];
+        const uy0 = uVertices[i];
+        const uy1 = uVertices[i + 1];
+        left = Math.min(vx0, vx1);
+        right = Math.max(vx0, vx1);
+        top = Math.min(uy0, uy1);
+        bottom = Math.max(uy0, uy1);
+    } else {
+        const ux0 = uVertices[i];
+        const ux1 = uVertices[i + 1];
+        const vy0 = vVertices[j];
+        const vy1 = vVertices[j + 1];
+        left = Math.min(ux0, ux1);
+        right = Math.max(ux0, ux1);
+        top = Math.min(vy0, vy1);
+        bottom = Math.max(vy0, vy1);
     }
     return new ScreenRect(left, top, right - left, bottom - top);
 }

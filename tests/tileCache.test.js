@@ -248,7 +248,7 @@ test('TileCache evicts failed LRU tiles and retries cleanly for both LRU and pin
     assert.equal(pinHits, 1);
 });
 
-test('TileGeometry produces contiguous positive-sized tiles with shared integer edges for all 90-degree rotations', () => {
+test('TileGeometry produces contiguous positive-sized tiles with shared integer edges for all 8 D4 orientations', () => {
     const viewport = new BoardViewport();
     viewport.attach({ getWidth: () => 1200, getHeight: () => 900 });
     viewport.updateBounds([]);
@@ -258,40 +258,42 @@ test('TileGeometry produces contiguous positive-sized tiles with shared integer 
 
     const uVerts = [];
     const vVerts = [];
-    for (const rot of [0, 1, 2, 3]) {
-        const transform = new ChipTransform(400, 300, 1, rot);
-        const proj = new AffineProjection2D();
-        proj.composeFrom(viewport.worldProjection, transform, 1200, 900);
+    for (const flipX of [false, true]) {
+        for (const rot of [0, 1, 2, 3]) {
+            const transform = new ChipTransform(400, 300, 1, rot, flipX);
+            const proj = new AffineProjection2D();
+            proj.composeFrom(viewport.worldProjection, transform, 1200, 900);
 
-        computeTileVertices(proj, 3, 512, true, uVerts);
-        computeTileVertices(proj, 2, 512, false, vVerts);
+            computeTileVertices(proj, 3, 512, true, uVerts);
+            computeTileVertices(proj, 2, 512, false, vVerts);
 
-        const rects = [];
-        for (let i = 0; i < 3; i++) {
-            rects[i] = [];
-            for (let j = 0; j < 2; j++) {
-                const r = computeTileScreenRect(uVerts, vVerts, i, j, rot);
-                assert.ok(r.width > 0 && r.height > 0, `rotation ${rot} produced non-positive tile size`);
-                assert.equal(isTileRectVisible(r, 1200, 900, 100), true);
-                rects[i][j] = r;
+            const rects = [];
+            for (let i = 0; i < 3; i++) {
+                rects[i] = [];
+                for (let j = 0; j < 2; j++) {
+                    const r = computeTileScreenRect(uVerts, vVerts, i, j, rot);
+                    assert.ok(r.width > 0 && r.height > 0, `orientation (rot=${rot}, flipX=${flipX}) produced non-positive tile size`);
+                    assert.equal(isTileRectVisible(r, 1200, 900, 100), true);
+                    rects[i][j] = r;
+                }
             }
-        }
 
-        // Verify adjacent tiles share exact integer edges with zero gaps/overlaps
-        for (let i = 0; i < 2; i++) {
-            for (let j = 0; j < 2; j++) {
-                const a = rects[i][j];
-                const b = rects[i + 1][j];
-                if (rot === 0) assert.equal(a.left + a.width, b.left);
-                if (rot === 1) assert.equal(a.top + a.height, b.top);
-                if (rot === 2) assert.equal(b.left + b.width, a.left);
-                if (rot === 3) assert.equal(b.top + b.height, a.top);
+            // Verify adjacent tiles share exact integer edges with zero gaps/overlaps
+            for (let i = 0; i < 2; i++) {
+                for (let j = 0; j < 2; j++) {
+                    const a = rects[i][j];
+                    const b = rects[i + 1][j];
+                    const touchesX = a.left + a.width === b.left || b.left + b.width === a.left;
+                    const touchesY = a.top + a.height === b.top || b.top + b.height === a.top;
+                    if ((rot & 1) === 0) assert.ok(touchesX && a.top === b.top && a.height === b.height);
+                    else assert.ok(touchesY && a.left === b.left && a.width === b.width);
+                }
             }
         }
     }
 });
 
-test('computeChipScreenRect clips padded edge tiles to exact chip dimensions across all rotations', () => {
+test('computeChipScreenRect clips padded edge tiles to exact chip dimensions across all 8 orientations', () => {
     const viewport = new BoardViewport();
     viewport.attach({ getWidth: () => 1600, getHeight: () => 1200 });
     viewport.updateBounds([]);
@@ -304,50 +306,48 @@ test('computeChipScreenRect clips padded edge tiles to exact chip dimensions acr
     const chipW = 1300;
     const chipH = 700; // padded 3x2 grid of 512px tiles covers 1536x1024
 
-    for (const rot of [0, 1, 2, 3]) {
-        const transform = new ChipTransform(400, 300, 1, rot);
-        const proj = new AffineProjection2D();
-        proj.composeFrom(viewport.worldProjection, transform, 1600, 1200);
+    for (const flipX of [false, true]) {
+        for (const rot of [0, 1, 2, 3]) {
+            const transform = new ChipTransform(400, 300, 1, rot, flipX);
+            const proj = new AffineProjection2D();
+            proj.composeFrom(viewport.worldProjection, transform, 1600, 1200);
 
-        computeTileVertices(proj, 3, 512, true, uVerts);
-        computeTileVertices(proj, 2, 512, false, vVerts);
+            computeTileVertices(proj, 3, 512, true, uVerts);
+            computeTileVertices(proj, 2, 512, false, vVerts);
 
-        const clip = computeChipScreenRect(proj, chipW, chipH);
-        const topLeftTile = computeTileScreenRect(uVerts, vVerts, 0, 0, rot);
-        const bottomRightTile = computeTileScreenRect(uVerts, vVerts, 2, 1, rot);
+            const clip = computeChipScreenRect(proj, chipW, chipH);
+            const topLeftTile = computeTileScreenRect(uVerts, vVerts, 0, 0, rot);
+            const bottomRightTile = computeTileScreenRect(uVerts, vVerts, 2, 1, rot);
 
-        const gridLeft = Math.min(topLeftTile.left, bottomRightTile.left);
-        const gridTop = Math.min(topLeftTile.top, bottomRightTile.top);
-        const gridRight = Math.max(topLeftTile.left + topLeftTile.width, bottomRightTile.left + bottomRightTile.width);
-        const gridBottom = Math.max(topLeftTile.top + topLeftTile.height, bottomRightTile.top + bottomRightTile.height);
+            const gridLeft = Math.min(topLeftTile.left, bottomRightTile.left);
+            const gridTop = Math.min(topLeftTile.top, bottomRightTile.top);
+            const gridRight = Math.max(topLeftTile.left + topLeftTile.width, bottomRightTile.left + bottomRightTile.width);
+            const gridBottom = Math.max(topLeftTile.top + topLeftTile.height, bottomRightTile.top + bottomRightTile.height);
 
-        assert.ok(clip.width > 0 && clip.height > 0);
-        assert.ok(clip.left >= gridLeft);
-        assert.ok(clip.top >= gridTop);
-        assert.ok(clip.left + clip.width <= gridRight);
-        assert.ok(clip.top + clip.height <= gridBottom);
+            assert.ok(clip.width > 0 && clip.height > 0);
+            assert.ok(clip.left >= gridLeft);
+            assert.ok(clip.top >= gridTop);
+            assert.ok(clip.left + clip.width <= gridRight);
+            assert.ok(clip.top + clip.height <= gridBottom);
 
-        // Unpadded sides align flush with the (0,0) tile corner, padded sides stay strictly inside
-        if (rot === 0) {
-            assert.equal(clip.left, gridLeft);
-            assert.equal(clip.top, gridTop);
-            assert.ok(clip.left + clip.width < gridRight);
-            assert.ok(clip.top + clip.height < gridBottom);
-        } else if (rot === 1) {
-            assert.equal(clip.left + clip.width, gridRight);
-            assert.equal(clip.top, gridTop);
-            assert.ok(clip.left > gridLeft);
-            assert.ok(clip.top + clip.height < gridBottom);
-        } else if (rot === 2) {
-            assert.equal(clip.left + clip.width, gridRight);
-            assert.equal(clip.top + clip.height, gridBottom);
-            assert.ok(clip.left > gridLeft);
-            assert.ok(clip.top > gridTop);
-        } else if (rot === 3) {
-            assert.equal(clip.left, gridLeft);
-            assert.equal(clip.top + clip.height, gridBottom);
-            assert.ok(clip.left + clip.width < gridRight);
-            assert.ok(clip.top > gridTop);
+            // Corner corresponding to local (0, 0) stays flush with the (0,0) tile corner; padded sides stay strictly inside
+            const origin = proj.toScreen(0, 0);
+            const flushLeft = Math.abs(origin.x - gridLeft) < 1e-6;
+            const flushTop = Math.abs(origin.y - gridTop) < 1e-6;
+            if (flushLeft) {
+                assert.equal(clip.left, gridLeft);
+                assert.ok(clip.left + clip.width < gridRight);
+            } else {
+                assert.equal(clip.left + clip.width, gridRight);
+                assert.ok(clip.left > gridLeft);
+            }
+            if (flushTop) {
+                assert.equal(clip.top, gridTop);
+                assert.ok(clip.top + clip.height < gridBottom);
+            } else {
+                assert.equal(clip.top + clip.height, gridBottom);
+                assert.ok(clip.top > gridTop);
+            }
         }
     }
 });

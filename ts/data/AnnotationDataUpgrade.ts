@@ -112,13 +112,19 @@ function normalizeChipEntry(entry: unknown): AnnotationChipInstance | null {
     const chip = rawChip.trim();
     if (!chip) return null;
     const rawRot = typeof obj.rotation === "number" && Number.isFinite(obj.rotation) ? Math.round(obj.rotation) : 0;
-    const rotation = (((rawRot % 4) + 4) % 4) as QuarterTurn;
+    let rotation = (((rawRot % 4) + 4) % 4) as QuarterTurn;
+    let flipX = !!obj.flipX;
+    if (obj.flipY) {
+        rotation = (((2 - rotation) % 4 + 4) % 4) as QuarterTurn;
+        flipX = !flipX;
+    }
     const instance: AnnotationChipInstance = {
         chip,
         x: typeof obj.x === "number" && Number.isFinite(obj.x) ? obj.x : 0,
         y: typeof obj.y === "number" && Number.isFinite(obj.y) ? obj.y : 0,
         rotation,
     };
+    if (flipX) instance.flipX = true;
     if (typeof obj.w === "number" && Number.isFinite(obj.w) && obj.w > 0) instance.w = obj.w;
     if (typeof obj.h === "number" && Number.isFinite(obj.h) && obj.h > 0) instance.h = obj.h;
     return instance;

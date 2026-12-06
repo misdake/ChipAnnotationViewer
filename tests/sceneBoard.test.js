@@ -342,3 +342,79 @@ test('world-space annotation projection decouples annotations from chip rotation
     assertClose(roundTrip.x, annotationWorldPt.x);
     assertClose(roundTrip.y, annotationWorldPt.y);
 });
+
+test('ChipTransform and AffineProjection2D support all 8 D4 orientations (rotation + Flip X/Y)', () => {
+    const viewport = new BoardViewport();
+    viewport.attach({ getWidth: () => 1200, getHeight: () => 800 });
+    const localBox = new AABB(0, 0, 20, 10);
+
+    // D4 algebraic checks: Flip X -> Flip X = identity; Flip X + Flip Y = 180 deg rotation
+    for (const startRot of [0, 1, 2, 3]) {
+        for (const startFlip of [false, true]) {
+            const t = new ChipTransform(0, 0, 1, startRot, startFlip);
+            const sample = t.localToWorld(4, 7);
+
+            t.flipWorldX();
+            t.flipWorldX();
+            assert.equal(t.rotation, startRot);
+            assert.equal(t.flipX, startFlip);
+            assertClose(t.localToWorld(4, 7).x, sample.x);
+            assertClose(t.localToWorld(4, 7).y, sample.y);
+
+            const expected180 = new ChipTransform(0, 0, 1, startRot, startFlip);
+            expected180.rotateBy(2);
+            const flipBoth = new ChipTransform(0, 0, 1, startRot, startFlip);
+            flipBoth.flipWorldX();
+            flipBoth.flipWorldY();
+            assert.equal(flipBoth.rotation, expected180.rotation);
+            assert.equal(flipBoth.flipX, expected180.flipX);
+        }
+    }
+
+    // Round-trips, top-left (0,0) alignment, and composed projection across all 8 D4 states
+    for (const rot of [0, 1, 2, 3]) {
+        for (const flipX of [false, true]) {
+            const t = new ChipTransform(0, 0, 1, rot, flipX);
+            t.alignLocalAABBTopLeftTo(localBox, 0, 0);
+            const worldBox = t.localAABBToWorld(localBox);
+            assertClose(worldBox.x1, 0);
+            assertClose(worldBox.y1, 0);
+            assertClose(worldBox.x2, (rot & 1) === 1 ? 10 : 20);
+            assertClose(worldBox.y2, (rot & 1) === 1 ? 20 : 10);
+
+            viewport.updateBounds([{
+                getWorldAABB: () => worldBox,
+                getScaleMinForViewport: () => 1,
+                getScaleMaxForViewport: () => 500,
+            }]);
+            viewport.fitAll();
+            viewport.sync();
+
+            const proj = new AffineProjection2D();
+            proj.composeFrom(viewport.worldProjection, t, 1200, 800);
+            assert.equal(proj.getRotation(), rot);
+            assert.equal(proj.getFlipX(), flipX);
+
+            const lx = 6.25;
+            const ly = 3.5;
+            const wPt = t.localToWorld(lx, ly);
+            const expectedScreen = viewport.worldProjection.toScreen(wPt.x, wPt.y);
+            const actualScreen = proj.toScreen(lx, ly);
+            assertClose(actualScreen.x, expectedScreen.x);
+            assertClose(actualScreen.y, expectedScreen.y);
+
+            const m = proj.getMatrix();
+            assertClose(m.a * lx + m.c * ly + m.e, actualScreen.x);
+            assertClose(m.b * lx + m.d * ly + m.f, actualScreen.y);
+
+            const backLocal = proj.toLocal(actualScreen.x, actualScreen.y);
+            assertClose(backLocal.x, lx);
+            assertClose(backLocal.y, ly);
+
+            const deltaLocal = proj.screenDeltaToLocal(18, -9);
+            const shifted = proj.toScreen(lx + deltaLocal.x, ly + deltaLocal.y);
+            assertClose(shifted.x - actualScreen.x, 18);
+            assertClose(shifted.y - actualScreen.y, -9);
+        }
+    }
+});

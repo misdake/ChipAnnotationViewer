@@ -280,11 +280,16 @@ export class Renderer implements SceneRenderBackend {
     //---------------------------------------------
     //image
 
-    public drawImage(image: HTMLImageElement, rect: ScreenRect, rotation: QuarterTurn = 0): void {
+    public drawImage(
+        image: HTMLImageElement,
+        rect: ScreenRect,
+        rotation: QuarterTurn = 0,
+        flipX: boolean = false,
+    ): void {
         if (this.disposed || !rect || rect.width <= 0 || rect.height <= 0) return;
         const cached = this.tileTextures.getOrCreate(image);
         if (!cached) return;
-        this.addRotatedSprite(cached.fullTexture, rect.left, rect.top, rect.width, rect.height, rotation);
+        this.addRotatedSprite(cached.fullTexture, rect.left, rect.top, rect.width, rect.height, rotation, flipX);
     }
 
     public drawCroppedImage(
@@ -298,6 +303,7 @@ export class Renderer implements SceneRenderBackend {
         dw: number,
         dh: number,
         rotation: QuarterTurn = 0,
+        flipX: boolean = false,
     ): void {
         if (this.disposed || dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
         const cached = this.tileTextures.getOrCreate(image);
@@ -316,7 +322,7 @@ export class Renderer implements SceneRenderBackend {
             frame: new Rectangle(cx, cy, cw, ch),
         });
         this.activeLayer.trackTempTexture(tex);
-        this.addRotatedSprite(tex, dx, dy, dw, dh, rotation);
+        this.addRotatedSprite(tex, dx, dy, dw, dh, rotation, flipX);
     }
 
     //image
@@ -568,6 +574,7 @@ export class Renderer implements SceneRenderBackend {
         dw: number,
         dh: number,
         rotation: QuarterTurn,
+        flipX: boolean = false,
     ): void {
         const texW = texture.width;
         const texH = texture.height;
@@ -577,27 +584,52 @@ export class Renderer implements SceneRenderBackend {
         sprite.texture = texture;
         sprite.anchor.set(0, 0);
 
-        switch (rotation) {
-            case 1:
-                sprite.rotation = Math.PI / 2;
-                sprite.position.set(dx + dw, dy);
-                sprite.scale.set(dh / texW, dw / texH);
-                break;
-            case 2:
-                sprite.rotation = Math.PI;
-                sprite.position.set(dx + dw, dy + dh);
-                sprite.scale.set(dw / texW, dh / texH);
-                break;
-            case 3:
-                sprite.rotation = -Math.PI / 2;
-                sprite.position.set(dx, dy + dh);
-                sprite.scale.set(dh / texW, dw / texH);
-                break;
-            default:
-                sprite.rotation = 0;
-                sprite.position.set(dx, dy);
-                sprite.scale.set(dw / texW, dh / texH);
-                break;
+        if (flipX) {
+            switch (rotation) {
+                case 1:
+                    sprite.rotation = Math.PI / 2;
+                    sprite.position.set(dx + dw, dy + dh);
+                    sprite.scale.set(-dh / texW, dw / texH);
+                    break;
+                case 2:
+                    sprite.rotation = Math.PI;
+                    sprite.position.set(dx, dy + dh);
+                    sprite.scale.set(-dw / texW, dh / texH);
+                    break;
+                case 3:
+                    sprite.rotation = -Math.PI / 2;
+                    sprite.position.set(dx, dy);
+                    sprite.scale.set(-dh / texW, dw / texH);
+                    break;
+                default:
+                    sprite.rotation = 0;
+                    sprite.position.set(dx + dw, dy);
+                    sprite.scale.set(-dw / texW, dh / texH);
+                    break;
+            }
+        } else {
+            switch (rotation) {
+                case 1:
+                    sprite.rotation = Math.PI / 2;
+                    sprite.position.set(dx + dw, dy);
+                    sprite.scale.set(dh / texW, dw / texH);
+                    break;
+                case 2:
+                    sprite.rotation = Math.PI;
+                    sprite.position.set(dx + dw, dy + dh);
+                    sprite.scale.set(dw / texW, dh / texH);
+                    break;
+                case 3:
+                    sprite.rotation = -Math.PI / 2;
+                    sprite.position.set(dx, dy + dh);
+                    sprite.scale.set(dh / texW, dw / texH);
+                    break;
+                default:
+                    sprite.rotation = 0;
+                    sprite.position.set(dx, dy);
+                    sprite.scale.set(dw / texW, dh / texH);
+                    break;
+            }
         }
         this.activeLayer.currentContainer.addChild(sprite);
     }

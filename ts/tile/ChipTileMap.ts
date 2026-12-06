@@ -86,6 +86,7 @@ export class ChipTileMap {
         if (this.xCount <= 0 || this.yCount <= 0) return;
 
         const rotation = projection.getRotation();
+        const flipX = projection.getFlipX();
         const targetSize = this.chip.tileSize * Math.pow(2, this.currentZoom);
         computeTileVertices(projection, this.xCount, targetSize, true, this.xVertices);
         computeTileVertices(projection, this.yCount, targetSize, false, this.yVertices);
@@ -104,11 +105,11 @@ export class ChipTileMap {
                     const src = `${this.baseFolder}/${this.currentZoom}/${i}_${j}.jpg`;
                     const entry = this.cache.getOrLoad(src, this.chip.tileSize, this.onTileLoaded);
                     if (entry.loaded) {
-                        renderer.drawImage(entry.img, destRect, rotation);
+                        renderer.drawImage(entry.img, destRect, rotation, flipX);
                     } else {
                         this.nextLoadingSrcs.add(src);
                         if (isTileRectVisible(destRect, screenWidth, screenHeight, 0)) {
-                            this.renderFallbackTile(renderer, i, j, destRect, rotation);
+                            this.renderFallbackTile(renderer, i, j, destRect, rotation, flipX);
                         }
                     }
                 }
@@ -133,6 +134,7 @@ export class ChipTileMap {
         tileY: number,
         destRect: ScreenRect,
         rotation: QuarterTurn,
+        flipX: boolean,
     ): void {
         const zoom = this.currentZoom;
         for (let k = 1; zoom + k <= this.maxLevel; k++) {
@@ -153,7 +155,7 @@ export class ChipTileMap {
                 const sw = srcPixelSize;
                 const sh = srcPixelSize;
 
-                renderer.drawCroppedImage(cached.img, sx, sy, sw, sh, destRect.left, destRect.top, destRect.width, destRect.height, rotation);
+                renderer.drawCroppedImage(cached.img, sx, sy, sw, sh, destRect.left, destRect.top, destRect.width, destRect.height, rotation, flipX);
                 return;
             }
         }

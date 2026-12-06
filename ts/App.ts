@@ -716,7 +716,7 @@ class App {
     private hasScratchData(): boolean {
         if (!this.isScratchDocument() || !canvas) return false;
         const activeNode = canvas.getActiveNode();
-        if (activeNode && activeNode.transform.rotation !== 0) return true;
+        if (activeNode && (activeNode.transform.rotation !== 0 || activeNode.transform.flipX)) return true;
         const selected = Selection.getSelected();
         const pendingItem = (selected.type === SelectType.POLYLINE_CREATE || selected.type === SelectType.TEXT_CREATE)
             ? selected.item

@@ -107,6 +107,21 @@ test('upgradeAnnotationData upgrades v1, v2, and v3 annotations to v4 with chips
 
     // Upgrading v2 without chipScale fails explicitly
     assert.throws(() => upgradeAnnotationData({ version: 2, polylines: [], texts: [] }), /chipScale/);
+
+    // v3 -> v4 preserves flipX and normalizes flipY into canonical (rotation, flipX)
+    const mirroredUpgrade = upgradeAnnotationData({
+        version: 3,
+        chips: [
+            { chip: 'A', x: 0, y: 0, rotation: 1, flipX: true },
+            { chip: 'B', x: 0, y: 0, rotation: 0, flipY: true },
+        ],
+        polylines: [],
+        texts: [],
+    });
+    assert.deepEqual(mirroredUpgrade.chips, [
+        { chip: 'A', x: 0, y: 0, rotation: 1, flipX: true },
+        { chip: 'B', x: 0, y: 0, rotation: 2, flipX: true },
+    ]);
 });
 
 test('dual annotationProjection and tileProjection align chip pixels and mm bounds across all quarter-turn rotations', () => {

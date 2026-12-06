@@ -10,6 +10,7 @@ export interface AnnotationChipInstance {
     x: number;
     y: number;
     rotation: QuarterTurn;
+    flipX?: boolean;
     w?: number;
     h?: number;
 }

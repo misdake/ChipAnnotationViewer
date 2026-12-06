@@ -511,13 +511,29 @@ export class Canvas {
         return this.scene.findNodeById(id);
     }
 
-    public setChipTransform(node: ChipNode, x: number, y: number, scale?: number, rotation?: number): void {
-        this.scene.setChipTransform(node, x, y, scale, rotation);
+    public setChipTransform(node: ChipNode, x: number, y: number, scale?: number, rotation?: number, flipX?: boolean): void {
+        this.scene.setChipTransform(node, x, y, scale, rotation, flipX);
         this.requestRender();
     }
 
     public rotateChipNode(node: ChipNode, deltaQuarterTurns: number): boolean {
         if (this.scene.rotateChipNode(node, deltaQuarterTurns)) {
+            this.requestRender();
+            return true;
+        }
+        return false;
+    }
+
+    public flipChipNode(node: ChipNode, axis: "x" | "y"): boolean {
+        if (this.scene.flipChipNode(node, axis)) {
+            this.requestRender();
+            return true;
+        }
+        return false;
+    }
+
+    public resetChipOrientation(node: ChipNode): boolean {
+        if (this.scene.resetChipOrientation(node)) {
             this.requestRender();
             return true;
         }

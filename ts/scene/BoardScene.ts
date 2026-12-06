@@ -16,6 +16,7 @@ export interface ChipTransformSnapshot {
     readonly y: number;
     readonly scale: number;
     readonly rotation: QuarterTurn;
+    readonly flipX: boolean;
 }
 
 /**
@@ -116,17 +117,23 @@ export class BoardScene {
         return true;
     }
 
-    public setChipTransform(node: ChipNode, x: number, y: number, scale?: number, rotation?: number): void {
+    public setChipTransform(
+        node: ChipNode,
+        x: number,
+        y: number,
+        scale?: number,
+        rotation?: number,
+        flipX?: boolean,
+    ): void {
         node.transform.setPosition(x, y);
         if (scale !== undefined) node.transform.setScale(scale);
         if (rotation !== undefined) node.transform.setRotation(rotation);
+        if (flipX !== undefined) node.transform.setFlipX(flipX);
         this.viewport.updateBounds(this.nodes);
     }
 
-    public rotateChipNode(node: ChipNode, deltaQuarterTurns: number): boolean {
+    private reorientChipNode(node: ChipNode, mutate: () => void): boolean {
         if (!node) return false;
-        const turns = normalizeQuarterTurns(deltaQuarterTurns);
-        if (turns === 0) return false;
 
         this.viewport.sync();
         const fitScale = this.viewport.getFitScale();
@@ -142,15 +149,15 @@ export class BoardScene {
         const localCenterY = node.chipScale.heightMm / 2;
         const oldWorldCenter = node.transform.localToWorld(localCenterX, localCenterY);
 
-        node.transform.rotateBy(turns);
+        mutate();
         if (this.nodes.length === 1) {
             node.transform.alignLocalAABBTopLeftTo(node.getLocalAABB(), 0, 0);
         } else {
             node.transform.setPosition(0, 0);
-            const rotatedCenterOffset = node.transform.localToWorld(localCenterX, localCenterY);
+            const orientedCenterOffset = node.transform.localToWorld(localCenterX, localCenterY);
             node.transform.setPosition(
-                oldWorldCenter.x - rotatedCenterOffset.x,
-                oldWorldCenter.y - rotatedCenterOffset.y,
+                oldWorldCenter.x - orientedCenterOffset.x,
+                oldWorldCenter.y - orientedCenterOffset.y,
             );
         }
 
@@ -164,6 +171,30 @@ export class BoardScene {
             this.viewport.setCenterWorld(anchorLocal.x, anchorLocal.y);
         }
         return true;
+    }
+
+    public rotateChipNode(node: ChipNode, deltaQuarterTurns: number): boolean {
+        if (!node) return false;
+        const turns = normalizeQuarterTurns(deltaQuarterTurns);
+        if (turns === 0) return false;
+        return this.reorientChipNode(node, () => node.transform.rotateBy(turns));
+    }
+
+    public flipChipNode(node: ChipNode, axis: "x" | "y"): boolean {
+        if (!node) return false;
+        return this.reorientChipNode(node, () => {
+            if (axis === "x") node.transform.flipWorldX();
+            else node.transform.flipWorldY();
+        });
+    }
+
+    public resetChipOrientation(node: ChipNode): boolean {
+        if (!node) return false;
+        if (node.transform.rotation === 0 && !node.transform.flipX) return false;
+        return this.reorientChipNode(node, () => {
+            node.transform.setRotation(0);
+            node.transform.setFlipX(false);
+        });
     }
 
     public setChipRotation(node: ChipNode, targetRotation: QuarterTurn): boolean {
@@ -185,6 +216,7 @@ export class BoardScene {
             && Math.abs(this.viewport.getScale() - fitScale) / Math.max(1e-6, fitScale) <= 1e-4;
 
         node.transform.setRotation(snapshot.rotation);
+        node.transform.setFlipX(!!snapshot.flipX);
         node.transform.setScale(snapshot.scale);
         node.transform.setPosition(snapshot.x, snapshot.y);
         this.viewport.updateBounds(this.nodes);
@@ -215,13 +247,16 @@ export class BoardScene {
 
         if (this.nodes.length === 1 && this.activeNode) {
             const prevRotation = this.activeNode.transform.rotation;
+            const prevFlipX = this.activeNode.transform.flipX;
             const chips = data && Array.isArray(data.chips) ? data.chips : [];
             const chipEntry = chips.find(entry => entry && entry.chip === this.activeNode.chip.name) || chips[0];
             const targetRotation = chipEntry ? normalizeQuarterTurns(chipEntry.rotation) : 0;
+            const targetFlipX = !!(chipEntry && chipEntry.flipX);
             this.activeNode.transform.setRotation(targetRotation);
+            this.activeNode.transform.setFlipX(targetFlipX);
             this.activeNode.transform.alignLocalAABBTopLeftTo(this.activeNode.getLocalAABB(), 0, 0);
             this.viewport.updateBounds(this.nodes);
-            if (prevRotation !== targetRotation) {
+            if (prevRotation !== targetRotation || prevFlipX !== targetFlipX) {
                 this.viewport.fitAll();
             }
         }
@@ -229,14 +264,18 @@ export class BoardScene {
     }
 
     public saveActiveData(): AnnotationData {
-        const chips: AnnotationChipInstance[] = this.nodes.map(node => ({
-            chip: node.chip.name,
-            x: node.transform.x === 0 ? 0 : node.transform.x,
-            y: node.transform.y === 0 ? 0 : node.transform.y,
-            rotation: node.transform.rotation,
-            w: node.chipScale.widthMm,
-            h: node.chipScale.heightMm,
-        }));
+        const chips: AnnotationChipInstance[] = this.nodes.map(node => {
+            const instance: AnnotationChipInstance = {
+                chip: node.chip.name,
+                x: node.transform.x === 0 ? 0 : node.transform.x,
+                y: node.transform.y === 0 ? 0 : node.transform.y,
+                rotation: node.transform.rotation,
+                w: node.chipScale.widthMm,
+                h: node.chipScale.heightMm,
+            };
+            if (node.transform.flipX) instance.flipX = true;
+            return instance;
+        });
         const data = AnnotationData.dummy(chips);
         for (const polyline of this.polylines) {
             data.polylines.push(polyline.pack());

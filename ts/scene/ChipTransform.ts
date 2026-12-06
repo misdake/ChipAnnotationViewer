@@ -82,6 +82,14 @@ export class ChipTransform {
         if (Number.isFinite(y)) this.y = y;
     }
 
+    public alignLocalAABBTopLeftTo(localAABB: AABB, targetX: number = 0, targetY: number = 0): void {
+        this.setPosition(0, 0);
+        const box = this.localAABBToWorld(localAABB);
+        const nx = targetX - box.x1;
+        const ny = targetY - box.y1;
+        this.setPosition(nx === 0 ? 0 : nx, ny === 0 ? 0 : ny);
+    }
+
     public setScale(scale: number): void {
         if (Number.isFinite(scale) && scale > 0) {
             this.scale = scale;

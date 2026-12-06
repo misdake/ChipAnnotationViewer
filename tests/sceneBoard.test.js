@@ -258,3 +258,43 @@ test('AffineProjection2D composes rotated ChipTransform cleanly for points, matr
     assertClose(centerWorld.x, 1200);
     assertClose(centerWorld.y, 600);
 });
+
+test('single-chip rotation aligns world AABB top-left to (0, 0) while keeping zoomed anchor centered', () => {
+    const viewport = new BoardViewport();
+    viewport.attach({ getWidth: () => 1200, getHeight: () => 800 });
+
+    const widthMm = 24.1;
+    const heightMm = 15.8;
+    const localBox = new AABB(0, 0, widthMm, heightMm);
+    const chipTransform = new ChipTransform(0, 0, 1, 0);
+
+    const anchorChipLocal = { x: 6.4, y: 11.2 };
+
+    for (const rot of [1, 2, 3, 0]) {
+        chipTransform.setRotation(rot);
+        chipTransform.alignLocalAABBTopLeftTo(localBox, 0, 0);
+        const worldBox = chipTransform.localAABBToWorld(localBox);
+        assertClose(worldBox.x1, 0);
+        assertClose(worldBox.y1, 0);
+        const expectedW = (rot & 1) === 1 ? heightMm : widthMm;
+        const expectedH = (rot & 1) === 1 ? widthMm : heightMm;
+        assertClose(worldBox.x2, expectedW);
+        assertClose(worldBox.y2, expectedH);
+
+        viewport.updateBounds([{
+            getWorldAABB: () => worldBox,
+            getScaleMinForViewport: () => 1,
+            getScaleMaxForViewport: () => 500,
+        }]);
+        viewport.setScaleTo(120);
+        const worldAnchor = chipTransform.localToWorld(anchorChipLocal.x, anchorChipLocal.y);
+        viewport.setCenterWorld(worldAnchor.x, worldAnchor.y);
+        viewport.sync();
+
+        const chipProj = new AffineProjection2D();
+        chipProj.composeFrom(viewport.worldProjection, chipTransform, 1200, 800);
+        const screenPt = chipProj.toScreen(anchorChipLocal.x, anchorChipLocal.y);
+        assertClose(screenPt.x, 600);
+        assertClose(screenPt.y, 400);
+    }
+});

@@ -119,12 +119,16 @@ export class BoardScene {
         const oldWorldCenter = node.transform.localToWorld(localCenterX, localCenterY);
 
         node.transform.rotateBy(turns);
-        node.transform.setPosition(0, 0);
-        const rotatedCenterOffset = node.transform.localToWorld(localCenterX, localCenterY);
-        node.transform.setPosition(
-            oldWorldCenter.x - rotatedCenterOffset.x,
-            oldWorldCenter.y - rotatedCenterOffset.y,
-        );
+        if (this.nodes.length === 1) {
+            node.transform.alignLocalAABBTopLeftTo(node.getLocalAABB(), 0, 0);
+        } else {
+            node.transform.setPosition(0, 0);
+            const rotatedCenterOffset = node.transform.localToWorld(localCenterX, localCenterY);
+            node.transform.setPosition(
+                oldWorldCenter.x - rotatedCenterOffset.x,
+                oldWorldCenter.y - rotatedCenterOffset.y,
+            );
+        }
 
         this.viewport.updateBounds(this.nodes);
         if (wasFit) {

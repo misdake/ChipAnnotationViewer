@@ -3010,7 +3010,7 @@ body.comments-panel-visible #toast {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 7px;
+    margin-bottom: 5px;
 }
 
 .viewSettingsSection:last-of-type .viewSettingsHeaderRow {
@@ -3023,10 +3023,149 @@ body.comments-panel-visible #toast {
     color: var(--ink);
 }
 
-.viewSettingsValue {
+.viewSettingsColorBlock {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+/* Unified ColorAlphaElement styles (Annotation + Canvas View Settings) */
+.configColorControls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 4px;
+    margin-bottom: 2px;
+}
+
+.configColorPresetGrid {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: repeat(5, 18px);
+    gap: 3px;
+}
+
+.configColorPresetGrid .configColorButton {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 3px;
+    cursor: pointer;
+    transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.configColorPresetGrid .configColorButton:hover {
+    transform: scale(1.08);
+    border-color: var(--primary-color);
+    box-shadow: 0 2px 8px rgba(59, 130, 246, 0.3);
+}
+
+.configColorPresetGrid .configColorButton.selected {
+    border-color: #ffffff;
+    box-shadow: 0 0 0 1.5px var(--accent-color);
+}
+
+.configCustomColorControls {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.configCustomColorRow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.configColorPicker {
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    padding: 2px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.08);
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+.configColorPicker:hover {
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+}
+
+.configColorPicker::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+
+.configColorPicker::-webkit-color-swatch {
+    border: none;
+    border-radius: 2px;
+}
+
+.configColorPicker::-moz-color-swatch {
+    border: none;
+    border-radius: 2px;
+}
+
+.configColorValueWrapper {
+    position: relative;
+}
+
+.configColorValue {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    color: var(--ink);
+    cursor: text;
+}
+
+.configCustomColorRow input.configColorValueInput[type="text"] {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    z-index: 2;
+    width: 9ch;
+    padding: 4px 5px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    box-sizing: content-box;
+    background: var(--surface-color);
+    color: var(--text-primary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    transform: translateY(-50%);
+}
+
+.configCustomColorRow input.configColorValueInput[type="text"]:focus {
+    outline: none;
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+}
+
+.configCustomColorRow input.configColorValueInput[type="text"].invalid {
+    border-color: #ef4444;
+    box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.2);
+}
+
+.configAlphaRow {
+    gap: 6px;
+}
+
+.configCustomColorControls input.configAlphaSlider[type="range"] {
+    width: 96px;
+    min-width: 0;
+}
+
+.configAlphaPercent {
+    width: 32px;
+    text-align: right;
     font-size: 11px;
     color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
 }
 
 .viewSettingsCheckboxLabel {
@@ -3046,69 +3185,6 @@ body.comments-panel-visible #toast {
     width: 14px;
     height: 14px;
     accent-color: var(--primary-color);
-    cursor: pointer;
-}
-
-.viewSettingsSwatchRow {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-}
-
-.viewSettingsSwatchRow.compact {
-    gap: 5px;
-}
-
-.viewSettingsSwatch {
-    width: 22px;
-    height: 22px;
-    padding: 0;
-    border: 1px solid rgba(255, 255, 255, .28);
-    border-radius: 5px;
-    cursor: pointer;
-    transition: transform .12s ease, border-color .12s ease;
-}
-
-.viewSettingsSwatchRow.compact .viewSettingsSwatch {
-    width: 18px;
-    height: 18px;
-}
-
-.viewSettingsSwatch:hover {
-    transform: scale(1.08);
-    border-color: var(--secondary-color);
-}
-
-.viewSettingsSwatch.selected {
-    border: 2px solid var(--accent-color);
-    box-shadow: 0 0 0 2px rgba(34, 211, 238, .25);
-}
-
-.viewSettingsColorPickerLabel {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 22px;
-    height: 22px;
-    border-radius: 5px;
-    border: 1px dashed rgba(255, 255, 255, .35);
-    overflow: hidden;
-    cursor: pointer;
-}
-
-.viewSettingsSwatchRow.compact .viewSettingsColorPickerLabel {
-    width: 18px;
-    height: 18px;
-}
-
-.viewSettingsColorPicker {
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    border: 0;
-    background: transparent;
     cursor: pointer;
 }
 
@@ -3203,25 +3279,6 @@ body.comments-panel-visible #toast {
 }
 
 .viewSettingsFixedInputRow span {
-    font-size: 11px;
-    color: var(--ink-muted);
-}
-
-.viewSettingsOpacityRow {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex: 1 1 auto;
-    justify-content: flex-end;
-}
-
-.viewSettingsOpacityRow input[type="range"] {
-    width: 112px;
-}
-
-.viewSettingsOpacityRow span {
-    width: 32px;
-    text-align: right;
     font-size: 11px;
     color: var(--ink-muted);
 }

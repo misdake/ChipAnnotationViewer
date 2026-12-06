@@ -43,19 +43,28 @@ export const CANVAS_VIEW_SETTINGS_STORAGE_KEY = 'chipannotation-canvas-view-sett
 
 export const BACKGROUND_COLOR_PRESETS: readonly string[] = [
     '#000000',
+    '#0d1117',
     '#0f172a',
-    '#1e293b',
-    '#475569',
+    '#1f2937',
+    '#334155',
+    '#64748b',
+    '#94a3b8',
     '#cbd5e1',
+    '#f1f5f9',
     '#ffffff',
 ];
 
 export const GRID_COLOR_PRESETS: readonly string[] = [
     '#ffffff',
+    '#cbd5e1',
     '#94a3b8',
-    '#38bdf8',
-    '#fbbf24',
+    '#475569',
     '#000000',
+    '#38bdf8',
+    '#34d399',
+    '#fbbf24',
+    '#f87171',
+    '#a78bfa',
 ];
 
 export const FIXED_GRID_SPACING_PRESETS_MM: readonly number[] = [

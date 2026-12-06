@@ -1,5 +1,6 @@
 import { customElement, html, LitElement, property } from 'lit-element';
 import { Canvas } from '../Canvas';
+import './ColorAlphaElement';
 import {
     BACKGROUND_COLOR_PRESETS,
     CanvasViewSettings,
@@ -10,6 +11,10 @@ import {
     GridSpacingMode,
     GridStyle,
 } from '../render/CanvasViewSettings';
+import { hexToRgb, rgbToHex } from '../util/Color';
+
+const BACKGROUND_RGB_PRESETS = BACKGROUND_COLOR_PRESETS.map(hexToRgb);
+const GRID_RGB_PRESETS = GRID_COLOR_PRESETS.map(hexToRgb);
 
 @customElement('canvas-view-settings-element')
 export class CanvasViewSettingsElement extends LitElement {
@@ -128,27 +133,14 @@ export class CanvasViewSettingsElement extends LitElement {
                         <div class="viewSettingsSection">
                             <div class="viewSettingsHeaderRow">
                                 <span class="viewSettingsTitle">Background</span>
-                                <span class="viewSettingsValue">${s.backgroundColor.toUpperCase()}</span>
                             </div>
-                            <div class="viewSettingsSwatchRow">
-                                ${BACKGROUND_COLOR_PRESETS.map(color => html`
-                                    <button
-                                        type="button"
-                                        class="viewSettingsSwatch ${s.backgroundColor === color ? 'selected' : ''}"
-                                        style="background: ${color}"
-                                        title=${color}
-                                        aria-label="Background color ${color}"
-                                        @click=${() => this.setBackgroundColor(color)}
-                                    ></button>
-                                `)}
-                                <label class="viewSettingsColorPickerLabel" title="Custom background color">
-                                    <input
-                                        type="color"
-                                        class="viewSettingsColorPicker"
-                                        .value=${s.backgroundColor}
-                                        @input=${(e: Event) => this.setBackgroundColor((e.target as HTMLInputElement).value)}
-                                    />
-                                </label>
+                            <div class="viewSettingsColorBlock">
+                                <coloralpha-element
+                                    .presets=${BACKGROUND_RGB_PRESETS}
+                                    .showAlpha=${false}
+                                    .currentRgb=${hexToRgb(s.backgroundColor)}
+                                    .setRgb=${(rgb: number) => this.setBackgroundColor(rgbToHex(rgb))}
+                                ></coloralpha-element>
                             </div>
                         </div>
 
@@ -245,42 +237,18 @@ export class CanvasViewSettingsElement extends LitElement {
                                         </label>
                                     </div>
 
-                                    <div class="viewSettingsControlRow">
-                                        <span class="viewSettingsSubLabel">Color</span>
-                                        <div class="viewSettingsSwatchRow compact">
-                                            ${GRID_COLOR_PRESETS.map(color => html`
-                                                <button
-                                                    type="button"
-                                                    class="viewSettingsSwatch ${g.color === color ? 'selected' : ''}"
-                                                    style="background: ${color}"
-                                                    title=${color}
-                                                    aria-label="Grid color ${color}"
-                                                    @click=${() => this.updateGrid({ color })}
-                                                ></button>
-                                            `)}
-                                            <label class="viewSettingsColorPickerLabel" title="Custom grid color">
-                                                <input
-                                                    type="color"
-                                                    class="viewSettingsColorPicker"
-                                                    .value=${g.color}
-                                                    @input=${(e: Event) => this.updateGrid({ color: (e.target as HTMLInputElement).value })}
-                                                />
-                                            </label>
-                                        </div>
-                                    </div>
-
-                                    <div class="viewSettingsControlRow">
-                                        <span class="viewSettingsSubLabel">Opacity</span>
-                                        <div class="viewSettingsOpacityRow">
-                                            <input
-                                                type="range"
-                                                min="5"
-                                                max="100"
-                                                .value=${String(Math.round(g.opacity * 100))}
-                                                @input=${(e: Event) => this.updateGrid({ opacity: Number((e.target as HTMLInputElement).value) / 100 })}
-                                            />
-                                            <span>${Math.round(g.opacity * 100)}%</span>
-                                        </div>
+                                    <div class="viewSettingsColorBlock">
+                                        <span class="viewSettingsSubLabel">Color &amp; Opacity</span>
+                                        <coloralpha-element
+                                            .presets=${GRID_RGB_PRESETS}
+                                            .showAlpha=${true}
+                                            .minAlpha=${13}
+                                            .maxAlpha=${255}
+                                            .currentRgb=${hexToRgb(g.color)}
+                                            .currentAlpha=${Math.max(13, Math.min(255, Math.round(g.opacity * 255)))}
+                                            .setRgb=${(rgb: number) => this.updateGrid({ color: rgbToHex(rgb) })}
+                                            .setAlpha=${(alpha: number) => this.updateGrid({ opacity: alpha / 255 })}
+                                        ></coloralpha-element>
                                     </div>
                                 </div>
                             ` : html``}

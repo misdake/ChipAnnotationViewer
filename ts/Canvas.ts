@@ -13,6 +13,12 @@ import {EditorName} from "./editors/Editors";
 import {Env} from "./Env";
 import {AABB} from "./util/AABB";
 import {Drawable} from "./editable/Drawable";
+import {
+    CanvasViewSettings,
+    loadCanvasViewSettings,
+    normalizeCanvasViewSettings,
+    saveCanvasViewSettings,
+} from "./render/CanvasViewSettings";
 
 export interface CanvasHooks {
     onDragStateChange?: (dragging: boolean) => void;
@@ -42,6 +48,7 @@ export class Canvas {
 
     private sceneDirty: boolean = true;
     private overlayDirty: boolean = true;
+    private viewSettings: CanvasViewSettings = loadCanvasViewSettings();
 
     public constructor(domElement: HTMLElement, id: string, hooks: CanvasHooks = {}) {
         this.domElement = domElement;
@@ -66,6 +73,7 @@ export class Canvas {
             if (generation !== this.rendererGeneration) return;
             this.recoverWithPixiCanvas("WebGL context lost");
         });
+        this.renderer.setViewSettings(this.viewSettings);
 
         this.updateSize();
 
@@ -104,6 +112,7 @@ export class Canvas {
             if (generation !== this.rendererGeneration || renderer !== this.renderer) {
                 return;
             }
+            renderer.setViewSettings(this.viewSettings);
             renderer.resize(this.width, this.height);
             this.sceneDirty = true;
             this.overlayDirty = true;
@@ -156,6 +165,7 @@ export class Canvas {
         }
 
         const recovered = new Renderer(this.canvasElement);
+        recovered.setViewSettings(this.viewSettings);
         this.renderer = recovered;
         this.env.renderer = recovered;
         this.updateSize();
@@ -196,6 +206,18 @@ export class Canvas {
     }
     public getRenderOptions(): RenderOptions {
         return this.scene.getRenderOptions();
+    }
+    public getViewSettings(): CanvasViewSettings {
+        return this.viewSettings;
+    }
+    public setViewSettings(settings: CanvasViewSettings): void {
+        const normalized = normalizeCanvasViewSettings(settings);
+        this.viewSettings = normalized;
+        saveCanvasViewSettings(normalized);
+        if (this.renderer) {
+            this.renderer.setViewSettings(normalized);
+        }
+        this.requestRender();
     }
     public setRotateText(rotateText: boolean): void {
         if (this.scene.setRotateText(rotateText)) {

@@ -6,6 +6,8 @@ import "./elements/SelectElement";
 import type {SharedChipFocus} from "./elements/SelectElement";
 import "./elements/TitleElement";
 import "./elements/ZoomElement";
+import "./elements/ScaleBarElement";
+import "./elements/CanvasViewSettingsElement";
 import "./elements/DrawablePolylineEditElement";
 import "./elements/DrawableTextEditElement";
 import "./elements/DrawableMultipleEditElement";
@@ -46,6 +48,14 @@ canvas.init();
 const cameraPanel = document.getElementById("cameraPanel");
 if (cameraPanel) {
     render(html`<zoom-element .canvas="${canvas}" .viewport="${canvas.getViewport()}"></zoom-element>`, cameraPanel);
+}
+const scaleBarPanel = document.getElementById("scaleBarPanel");
+if (scaleBarPanel) {
+    render(html`<scale-bar-element .canvas="${canvas}" .viewport="${canvas.getViewport()}"></scale-bar-element>`, scaleBarPanel);
+}
+const viewSettingsPanel = document.getElementById("viewSettingsPanel");
+if (viewSettingsPanel) {
+    render(html`<canvas-view-settings-element .canvas="${canvas}"></canvas-view-settings-element>`, viewSettingsPanel);
 }
 canvas.addEditors(...Editors.create(canvas));
 

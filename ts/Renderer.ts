@@ -11,6 +11,12 @@ import {
     Texture,
 } from 'pixi.js';
 import { Point } from './editable/DrawablePolyline';
+import {
+    CanvasViewSettings,
+    createDefaultCanvasViewSettings,
+    parseHexColorNumber,
+} from './render/CanvasViewSettings';
+import { PhysicalGridLayer } from './render/PhysicalGridLayer';
 import { PixiLayerPool } from './render/PixiLayerPool';
 import { quantizeFontSize, quantizeStrokeAlpha, quarterTurnToRadians, splitTextLines } from './render/RenderMetrics';
 import { RetainedScenePresenter, SceneRenderBackend } from './render/RetainedScenePresenter';
@@ -43,9 +49,12 @@ export class Renderer implements SceneRenderBackend {
 
     private pixiRenderer: PixiCoreRenderer | null = null;
     private readonly stage: Container = new Container();
+    private readonly backgroundGridLayer: PhysicalGridLayer = new PhysicalGridLayer();
     private readonly scenePresenter: RetainedScenePresenter = new RetainedScenePresenter();
+    private readonly foregroundGridLayer: PhysicalGridLayer = new PhysicalGridLayer();
     private readonly overlayLayer: PixiLayerPool = new PixiLayerPool();
     private activeLayer: PixiLayerPool = this.overlayLayer;
+    private viewSettings: CanvasViewSettings = createDefaultCanvasViewSettings();
 
     private readonly tileTextures: TileTextureCache = new TileTextureCache();
     private readonly measureStyle: TextStyle = new TextStyle({ fontFamily: 'Arial', fontSize: 16 });
@@ -62,7 +71,9 @@ export class Renderer implements SceneRenderBackend {
         this.canvasElement = canvasElement;
         this.onContextLost = onContextLost;
 
+        this.stage.addChild(this.backgroundGridLayer.root);
         this.stage.addChild(this.scenePresenter.root);
+        this.stage.addChild(this.foregroundGridLayer.root);
         this.stage.addChild(this.overlayLayer.root);
 
         this.contextLostListener = (event: Event) => {
@@ -82,7 +93,7 @@ export class Renderer implements SceneRenderBackend {
             height,
             resolution: 1,
             autoDensity: false,
-            backgroundColor: 0x000000,
+            backgroundColor: parseHexColorNumber(this.viewSettings.backgroundColor, 0x000000),
             backgroundAlpha: 1,
             antialias: true,
             clearBeforeRender: true,
@@ -124,10 +135,22 @@ export class Renderer implements SceneRenderBackend {
         this.tileTextures.flushRetired();
     }
 
+    public setViewSettings(settings: CanvasViewSettings): void {
+        this.viewSettings = settings;
+        if (this.isReady()) {
+            this.pixiRenderer.background.color = parseHexColorNumber(settings.backgroundColor, 0x000000);
+        }
+    }
+
     public renderScene(nodes: readonly ChipNode[], worldProjection: Projection2D, options: RenderOptions): void {
         if (this.disposed) return;
         this.clear();
+        const width = this.getWidth();
+        const height = this.getHeight();
+        const dpr = Renderer.dpr();
+        this.backgroundGridLayer.sync(worldProjection, width, height, dpr, this.viewSettings.grid, 'background');
         this.scenePresenter.sync(nodes, worldProjection, this, this, options);
+        this.foregroundGridLayer.sync(worldProjection, width, height, dpr, this.viewSettings.grid, 'foreground');
         this.activeLayer = this.overlayLayer;
     }
 
@@ -153,7 +176,7 @@ export class Renderer implements SceneRenderBackend {
 
     public clear(): void {
         if (!this.isReady()) return;
-        this.pixiRenderer.background.color = 0x000000;
+        this.pixiRenderer.background.color = parseHexColorNumber(this.viewSettings.backgroundColor, 0x000000);
         this.pixiRenderer.background.alpha = 1;
     }
 
@@ -596,7 +619,9 @@ export class Renderer implements SceneRenderBackend {
         this.disposed = true;
         this.canvasElement.removeEventListener('webglcontextlost', this.contextLostListener);
 
+        this.backgroundGridLayer.dispose();
         this.scenePresenter.dispose();
+        this.foregroundGridLayer.dispose();
         this.overlayLayer.destroy();
         this.tileTextures.dispose();
         this.textWidthCache.clear();

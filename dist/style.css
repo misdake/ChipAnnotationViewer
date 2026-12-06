@@ -2920,4 +2920,397 @@ body.comments-panel-visible #toast {
         width: auto;
         max-width: none;
     }
+
+    #viewSettingsPanel {
+        margin-top: 6px;
+        pointer-events: auto;
+    }
+
+    #viewSettingsPanel .viewSettingsPopover {
+        right: auto;
+        left: 0;
+        width: min(296px, calc(100vw - 16px));
+    }
+}
+
+/* Canvas View Settings (topBar) & Physical Scale Bar */
+#viewSettingsPanel {
+    position: relative;
+    flex: 0 0 auto;
+}
+
+.viewSettingsRoot {
+    position: relative;
+}
+
+.viewSettingsTrigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 29px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--panel-2);
+    color: var(--ink);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color .15s ease, background .15s ease;
+}
+
+.viewSettingsTrigger svg {
+    width: 14px;
+    height: 14px;
+    opacity: .85;
+}
+
+.viewSettingsTrigger:hover,
+.viewSettingsTrigger.open {
+    border-color: var(--brand);
+    background: rgba(79, 140, 255, .14);
+}
+
+.viewSettingsTrigger.modified {
+    border-color: rgba(34, 211, 238, .55);
+}
+
+.viewSettingsPopover {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 1020;
+    width: 288px;
+    max-height: calc(100vh - 70px);
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: rgba(15, 23, 42, .96);
+    box-shadow: 0 14px 32px rgba(0, 0, 0, .48);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: var(--ink);
+    font-size: 12px;
+}
+
+.viewSettingsSection {
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+}
+
+.viewSettingsSection:last-of-type {
+    margin-bottom: 8px;
+}
+
+.viewSettingsHeaderRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 7px;
+}
+
+.viewSettingsSection:last-of-type .viewSettingsHeaderRow {
+    margin-bottom: 0;
+}
+
+.viewSettingsTitle {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+}
+
+.viewSettingsValue {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: var(--ink-muted);
+}
+
+.viewSettingsCheckboxLabel {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.viewSettingsCheckboxLabel.small {
+    font-size: 11px;
+    color: var(--ink-muted);
+}
+
+.viewSettingsCheckboxLabel input[type="checkbox"] {
+    width: 14px;
+    height: 14px;
+    accent-color: var(--primary-color);
+    cursor: pointer;
+}
+
+.viewSettingsSwatchRow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.viewSettingsSwatchRow.compact {
+    gap: 5px;
+}
+
+.viewSettingsSwatch {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, .28);
+    border-radius: 5px;
+    cursor: pointer;
+    transition: transform .12s ease, border-color .12s ease;
+}
+
+.viewSettingsSwatchRow.compact .viewSettingsSwatch {
+    width: 18px;
+    height: 18px;
+}
+
+.viewSettingsSwatch:hover {
+    transform: scale(1.08);
+    border-color: var(--secondary-color);
+}
+
+.viewSettingsSwatch.selected {
+    border: 2px solid var(--accent-color);
+    box-shadow: 0 0 0 2px rgba(34, 211, 238, .25);
+}
+
+.viewSettingsColorPickerLabel {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    border: 1px dashed rgba(255, 255, 255, .35);
+    overflow: hidden;
+    cursor: pointer;
+}
+
+.viewSettingsSwatchRow.compact .viewSettingsColorPickerLabel {
+    width: 18px;
+    height: 18px;
+}
+
+.viewSettingsColorPicker {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.viewSettingsGridControls {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-top: 6px;
+}
+
+.viewSettingsControlRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.viewSettingsSubLabel {
+    font-size: 11px;
+    color: var(--ink-muted);
+    white-space: nowrap;
+}
+
+.viewSettingsSegmented {
+    display: inline-flex;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--panel-0);
+}
+
+.viewSettingsSegmented button {
+    padding: 3px 8px;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--ink-muted);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.viewSettingsSegmented button.active {
+    background: rgba(59, 130, 246, .35);
+    color: #fff;
+}
+
+.viewSettingsFixedBlock {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 8px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: rgba(15, 23, 42, .55);
+}
+
+.viewSettingsChipGroup {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.viewSettingsStepChip {
+    padding: 2px 6px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--panel-2);
+    color: var(--ink-muted);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.viewSettingsStepChip.active {
+    border-color: var(--accent-color);
+    background: rgba(34, 211, 238, .18);
+    color: #fff;
+}
+
+.viewSettingsFixedInputRow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.viewSettingsFixedInputRow input[type="number"] {
+    width: 84px;
+    padding: 3px 6px;
+    border-radius: 4px;
+    font-size: 12px;
+}
+
+.viewSettingsFixedInputRow span {
+    font-size: 11px;
+    color: var(--ink-muted);
+}
+
+.viewSettingsOpacityRow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 auto;
+    justify-content: flex-end;
+}
+
+.viewSettingsOpacityRow input[type="range"] {
+    width: 112px;
+}
+
+.viewSettingsOpacityRow span {
+    width: 32px;
+    text-align: right;
+    font-size: 11px;
+    color: var(--ink-muted);
+}
+
+.viewSettingsHint {
+    margin-top: 5px;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--warning-color);
+}
+
+.viewSettingsFooter {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.viewSettingsResetBtn {
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--panel-2);
+    color: var(--ink-muted);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.viewSettingsResetBtn:hover {
+    border-color: var(--brand);
+    color: var(--ink);
+}
+
+#scaleBarPanel {
+    position: absolute;
+    left: 10px;
+    bottom: 48px;
+    z-index: 1001;
+    pointer-events: none;
+}
+
+.scaleBarBox {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 4px 7px 5px;
+    border-radius: 5px;
+    background: rgba(15, 23, 42, .62);
+    border: 1px solid rgba(255, 255, 255, .14);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .32);
+}
+
+.scaleBarLabel {
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: .02em;
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .9);
+}
+
+.scaleBarGraphic {
+    position: relative;
+    height: 7px;
+    display: flex;
+    align-items: flex-end;
+}
+
+.scaleBarRule {
+    display: block;
+    width: 100%;
+    height: 2px;
+    background: #fff;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .85);
+}
+
+.scaleBarTick {
+    position: absolute;
+    bottom: 0;
+    width: 2px;
+    height: 7px;
+    background: #fff;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .85);
+}
+
+.scaleBarTick.left {
+    left: 0;
+}
+
+.scaleBarTick.right {
+    right: 0;
 }

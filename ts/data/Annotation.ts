@@ -1,15 +1,32 @@
 import { DrawablePolylinePack } from '../editable/DrawablePolyline';
 import { DrawableTextPack } from '../editable/DrawableText';
+import { QuarterTurn } from '../scene/ChipTransform';
 import { ANNOTATION_DATA_VERSION } from './AnnotationVersion';
 
 export { ANNOTATION_DATA_VERSION };
+
+export interface AnnotationChipInstance {
+    chip: string;
+    x: number;
+    y: number;
+    rotation: QuarterTurn;
+    w?: number;
+    h?: number;
+}
+
+export interface AnnotationCameraRect {
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+}
 
 export class Annotation {
     aid: number; //key
     title: string;
 
     //relation
-    chipName: string;
+    chips: string[];
     userId: number; //GitHub userId
     userName: string; //GitHub userName (display only)
 
@@ -32,13 +49,14 @@ export type AnnotationContentPayload = AnnotationData | Record<string, unknown>;
 
 export class AnnotationData {
     version: number = ANNOTATION_DATA_VERSION;
-    w?: number;
-    h?: number;
+    chips: AnnotationChipInstance[] = [];
+    camera?: AnnotationCameraRect;
     polylines: DrawablePolylinePack[];
     texts: DrawableTextPack[];
 
-    static dummy(): AnnotationData {
+    static dummy(chips: AnnotationChipInstance[] = []): AnnotationData {
         let r = new AnnotationData();
+        r.chips = chips.map(entry => ({ ...entry }));
         r.polylines = [];
         r.texts = [];
         return r;

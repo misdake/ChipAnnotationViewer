@@ -204,10 +204,12 @@ function scheduleRealtimeRefresh() {
     }, 150);
 }
 
-async function getAnnotationTitle(): Promise<string> {
-    const annotations = await ClientApi.listAnnotationByChip(chipName);
-    const selected = annotations.find(item => item.aid === annotation);
-    return selected && selected.title ? selected.title : `Annotation #${annotation}`;
+async function getAnnotationTitle(): Promise<{ title: string; primaryChip: string }> {
+    const detail = await ClientApi.getAnnotationDetail(annotation);
+    return {
+        title: detail && detail.title ? detail.title : `Annotation #${annotation}`,
+        primaryChip: detail && Array.isArray(detail.chips) && detail.chips.length > 0 ? detail.chips[0] : '',
+    };
 }
 
 async function refresh() {
@@ -240,9 +242,10 @@ async function deleteComment(cid: number, button: HTMLButtonElement) {
 
 async function initialize() {
     document.documentElement.dataset.loading = 'true';
-    if (!chipName || !Number.isSafeInteger(annotation) || annotation < 0) {
+    const validAnnotation = Number.isSafeInteger(annotation) && annotation >= 0;
+    if (!validAnnotation || (annotation === 0 && !chipName)) {
         titleElement.textContent = 'Invalid comment parameters';
-        setMessage('The URL must include a non-empty chip parameter, and annotation must be a non-negative integer.', true);
+        setMessage('The URL must include a valid annotation id, or a non-empty chip parameter for chip comments.', true);
         loginButton.hidden = true;
         form.hidden = true;
         delete document.documentElement.dataset.loading;
@@ -256,10 +259,19 @@ async function initialize() {
     }
 
     try {
-        titleElement.textContent = `Comments on ${chipName}`;
-        const titlePromise = annotation === 0 || passedTitle ? Promise.resolve(passedTitle || '') : getAnnotationTitle();
-        const [, annotationTitle] = await Promise.all([loadComments(false), titlePromise]);
-        if (annotationTitle) titleElement.textContent = `Comments on ${chipName} / ${annotationTitle}`;
+        titleElement.textContent = annotation > 0
+            ? (chipName ? `Comments on ${chipName}` : `Comments on Annotation #${annotation}`)
+            : `Comments on ${chipName}`;
+        const titlePromise = annotation === 0 || passedTitle
+            ? Promise.resolve({ title: passedTitle || '', primaryChip: chipName })
+            : getAnnotationTitle();
+        const [, info] = await Promise.all([loadComments(false), titlePromise]);
+        if (annotation > 0 && info.title) {
+            const displayChip = chipName || info.primaryChip;
+            titleElement.textContent = displayChip
+                ? `Comments on ${displayChip} / ${info.title}`
+                : `Comments on ${info.title}`;
+        }
         renderComments();
         connectCommentEvents();
     } catch (error) {

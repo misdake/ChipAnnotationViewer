@@ -205,7 +205,7 @@ export class SelectElement extends LitElement {
     private historyIndex = 0;
     private restoringHistory = false;
 
-    private static getDummyAnnotation: () => Annotation = () => ({ aid: 0, chipName: '', title: '', createTime: 0, updateTime: 0, userName: '', userId: 0 });
+    private static getDummyAnnotation: () => Annotation = () => ({ aid: 0, chips: [], title: '', createTime: 0, updateTime: 0, userName: '', userId: 0 });
 
     // annotation selection box
 
@@ -336,7 +336,8 @@ export class SelectElement extends LitElement {
     protected firstUpdated(): void {
         let url_string = window.location.href;
         let url = new URL(url_string);
-        this.chip_name_toload = getUrlParam(url, 'Fiji', 'chip', 'map');
+        const explicitChip = getUrlParam(url, '', 'chip', 'map');
+        this.chip_name_toload = explicitChip || 'Fiji';
         this.annotation_id_toload = parseInt(getUrlParam(url, '0', 'annotation'), 10);
         const focusMode = url.searchParams.get('focus');
         if (focusMode === 'annotation' && this.annotation_id_toload > 0) {
@@ -365,7 +366,7 @@ export class SelectElement extends LitElement {
             ClientApi.getAnnotationByCommentId(commentId).then(annotation => {
                 if (annotation && annotation.aid > 0) {
                     this.annotation_id_toload = annotation.aid;
-                    this.chip_name_toload = annotation.chipName || this.chip_name_toload;
+                    this.chip_name_toload = (Array.isArray(annotation.chips) && annotation.chips[0]) || this.chip_name_toload;
                     this.writeUrl(this.chip_name_toload, this.annotation_id_toload, 'replace');
                 } else {
                     notifyToast('The linked annotation no longer exists', 'warning');
@@ -374,6 +375,31 @@ export class SelectElement extends LitElement {
                 this.refreshChipList();
             }).catch(error => {
                 const missing = error instanceof Error && error.message.indexOf('400') >= 0;
+                if (missing) {
+                    notifyToast('The linked annotation no longer exists', 'warning');
+                } else {
+                    SelectElement.warnNetwork('Could not resolve the linked annotation', error);
+                }
+                this.annotation_id_toload = 0;
+                this.writeUrl(this.chip_name_toload, 0, 'replace');
+                this.refreshChipList();
+            });
+        } else if (!explicitChip && this.annotation_id_toload > 0) {
+            ClientApi.getAnnotationDetail(this.annotation_id_toload).then(detail => {
+                if (detail && detail.aid > 0 && Array.isArray(detail.chips) && detail.chips.length > 0) {
+                    this.chip_name_toload = detail.chips[0];
+                    if (this.sharedFocusToLoad) {
+                        this.sharedFocusChipName = this.chip_name_toload;
+                    }
+                    this.writeUrl(this.chip_name_toload, this.annotation_id_toload, 'replace');
+                } else {
+                    notifyToast('The linked annotation no longer exists', 'warning');
+                    this.annotation_id_toload = 0;
+                    this.writeUrl(this.chip_name_toload, 0, 'replace');
+                }
+                this.refreshChipList();
+            }).catch(error => {
+                const missing = error instanceof HttpError && (error.status === 400 || error.status === 404);
                 if (missing) {
                     notifyToast('The linked annotation no longer exists', 'warning');
                 } else {
@@ -726,13 +752,14 @@ export class SelectElement extends LitElement {
     private cacheAnnotationContents(annotations: Annotation[], reset: boolean) {
         if (reset) this.annotationContentCache.clear();
         const chipScale = this.chip_content_current ? computeChipScale(this.chip_content_current) : undefined;
+        const chipName = this.chip_content_current ? this.chip_content_current.name : undefined;
         for (let annotation of annotations || []) {
             if (!annotation.title) {
                 annotation.title = 'untitled';
             }
             if (!annotation.content) continue;
             try {
-                this.annotationContentCache.set(annotation.aid, upgradeAnnotationData(annotation.content, chipScale));
+                this.annotationContentCache.set(annotation.aid, upgradeAnnotationData(annotation.content, { chipScale, chipName }));
             } catch (error) {
                 console.warn('Could not parse annotation content', annotation.aid, error);
             }
@@ -1021,6 +1048,10 @@ export class SelectElement extends LitElement {
                 window.dispatchEvent(new CustomEvent('chipannotation-annotation-missing', { detail: aid }));
                 return;
             }
+            if (e instanceof HttpError && e.status === 426) {
+                notifyToast('Viewer version outdated — please refresh the page', 'warning');
+                return;
+            }
             notifyToast('Save failed', 'warning');
         });
     }
@@ -1077,7 +1108,18 @@ export class SelectElement extends LitElement {
             let createdAid = this.createdAnnotationIdToSelect;
             if (!createdAid) {
                 const data = this.annotationDataToCreate || AnnotationData.dummy();
-                const created = await ClientApi.createAnnotation(this.chip_content_current.name, title, data);
+                if ((!data.chips || data.chips.length === 0) && this.chip_content_current) {
+                    const chipScale = computeChipScale(this.chip_content_current);
+                    data.chips = [{
+                        chip: this.chip_content_current.name,
+                        x: 0,
+                        y: 0,
+                        rotation: 0,
+                        w: chipScale.widthMm,
+                        h: chipScale.heightMm,
+                    }];
+                }
+                const created = await ClientApi.createAnnotation(title, data);
                 createdAid = created.aid;
                 this.createdAnnotationIdToSelect = createdAid;
                 context.setPrimaryText('Retry');
@@ -1097,12 +1139,15 @@ export class SelectElement extends LitElement {
             return true;
         } catch (e) {
             console.log('createAnnotation error:', e);
+            const outdated = e instanceof HttpError && e.status === 426;
             context.setStatus(
-                this.createdAnnotationIdToSelect
+                outdated
+                    ? 'Viewer version outdated — please refresh the page.'
+                    : this.createdAnnotationIdToSelect
                     ? 'Created, but list reload failed. Retry to select it.'
                     : 'Create failed. Check login or network, then retry.'
             );
-            notifyToast('Create failed', 'warning');
+            notifyToast(outdated ? 'Viewer version outdated — please refresh' : 'Create failed', 'warning');
             context.setPrimaryDisabled(false);
             return false;
         }
@@ -1183,7 +1228,8 @@ export class SelectElement extends LitElement {
             let data: AnnotationData;
             try {
                 const chipScale = this.chip_content_current ? computeChipScale(this.chip_content_current) : undefined;
-                data = upgradeAnnotationData(content.content, chipScale);
+                const chipName = this.chip_content_current ? this.chip_content_current.name : undefined;
+                data = upgradeAnnotationData(content.content, { chipScale, chipName });
             } catch (error) {
                 console.warn('Could not parse annotation content', annotation.aid, error);
                 return;
@@ -1407,7 +1453,7 @@ export class SelectElement extends LitElement {
     }
 
     private loadAnnotationCommentCount(annotation: Annotation, selectionVersion: number) {
-        ClientApi.getCommentCount(annotation.chipName, annotation.aid).then(count => {
+        ClientApi.getCommentCount('', annotation.aid).then(count => {
             if (selectionVersion !== this.annotationSelectionVersion || this.annotation_current !== annotation) return;
             this.annotationCommentCount = count;
             commentsPanel.updateCount(this.commentsTarget(annotation.aid, count));

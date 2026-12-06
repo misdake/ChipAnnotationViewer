@@ -33,14 +33,14 @@ test('computeChipScale computes isotropic mmPerPixel conserving die area and fal
     assert.equal(fallback.heightMm, 30);
 });
 
-test('upgradeAnnotationData upgrades v1 and v2 annotations to millimeter v3 with w/h metadata', () => {
+test('upgradeAnnotationData upgrades v1, v2, and v3 annotations to v4 with chips[] and camera preservation', () => {
     const scale = computeChipScale({
         width: 2000,
         height: 1000,
         widthMillimeter: 20,
         heightMillimeter: 10,
     });
-    assert.equal(ANNOTATION_DATA_VERSION, 3);
+    assert.equal(ANNOTATION_DATA_VERSION, 4);
     assert.ok(Math.abs(scale.mmPerPixel - 0.01) < 1e-12);
 
     const v1Data = {
@@ -66,10 +66,18 @@ test('upgradeAnnotationData upgrades v1 and v2 annotations to millimeter v3 with
         }],
     };
 
-    const upgraded = upgradeAnnotationData(v1Data, scale);
-    assert.equal(upgraded.version, 3);
-    assert.equal(upgraded.w, scale.widthMm);
-    assert.equal(upgraded.h, scale.heightMm);
+    const upgraded = upgradeAnnotationData(v1Data, { chipScale: scale, chipName: 'Fiji' });
+    assert.equal(upgraded.version, 4);
+    assert.equal('w' in upgraded, false);
+    assert.equal('h' in upgraded, false);
+    assert.deepEqual(upgraded.chips, [{
+        chip: 'Fiji',
+        x: 0,
+        y: 0,
+        rotation: 0,
+        w: scale.widthMm,
+        h: scale.heightMm,
+    }]);
     assert.deepEqual(upgraded.polylines[0].points, [{ x: 1, y: 2 }, { x: 5, y: 2 }]);
     assert.equal(upgraded.polylines[0].lineWidth.onScreen, 2);
     assert.ok(Math.abs(upgraded.polylines[0].lineWidth.onCanvas - 0.04) < 1e-12);
@@ -78,8 +86,23 @@ test('upgradeAnnotationData upgrades v1 and v2 annotations to millimeter v3 with
     assert.equal(upgraded.texts[0].fontSize.onScreen, 14);
     assert.ok(Math.abs(upgraded.texts[0].fontSize.onCanvas - 0.1) < 1e-12);
 
-    // Already v3 passes through without rescaling
-    const passthrough = upgradeAnnotationData(upgraded, scale);
+    // v3 -> v4 preserves camera, consumes v3 w/h into chips[0], and drops top-level w/h
+    const v3Upgraded = upgradeAnnotationData({
+        version: 3,
+        w: 15,
+        h: 8,
+        camera: { x1: 1, y1: 2, x2: 10, y2: 6 },
+        polylines: [],
+        texts: [],
+    }, { chipName: 'Hawaii' });
+    assert.equal(v3Upgraded.version, 4);
+    assert.deepEqual(v3Upgraded.chips, [{ chip: 'Hawaii', x: 0, y: 0, rotation: 0, w: 15, h: 8 }]);
+    assert.deepEqual(v3Upgraded.camera, { x1: 1, y1: 2, x2: 10, y2: 6 });
+    assert.equal('w' in v3Upgraded, false);
+    assert.equal('h' in v3Upgraded, false);
+
+    // Already v4 passes through without rescaling
+    const passthrough = upgradeAnnotationData(upgraded, { chipScale: scale, chipName: 'Fiji' });
     assert.equal(passthrough.polylines[0].points[0].x, 1);
 
     // Upgrading v2 without chipScale fails explicitly

@@ -1,9 +1,16 @@
-import type { AnnotationData } from "./Annotation";
+import type { AnnotationChipInstance, AnnotationData } from "./Annotation";
 import { ANNOTATION_DATA_VERSION } from "./AnnotationVersion";
 import type { ChipScale } from "../scene/ChipScale";
+import type { QuarterTurn } from "../scene/ChipTransform";
 
 type JsonObject = { [key: string]: any };
-type Upgrade = (data: JsonObject, chipScale?: ChipScale) => JsonObject;
+
+export interface AnnotationUpgradeContext {
+    chipScale?: ChipScale;
+    chipName?: string;
+}
+
+type Upgrade = (data: JsonObject, context: AnnotationUpgradeContext) => JsonObject;
 
 const LEGACY_COLORS: { [name: string]: { r: number; g: number; b: number } } = {
     red: { r: 255, g: 0, b: 0 },
@@ -34,7 +41,11 @@ function legacyAlpha(name: string): number {
 }
 
 function packRgba(color: JsonObject, alpha: number): number {
-    return (((color.r & 0xff) << 24) | ((color.g & 0xff) << 16) | ((color.b & 0xff) << 8) | Math.round(alpha * 255)) >>> 0;
+    return (((color.r & 0xff) << 24) | ((gOrZero(color)) << 16) | ((color.b & 0xff) << 8) | Math.round(alpha * 255)) >>> 0;
+}
+
+function gOrZero(color: JsonObject): number {
+    return color.g & 0xff;
 }
 
 const upgradeV1ToV2: Upgrade = data => ({
@@ -58,7 +69,7 @@ const upgradeV1ToV2: Upgrade = data => ({
     })),
 });
 
-const upgradeV2ToV3: Upgrade = (data, chipScale) => {
+const upgradeV2ToV3: Upgrade = (data, { chipScale }) => {
     if (!chipScale || !Number.isFinite(chipScale.mmPerPixel) || !(chipScale.mmPerPixel > 0)) {
         throw new Error("Missing chipScale when upgrading annotation data from v2 to v3");
     }
@@ -90,16 +101,84 @@ const upgradeV2ToV3: Upgrade = (data, chipScale) => {
     };
 };
 
+function normalizeChipEntry(entry: unknown): AnnotationChipInstance | null {
+    if (typeof entry === "string") {
+        const chip = entry.trim();
+        return chip ? { chip, x: 0, y: 0, rotation: 0 } : null;
+    }
+    if (!entry || typeof entry !== "object") return null;
+    const obj = entry as JsonObject;
+    const rawChip = typeof obj.chip === "string" ? obj.chip : (typeof obj.chipName === "string" ? obj.chipName : "");
+    const chip = rawChip.trim();
+    if (!chip) return null;
+    const rawRot = typeof obj.rotation === "number" && Number.isFinite(obj.rotation) ? Math.round(obj.rotation) : 0;
+    const rotation = (((rawRot % 4) + 4) % 4) as QuarterTurn;
+    const instance: AnnotationChipInstance = {
+        chip,
+        x: typeof obj.x === "number" && Number.isFinite(obj.x) ? obj.x : 0,
+        y: typeof obj.y === "number" && Number.isFinite(obj.y) ? obj.y : 0,
+        rotation,
+    };
+    if (typeof obj.w === "number" && Number.isFinite(obj.w) && obj.w > 0) instance.w = obj.w;
+    if (typeof obj.h === "number" && Number.isFinite(obj.h) && obj.h > 0) instance.h = obj.h;
+    return instance;
+}
+
+const upgradeV3ToV4: Upgrade = (data, { chipScale, chipName }) => {
+    let chips: AnnotationChipInstance[] = [];
+    if (Array.isArray(data.chips)) {
+        for (const item of data.chips) {
+            const normalized = normalizeChipEntry(item);
+            if (normalized) chips.push(normalized);
+        }
+    } else if (typeof chipName === "string" && chipName.trim()) {
+        const w = typeof data.w === "number" && Number.isFinite(data.w) && data.w > 0
+            ? data.w
+            : (chipScale && Number.isFinite(chipScale.widthMm) ? chipScale.widthMm : undefined);
+        const h = typeof data.h === "number" && Number.isFinite(data.h) && data.h > 0
+            ? data.h
+            : (chipScale && Number.isFinite(chipScale.heightMm) ? chipScale.heightMm : undefined);
+        const instance: AnnotationChipInstance = { chip: chipName.trim(), x: 0, y: 0, rotation: 0 };
+        if (w !== undefined) instance.w = w;
+        if (h !== undefined) instance.h = h;
+        chips = [instance];
+    }
+
+    const upgraded: JsonObject = {
+        version: 4,
+        chips,
+        polylines: data.polylines || [],
+        texts: data.texts || [],
+    };
+    if (data.camera && typeof data.camera === "object") {
+        upgraded.camera = data.camera;
+    }
+    return upgraded;
+};
+
 const upgrades: { [version: number]: Upgrade } = {
     1: upgradeV1ToV2,
     2: upgradeV2ToV3,
+    3: upgradeV3ToV4,
 };
 
-export function upgradeAnnotationData(input: unknown, chipScale?: ChipScale): AnnotationData {
+function resolveContext(scaleOrContext?: ChipScale | AnnotationUpgradeContext): AnnotationUpgradeContext {
+    if (!scaleOrContext) return {};
+    if ("mmPerPixel" in scaleOrContext) {
+        return { chipScale: scaleOrContext };
+    }
+    return scaleOrContext;
+}
+
+export function upgradeAnnotationData(
+    input: unknown,
+    scaleOrContext?: ChipScale | AnnotationUpgradeContext,
+): AnnotationData {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
         throw new Error("Invalid annotation JSON");
     }
 
+    const context = resolveContext(scaleOrContext);
     let data = input as JsonObject;
     let version = typeof data.version === "number" ? data.version : 1;
     if (!Number.isInteger(version) || version < 1) {
@@ -112,7 +191,7 @@ export function upgradeAnnotationData(input: unknown, chipScale?: ChipScale): An
     while (version < ANNOTATION_DATA_VERSION) {
         const upgrade = upgrades[version];
         if (!upgrade) throw new Error(`Missing annotation JSON upgrade: ${version}`);
-        data = upgrade(data, chipScale);
+        data = upgrade(data, context);
         version = data.version;
     }
 

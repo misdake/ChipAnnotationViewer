@@ -229,7 +229,16 @@ class App {
     }
 
     private getNewAnnotationData(): AnnotationData {
-        if (!this.isScratchDocument()) return AnnotationData.dummy();
+        const activeNode = canvas.getActiveNode();
+        const chips = activeNode ? [{
+            chip: activeNode.chip.name,
+            x: 0,
+            y: 0,
+            rotation: 0 as const,
+            w: activeNode.chipScale.widthMm,
+            h: activeNode.chipScale.heightMm,
+        }] : [];
+        if (!this.isScratchDocument()) return AnnotationData.dummy(chips);
         this.cancelIncompleteCreation();
         return canvas.save();
     }
@@ -797,7 +806,10 @@ function ctrlV() {
                 version: c.dataVersion,
                 polylines: c.polylines,
                 texts: c.texts,
-            }, activeNode ? activeNode.chipScale : undefined);
+            }, {
+                chipScale: activeNode ? activeNode.chipScale : undefined,
+                chipName: activeNode ? activeNode.chip.name : undefined,
+            });
             let newDrawables: Drawable[] = [];
 
             for (let polyline of data.polylines) {

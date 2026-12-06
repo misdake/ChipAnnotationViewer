@@ -12,6 +12,7 @@ export type RecentUpdateEvent = {
     kind: 'chip' | 'annotation-create' | 'annotation-update' | 'comment';
     time: number;
     chip: string;
+    chips?: string[];
     chipDisplay?: string;
     aid?: number;
     title?: string;
@@ -105,14 +106,17 @@ export class ClientApi {
     static getAnnotationContent(aid: number): Promise<AnnotationContent> {
         return ClientApi.get(`${API_SERVER}/annotation/get/${aid}`);
     }
+    static getAnnotationDetail(aid: number): Promise<Annotation> {
+        return ClientApi.get(`${API_SERVER}/annotation/detail/${aid}`);
+    }
 
     //resolve a legacy GitHub issue comment id (old url param) to the imported annotation
     static getAnnotationByCommentId(commentId: number): Promise<Annotation> {
         return ClientApi.get(`${API_SERVER}/annotation/bycomment/${commentId}`);
     }
 
-    static createAnnotation(chipName: string, title: string, content: AnnotationData): Promise<Annotation> {
-        return ClientApi.post(`${API_SERVER}/annotation/create/${encodeURIComponent(chipName)}`, {title, content, version: ANNOTATION_DATA_VERSION});
+    static createAnnotation(title: string, content: AnnotationData): Promise<Annotation> {
+        return ClientApi.post(`${API_SERVER}/annotation/create`, {title, content, version: ANNOTATION_DATA_VERSION});
     }
     static updateAnnotation(aid: number, title: string, content: AnnotationData): Promise<Annotation> {
         return ClientApi.post(`${API_SERVER}/annotation/update/${aid}`, {title, content, version: ANNOTATION_DATA_VERSION});
@@ -122,16 +126,28 @@ export class ClientApi {
     }
 
     static getCommentCount(chipName: string, annotation: number): Promise<number> {
-        return ClientApi.get(`${API_SERVER}/comment/count/${encodeURIComponent(chipName)}/${annotation}`);
+        if (annotation > 0) {
+            return ClientApi.get(`${API_SERVER}/comment/annotation/count/${annotation}`);
+        }
+        return ClientApi.get(`${API_SERVER}/comment/count/${encodeURIComponent(chipName)}/0`);
     }
     static openCommentEvents(chipName: string, annotation: number): EventSource {
-        return new EventSource(`${API_SERVER}/comment/events/${encodeURIComponent(chipName)}/${annotation}`, {withCredentials: true});
+        if (annotation > 0) {
+            return new EventSource(`${API_SERVER}/comment/annotation/events/${annotation}`, {withCredentials: true});
+        }
+        return new EventSource(`${API_SERVER}/comment/events/${encodeURIComponent(chipName)}/0`, {withCredentials: true});
     }
     static listComments(chipName: string, annotation: number): Promise<Comment[]> {
-        return ClientApi.get(`${API_SERVER}/comment/list/${encodeURIComponent(chipName)}/${annotation}`);
+        if (annotation > 0) {
+            return ClientApi.get(`${API_SERVER}/comment/annotation/list/${annotation}`);
+        }
+        return ClientApi.get(`${API_SERVER}/comment/list/${encodeURIComponent(chipName)}/0`);
     }
     static createComment(chipName: string, annotation: number, content: string): Promise<Comment> {
-        return ClientApi.post(`${API_SERVER}/comment/create/${encodeURIComponent(chipName)}/${annotation}`, {content});
+        if (annotation > 0) {
+            return ClientApi.post(`${API_SERVER}/comment/annotation/create/${annotation}`, {content});
+        }
+        return ClientApi.post(`${API_SERVER}/comment/create/${encodeURIComponent(chipName)}/0`, {content});
     }
     static deleteComment(cid: number): Promise<boolean> {
         return ClientApi.post(`${API_SERVER}/comment/delete/${cid}`, {});

@@ -1,1 +1,1 @@
-export const ANNOTATION_DATA_VERSION = 3;
+export const ANNOTATION_DATA_VERSION = 4;

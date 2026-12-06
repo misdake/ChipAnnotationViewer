@@ -71,9 +71,14 @@ export class ChipNode implements ViewportBoundsItem {
     }
 
     public saveData(): AnnotationData {
-        const data = AnnotationData.dummy();
-        data.w = this.chipScale.widthMm;
-        data.h = this.chipScale.heightMm;
+        const data = AnnotationData.dummy([{
+            chip: this.chip.name,
+            x: 0,
+            y: 0,
+            rotation: 0,
+            w: this.chipScale.widthMm,
+            h: this.chipScale.heightMm,
+        }]);
         for (const polyline of this.polylines) {
             data.polylines.push(polyline.pack());
         }

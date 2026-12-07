@@ -80,8 +80,16 @@ function syncRenderOptionsForMode() {
 
 function syncModeUi() {
     const inChipMode = isEditingEnabled && workspaceMode === "chip";
+    const toolRail = document.getElementById("toolRail");
+    if (toolRail) {
+        toolRail.classList.toggle("mode-chip", inChipMode);
+        toolRail.classList.toggle("mode-annotate", isEditingEnabled && !inChipMode);
+    }
     const modeTabs = document.getElementById("modeTabs");
     if (modeTabs) modeTabs.hidden = !isEditingEnabled;
+
+    const toolsRailLabel = document.getElementById("toolsRailLabel");
+    if (toolsRailLabel) toolsRailLabel.hidden = isEditingEnabled;
 
     const annotateTab = document.getElementById("buttonModeAnnotate");
     const chipTab = document.getElementById("buttonModeChip");
@@ -110,6 +118,8 @@ function syncModeUi() {
         toggleAnnotationsButton.title = hideAnnotationsInChipMode
             ? "Show annotations while editing chip"
             : "Hide annotations while editing chip";
+        const label = document.getElementById("toggleAnnotationsLabel");
+        if (label) label.textContent = hideAnnotationsInChipMode ? "Hidden" : "Shown";
     }
 
     const selectButton = document.getElementById("buttonSelect") as HTMLButtonElement;

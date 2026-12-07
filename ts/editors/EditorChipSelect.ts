@@ -144,7 +144,7 @@ export class EditorChipSelect extends Editor {
         renderer.setColor("rgba(0, 0, 0, 0.55)");
         renderer.drawRect(minX, minY, maxX, maxY, false, true, Renderer.cssPx(4));
 
-        renderer.setColor("rgba(56, 189, 248, 0.95)");
+        renderer.setColor("rgba(34, 211, 238, 0.95)");
         renderer.drawRect(minX, minY, maxX, maxY, false, true, Renderer.cssPx(2));
 
         const handleHalf = Renderer.cssPx(3);
@@ -155,7 +155,7 @@ export class EditorChipSelect extends Editor {
             [minX, maxY],
         ];
         for (const [cx, cy] of corners) {
-            renderer.setColor("rgba(56, 189, 248, 1)");
+            renderer.setColor("rgba(34, 211, 238, 1)");
             renderer.drawRect(cx - handleHalf, cy - handleHalf, cx + handleHalf, cy + handleHalf, true, false);
             renderer.setColor("rgba(15, 23, 42, 0.95)");
             renderer.drawRect(cx - handleHalf, cy - handleHalf, cx + handleHalf, cy + handleHalf, false, true, Renderer.cssLineWidth());

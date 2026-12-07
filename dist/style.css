@@ -1145,7 +1145,7 @@ input.linkUrlInput {
 /* Professional editor workspace ------------------------------------------------ */
 :root {
     --editor-top: 45px;
-    --editor-tools: 96px;
+    --editor-tools: 80px;
     --editor-inspector: 294px;
     --editor-status: 30px;
     --panel-0: #0b0f16;
@@ -2465,19 +2465,36 @@ button.advanced-chip-row.selected {
     bottom: auto;
     left: 0;
     width: var(--editor-tools);
-    padding: 6px 6px 5px;
+    padding: 0;
+    overflow: hidden;
     border: 1px solid var(--line-strong);
     border-radius: 0 0 9px 0;
     background: rgba(14, 25, 43, .68);
+    transition: border-color .15s ease, background-color .15s ease;
+}
+
+#toolRail.mode-annotate {
+    border-color: rgba(79, 140, 255, .42);
+    background: rgba(14, 25, 43, .72);
+}
+
+#toolRail.mode-chip {
+    border-color: rgba(34, 211, 238, .48);
+    background: rgba(11, 30, 44, .76);
+}
+
+.rail-body {
+    padding: 6px 5px 5px;
 }
 
 .mode-tabs {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    margin-bottom: 7px;
-    padding-bottom: 7px;
-    border-bottom: 1px solid var(--line);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
 }
 
 .mode-tabs[hidden] {
@@ -2486,27 +2503,45 @@ button.advanced-chip-row.selected {
 
 .mode-tab {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: flex-start;
-    gap: 6px;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
     width: 100%;
-    height: 27px;
-    padding: 0 7px;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--ink-muted);
+    height: 38px;
+    padding: 3px 2px 2px;
+    border: none;
+    border-top: 3px solid transparent;
+    border-bottom: 1px solid var(--line-strong);
+    border-radius: 0;
+    background: rgba(5, 9, 16, .74);
+    color: rgba(137, 149, 168, .68);
     font: inherit;
-    font-size: 11px;
+    font-size: 9.5px;
     font-weight: 600;
-    letter-spacing: .01em;
+    line-height: 1.1;
+    white-space: nowrap;
     cursor: pointer;
     box-sizing: border-box;
+    transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+
+#buttonModeChip:not(.active) {
+    box-shadow: inset -2px -2px 5px rgba(0, 0, 0, .35);
+}
+
+#buttonModeAnnotate:not(.active) {
+    box-shadow: inset 2px -2px 5px rgba(0, 0, 0, .35);
+}
+
+.mode-tab + .mode-tab {
+    border-left: 1px solid var(--line-strong);
 }
 
 .mode-tab svg {
-    width: 13px;
-    height: 13px;
+    width: 14px;
+    height: 14px;
     flex: 0 0 auto;
     fill: none;
     stroke: currentColor;
@@ -2515,20 +2550,36 @@ button.advanced-chip-row.selected {
     stroke-linejoin: round;
 }
 
-.mode-tab:hover {
-    border-color: var(--line);
-    background: var(--panel-2);
+.mode-tab:hover:not(.active) {
+    background: rgba(15, 23, 42, .56);
     color: var(--ink);
 }
 
 .mode-tab.active {
-    border-color: rgba(79, 140, 255, .7);
-    background: rgba(79, 140, 255, .2);
-    color: #9dc0ff;
+    border-bottom-color: transparent;
+    box-shadow: none;
+}
+
+#buttonModeChip.active {
+    border-top-color: #22d3ee;
+    background: linear-gradient(180deg, rgba(34, 211, 238, .22) 0%, rgba(34, 211, 238, 0) 100%);
+    color: #67e8f9;
+}
+
+#buttonModeAnnotate.active {
+    border-top-color: #4f8cff;
+    background: linear-gradient(180deg, rgba(79, 140, 255, .24) 0%, rgba(79, 140, 255, 0) 100%);
+    color: #b9d4ff;
+}
+
+#toolRail.mode-chip .tool-button.active {
+    border-color: rgba(34, 211, 238, .65);
+    background: rgba(34, 211, 238, .15);
+    color: #67e8f9;
 }
 
 .rail-label {
-    margin-bottom: 4px;
+    margin-bottom: 5px;
     text-align: center;
 }
 
@@ -2547,8 +2598,8 @@ button.advanced-chip-row.selected {
     position: relative;
     display: grid;
     place-items: center;
-    width: 37px;
-    height: 36px;
+    width: 100%;
+    height: 32px;
     margin: 0;
     border: 1px solid transparent;
     border-radius: 6px;
@@ -2558,8 +2609,8 @@ button.advanced-chip-row.selected {
 }
 
 .tool-button svg {
-    width: 16px;
-    height: 16px;
+    width: 15px;
+    height: 15px;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.7;
@@ -2601,32 +2652,59 @@ button.advanced-chip-row.selected {
 
 .rail-toggle-button {
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 5px;
+    gap: 3px;
     width: 100%;
-    height: 30px;
-    padding: 0 6px;
+    height: auto;
+    padding: 5px 4px;
     border: 1px solid var(--line);
     border-radius: 6px;
     background: var(--panel-2);
     color: var(--ink-muted);
     font: inherit;
-    font-size: 11px;
-    font-weight: 500;
     cursor: pointer;
     box-sizing: border-box;
 }
 
+.rail-toggle-title {
+    font-size: 9px;
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: .02em;
+    opacity: .82;
+    white-space: nowrap;
+}
+
+.rail-toggle-state {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.1;
+    white-space: nowrap;
+}
+
 .rail-toggle-button svg {
-    width: 14px;
-    height: 14px;
+    width: 12px;
+    height: 12px;
     flex: 0 0 auto;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
+}
+
+.rail-toggle-button.active .icon-visible {
+    display: none;
+}
+
+.rail-toggle-button:not(.active) .icon-hidden {
+    display: none;
 }
 
 .rail-toggle-button:hover {

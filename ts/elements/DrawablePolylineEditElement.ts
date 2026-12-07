@@ -1,5 +1,5 @@
 import { customElement, html, LitElement, property, TemplateResult } from "lit-element";
-import { DrawablePolyline } from "../editable/DrawablePolyline";
+import { DrawablePolyline, syncMaskPolylineStyle } from "../editable/DrawablePolyline";
 import { DrawableText } from "../editable/DrawableText";
 import { Canvas } from "../Canvas";
 import { Renderer } from "../Renderer";
@@ -32,6 +32,12 @@ export class PolylineEdit extends LitElement {
     showMeasurement: boolean = true;
     @property({ type: Boolean })
     measurementOnly: boolean = false;
+    @property({ type: Boolean })
+    maskMode: boolean = false;
+    @property()
+    ownerChipName: string = "";
+    @property()
+    onBackToChip?: () => void;
     @property()
     extraActions: TemplateResult;
 
@@ -44,19 +50,19 @@ export class PolylineEdit extends LitElement {
     private fillChangedByUser = false;
 
     deletePolyline() {
-        annotationHistory.removeDrawables(this.canvas, this.polylines, "polyline.delete");
+        annotationHistory.removeDrawables(this.canvas, this.polylines, this.maskMode ? "mask.delete" : "polyline.delete");
     }
 
     confirmDeletePolyline() {
-        const target = this.polylines.length === 1 ? "this polyline" : `${this.polylines.length} polylines`;
-        DeleteConfirmation.confirm(target).then(confirmed => {
+        const noun = this.maskMode ? (this.polylines.length === 1 ? "this mask" : `${this.polylines.length} masks`) : (this.polylines.length === 1 ? "this polyline" : `${this.polylines.length} polylines`);
+        DeleteConfirmation.confirm(noun).then(confirmed => {
             if (confirmed) this.deletePolyline();
         });
     }
 
     copyPolyline() {
         const offset = this.canvas.getActiveProjection().sizeToLocal(Renderer.cssPx(20));
-        annotationHistory.cloneDrawables(this.canvas, this.polylines, offset, offset, "polyline.clone");
+        annotationHistory.cloneDrawables(this.canvas, this.polylines, offset, offset, this.maskMode ? "mask.clone" : "polyline.clone");
     }
 
     @property()
@@ -129,38 +135,18 @@ export class PolylineEdit extends LitElement {
         return { x: aabb.centerX, y: aabb.centerY };
     }
 
-    rotateCCW() {
+    private transformSelection(kind: "rotateCCW" | "rotateCW" | "flipX" | "flipY") {
         const center = this.getSelectionCenter();
         if (!center) return;
-        annotationHistory.mutateDrawables(this.canvas, this.getTransformTargets(), "selection.rotateCCW", (items) => {
-            for (const item of items as (DrawablePolyline | DrawableText)[]) item.rotateCCW(center.x, center.y);
+        annotationHistory.mutateDrawables(this.canvas, this.getTransformTargets(), `selection.${kind}`, (items) => {
+            transformDrawablesScreenAligned(this.canvas, items as (DrawablePolyline | DrawableText)[], kind, center.x, center.y);
         });
     }
-    rotateCW() {
-        const center = this.getSelectionCenter();
-        if (!center) return;
-        annotationHistory.mutateDrawables(this.canvas, this.getTransformTargets(), "selection.rotateCW", (items) => {
-            for (const item of items as (DrawablePolyline | DrawableText)[]) item.rotateCW(center.x, center.y);
-        });
-    }
-    flipX() {
-        const center = this.getSelectionCenter();
-        if (!center) return;
-        annotationHistory.mutateDrawables(this.canvas, this.getTransformTargets(), "selection.flipX", (items) => {
-            for (const item of items as (DrawablePolyline | DrawableText)[]) {
-                item.flipX(center.x);
-            }
-        });
-    }
-    flipY() {
-        const center = this.getSelectionCenter();
-        if (!center) return;
-        annotationHistory.mutateDrawables(this.canvas, this.getTransformTargets(), "selection.flipY", (items) => {
-            for (const item of items as (DrawablePolyline | DrawableText)[]) {
-                item.flipY(center.y);
-            }
-        });
-    }
+
+    rotateCCW() { this.transformSelection("rotateCCW"); }
+    rotateCW() { this.transformSelection("rotateCW"); }
+    flipX() { this.transformSelection("flipX"); }
+    flipY() { this.transformSelection("flipY"); }
 
     private getFillState(): TriState {
         return getTriState(this.polylines, p => p.style.fill);
@@ -202,6 +188,18 @@ export class PolylineEdit extends LitElement {
         });
         this.requestUpdate();
     };
+    private getMaskEnabledState(): TriState {
+        return getTriState(this.polylines, p => p.maskEnabled);
+    }
+    private onMaskEnabledChange = (enabled: boolean) => {
+        annotationHistory.mutateDrawables(this.canvas, this.polylines, "mask.enabled", (items) => {
+            for (const polyline of items as DrawablePolyline[]) {
+                polyline.maskEnabled = enabled;
+                syncMaskPolylineStyle(polyline);
+            }
+        });
+        this.requestUpdate();
+    };
     private onSizeInput = (options: { screen?: number; canvas?: number }) => {
         annotationHistory.mutateDrawables(this.canvas, this.polylines, "polyline.size", (items) => {
             for (const polyline of items as DrawablePolyline[]) {
@@ -234,14 +232,20 @@ export class PolylineEdit extends LitElement {
         const fillState = this.getFillState();
         const strokeVisible = strokeState !== "none";
         const fillVisible = fillState !== "none";
+        const deleteTitle = this.maskMode ? "Delete Mask" : "Delete Polyline";
+        const cloneTitle = this.maskMode ? "Clone Mask" : "Clone Polyline";
         const actionButtons = this.showActions
             ? html`
-                <button class="iconButton deleteIconButton" @click=${() => this.confirmDeletePolyline()} title="Delete Polyline" aria-label="Delete Polyline">${deleteIcon}</button>
-                <button class="iconButton" @click=${() => this.copyPolyline()} title="Clone Polyline" aria-label="Clone Polyline">${cloneIcon}</button>
+                <button class="iconButton deleteIconButton" @click=${() => this.confirmDeletePolyline()} title=${deleteTitle} aria-label=${deleteTitle}>${deleteIcon}</button>
+                <button class="iconButton" @click=${() => this.copyPolyline()} title=${cloneTitle} aria-label=${cloneTitle}>${cloneIcon}</button>
             `
             : html``;
 
+        const breadcrumb = this.maskMode && this.ownerChipName
+            ? html`<button class="maskOwnerBreadcrumb" type="button" @click=${() => this.onBackToChip?.()} title="Return to chip properties">← Chip: ${this.ownerChipName}</button>`
+            : html``;
         return html`
+            ${breadcrumb}
             ${this.showActions || this.showTransformActions || this.extraActions ? html`<div class="toolButtonRow">
                 ${actionButtons}
                 ${this.showTransformActions ? html`
@@ -256,7 +260,19 @@ export class PolylineEdit extends LitElement {
                 <span>${this.measurementLabel}</span>
                 <strong id="polylineTextArea">${this.measurementValue}</strong>
             </div>` : html``}
-
+            ${this.maskMode ? html`
+                <div class="editorConfigSection">
+                    <div class="configColorHeader">
+                        <span class="configColorPrimary editorConfigTitle">
+                            <tristate-checkbox
+                                .state="${this.getMaskEnabledState()}"
+                                label="Enabled"
+                                .onChange="${(state: "none" | "all") => this.onMaskEnabledChange(state === "all")}"
+                            ></tristate-checkbox>
+                        </span>
+                    </div>
+                </div>
+            ` : html`
             <div class="editorConfigSection${strokeVisible ? "" : " collapsed"}${this.strokeChangedByUser ? "" : " noAnimation"}">
                 <div class="configColorHeader">
                     <span class="configColorPrimary editorConfigTitle">
@@ -320,11 +336,48 @@ export class PolylineEdit extends LitElement {
             }}
                 ></coloralpha-element>
             </div>
+            `}
 
         `;
     }
 
     createRenderRoot() {
         return this;
+    }
+}
+
+export function transformDrawablesScreenAligned(
+    canvas: Canvas,
+    items: (DrawablePolyline | DrawableText)[],
+    kind: "rotateCCW" | "rotateCW" | "flipX" | "flipY",
+    centerX: number,
+    centerY: number,
+): void {
+    for (const item of items) {
+        if (item instanceof DrawablePolyline && item.isMask) {
+            const owner = (item.maskOwnerId ? canvas.findNodeById(item.maskOwnerId) : null) || canvas.getActiveNode();
+            if (owner) {
+                const rotOdd = (owner.transform.rotation & 1) === 1;
+                const flipped = !!owner.transform.flipX;
+                if (kind === "rotateCCW") {
+                    if (flipped) item.rotateCW(centerX, centerY);
+                    else item.rotateCCW(centerX, centerY);
+                } else if (kind === "rotateCW") {
+                    if (flipped) item.rotateCCW(centerX, centerY);
+                    else item.rotateCW(centerX, centerY);
+                } else if (kind === "flipX") {
+                    if (rotOdd) item.flipY(centerY);
+                    else item.flipX(centerX);
+                } else {
+                    if (rotOdd) item.flipX(centerX);
+                    else item.flipY(centerY);
+                }
+                continue;
+            }
+        }
+        if (kind === "rotateCCW") item.rotateCCW(centerX, centerY);
+        else if (kind === "rotateCW") item.rotateCW(centerX, centerY);
+        else if (kind === "flipX") item.flipX(centerX);
+        else item.flipY(centerY);
     }
 }

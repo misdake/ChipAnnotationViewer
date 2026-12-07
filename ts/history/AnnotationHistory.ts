@@ -1,7 +1,7 @@
 import { Canvas } from "../Canvas";
-import { AnnotationCameraRect } from "../data/Annotation";
+import { AnnotationCameraRect, AnnotationMask } from "../data/Annotation";
 import { Drawable } from "../editable/Drawable";
-import { DrawablePolyline, DrawablePolylinePack, Point } from "../editable/DrawablePolyline";
+import { createMaskPolyline, DrawablePolyline, DrawablePolylinePack, Point, syncMaskPolylineStyle } from "../editable/DrawablePolyline";
 import { DrawableText, DrawableTextPack } from "../editable/DrawableText";
 import { EditableRectTarget } from "../editors/EditorRectEdit";
 import { cloneWorldRect } from "../editors/RectGeometry";
@@ -13,14 +13,15 @@ import { Size } from "../util/Size";
 import { HistoryTimeline } from "./HistoryTimeline";
 import { reconcileEntities } from "./EntityReconciler";
 
-type EntityKind = "polyline" | "text";
+type EntityKind = "polyline" | "text" | "mask";
 export type HistoryDrawable = DrawablePolyline | DrawableText;
 
 export interface EntitySnapshot {
     kind: EntityKind;
     id: number;
     index: number;
-    value: DrawablePolylinePack | DrawableTextPack;
+    ownerId?: string;
+    value: DrawablePolylinePack | DrawableTextPack | AnnotationMask;
 }
 
 export interface SelectionSnapshotItem {
@@ -127,6 +128,7 @@ export class AnnotationHistory {
             throw error;
         }
         const after = this.captureByKeys(canvas, before.entities.map(entityKey), this.captureSelection());
+        canvas.env.scene?.syncMaskFitBounds();
         canvas.requestRender();
         return this.record(kind, before, after, mergeKey);
     }
@@ -156,6 +158,7 @@ export class AnnotationHistory {
         const after = this.captureByKeys(canvas, Array.from(transaction.keys), this.captureSelection());
         transaction.active = false;
         this.activeTransaction = null;
+        canvas.env.scene?.syncMaskFitBounds();
         return this.record(transaction.kind, transaction.before, after, transaction.mergeKey);
     }
 
@@ -213,11 +216,16 @@ export class AnnotationHistory {
         const supported = requireHistoryDrawables(drawables);
         const before: EntityChangeSet = { entities: [], selection: this.captureSelection() };
         for (const drawable of supported) {
-            if (drawable instanceof DrawablePolyline) canvas.env.addPolyline(drawable);
-            else canvas.env.addText(drawable);
+            if (drawable instanceof DrawablePolyline) {
+                if (drawable.isMask) canvas.env.addMask(drawable);
+                else canvas.env.addPolyline(drawable);
+            } else {
+                canvas.env.addText(drawable);
+            }
         }
         this.selectDrawables(supported);
         const after = this.capture(canvas, supported);
+        canvas.env.scene?.syncMaskFitBounds();
         canvas.requestRender();
         this.record(kind, before, after);
     }
@@ -228,10 +236,15 @@ export class AnnotationHistory {
         const before = this.capture(canvas, supported);
         Selection.deselectAny();
         for (const drawable of supported) {
-            if (drawable instanceof DrawablePolyline) canvas.env.removePolyline(drawable);
-            else canvas.env.removeText(drawable);
+            if (drawable instanceof DrawablePolyline) {
+                if (drawable.isMask) canvas.env.removeMask(drawable);
+                else canvas.env.removePolyline(drawable);
+            } else {
+                canvas.env.removeText(drawable);
+            }
         }
         const after: EntityChangeSet = { entities: [], selection: this.captureSelection() };
+        canvas.env.scene?.syncMaskFitBounds();
         canvas.requestRender();
         this.record(kind, before, after);
     }
@@ -264,6 +277,7 @@ export class AnnotationHistory {
         this.commitActive(canvas);
         const before: EntityChangeSet = { entities: [], selection: emptySelection() };
         const after = this.capture(canvas, drawables);
+        canvas.env.scene?.syncMaskFitBounds();
         this.record(kind, before, after);
     }
 
@@ -422,6 +436,24 @@ export class AnnotationHistory {
             new DrawablePolyline(clonePolylinePack(snapshot.value as DrawablePolylinePack), snapshot.id));
         restoreKind(canvas.env.texts, target.entities, "text", keys, snapshot =>
             new DrawableText(cloneTextPack(snapshot.value as DrawableTextPack), snapshot.id));
+        for (const node of canvas.getNodes()) {
+            const nodeSnaps = target.entities.filter(s => s.kind === "mask" && s.ownerId === node.id);
+            const nodeIds = new Set<number>();
+            for (const m of node.masks) nodeIds.add(m.historyId);
+            for (const s of nodeSnaps) nodeIds.add(s.id);
+            const nodeKeys = keys.filter(k => k.startsWith("mask:") && nodeIds.has(Number(k.slice(5))));
+            if (nodeKeys.length > 0 || nodeSnaps.length > 0) {
+                restoreKind(node.masks, nodeSnaps, "mask", nodeKeys, snapshot => {
+                    const mask = snapshot.value as AnnotationMask;
+                    return createMaskPolyline(
+                        (mask.points || []).map(pt => new Point(pt.x, pt.y)),
+                        mask.enabled !== false,
+                        snapshot.ownerId || node.id,
+                        snapshot.id,
+                    );
+                });
+            }
+        }
         if (target.chips && target.chips.length > 0) {
             for (const snap of target.chips) {
                 const node = canvas.findNodeById(snap.id) || canvas.getActiveNode();
@@ -433,6 +465,7 @@ export class AnnotationHistory {
         if ("camera" in target) {
             canvas.setCameraRect(target.camera ? cloneWorldRect(target.camera) : null);
         }
+        canvas.env.scene?.syncMaskFitBounds();
         this.restoreSelection(canvas, target.selection);
         canvas.requestRender();
     }
@@ -447,7 +480,8 @@ export class AnnotationHistory {
             return { type: SelectType.CHIP, items: [], chipId: (selected.item as ChipNode).id };
         }
         if (selected.type === SelectType.POLYLINE || selected.type === SelectType.POLYLINE_CREATE) {
-            return selectionForSingle("polyline", (selected.item as DrawablePolyline).historyId);
+            const poly = selected.item as DrawablePolyline;
+            return selectionForSingle(poly.isMask ? "mask" : "polyline", poly.historyId);
         }
         if (selected.type === SelectType.TEXT || selected.type === SelectType.TEXT_CREATE) {
             return selectionForSingle("text", (selected.item as DrawableText).historyId);
@@ -472,6 +506,10 @@ export class AnnotationHistory {
             return;
         }
         const items = snapshot.items.map(item => findDrawable(canvas, `${item.kind}:${item.id}`)).filter(item => !!item);
+        if (items.length > 0 && items[0] instanceof DrawablePolyline && items[0].isMask) {
+            const owner = findMaskOwnerNode(canvas, items[0]);
+            if (owner) canvas.setActiveNode(owner);
+        }
         if (snapshot.type === SelectType.MULTIPLE && items.length > 1) Selection.select(SelectType.MULTIPLE, items);
         else if (items.length === 1 && items[0] instanceof DrawablePolyline) Selection.select(SelectType.POLYLINE, items[0]);
         else if (items.length === 1 && items[0] instanceof DrawableText) Selection.select(SelectType.TEXT, items[0]);
@@ -530,8 +568,33 @@ function captureChip(node: ChipNode): ChipTransformSnapshot {
     };
 }
 
+function cloneMaskSnapshot(mask: DrawablePolyline): AnnotationMask {
+    return {
+        points: mask.getPoints().map(pt => ({ x: pt.x, y: pt.y })),
+        enabled: mask.maskEnabled !== false,
+    };
+}
+
+function findMaskOwnerNode(canvas: Canvas, mask: DrawablePolyline): ChipNode | null {
+    if (!canvas || !mask) return null;
+    if (mask.maskOwnerId) {
+        const byId = canvas.findNodeById(mask.maskOwnerId);
+        if (byId && byId.masks.indexOf(mask) >= 0) return byId;
+    }
+    for (const node of canvas.getNodes()) {
+        if (node.masks.indexOf(mask) >= 0) return node;
+    }
+    return null;
+}
+
 function captureEntity(canvas: Canvas, drawable: HistoryDrawable): EntitySnapshot {
     if (drawable instanceof DrawablePolyline) {
+        if (drawable.isMask) {
+            const owner = findMaskOwnerNode(canvas, drawable);
+            const index = owner ? owner.masks.indexOf(drawable) : -1;
+            if (!owner || index < 0) throw new Error("Cannot capture a mask outside the canvas");
+            return { kind: "mask", id: drawable.historyId, index, ownerId: owner.id, value: cloneMaskSnapshot(drawable) };
+        }
         const index = canvas.env.polylines.indexOf(drawable);
         if (index < 0) throw new Error("Cannot capture a polyline outside the canvas");
         return { kind: "polyline", id: drawable.historyId, index, value: clonePolylinePack(drawable.pack()) };
@@ -553,8 +616,20 @@ function restoreKind<T extends HistoryDrawable>(
         item => item.historyId,
         create,
         (item, snapshot) => {
-            if (item instanceof DrawablePolyline) item.applyPack(clonePolylinePack(snapshot.value as DrawablePolylinePack));
-            else item.applyPack(cloneTextPack(snapshot.value as DrawableTextPack));
+            if (item instanceof DrawablePolyline) {
+                if (item.isMask) {
+                    const mask = snapshot.value as AnnotationMask;
+                    item.maskEnabled = mask.enabled !== false;
+                    syncMaskPolylineStyle(item);
+                    const nextPack = item.pack();
+                    nextPack.points = (mask.points || []).map(pt => new Point(pt.x, pt.y));
+                    item.applyPack(nextPack);
+                } else {
+                    item.applyPack(clonePolylinePack(snapshot.value as DrawablePolylinePack));
+                }
+            } else {
+                item.applyPack(cloneTextPack(snapshot.value as DrawableTextPack));
+            }
         },
     );
 }
@@ -568,11 +643,13 @@ function emptySelection(): SelectionSnapshot {
 }
 
 function selectionForSingle(kind: EntityKind, id: number): SelectionSnapshot {
-    return { type: kind === "polyline" ? SelectType.POLYLINE : SelectType.TEXT, items: [{ kind, id }] };
+    return { type: kind === "text" ? SelectType.TEXT : SelectType.POLYLINE, items: [{ kind, id }] };
 }
 
 function selectionItem(drawable: Drawable): SelectionSnapshotItem {
-    if (drawable instanceof DrawablePolyline) return { kind: "polyline", id: drawable.historyId };
+    if (drawable instanceof DrawablePolyline) {
+        return { kind: drawable.isMask ? "mask" : "polyline", id: drawable.historyId };
+    }
     if (drawable instanceof DrawableText) return { kind: "text", id: drawable.historyId };
     return null;
 }
@@ -585,7 +662,10 @@ function requireHistoryDrawables(drawables: Drawable[]): HistoryDrawable[] {
 }
 
 function drawableKey(drawable: HistoryDrawable): string {
-    return `${drawable instanceof DrawablePolyline ? "polyline" : "text"}:${drawable.historyId}`;
+    if (drawable instanceof DrawablePolyline) {
+        return `${drawable.isMask ? "mask" : "polyline"}:${drawable.historyId}`;
+    }
+    return `text:${drawable.historyId}`;
 }
 
 function entityKey(snapshot: EntitySnapshot): string {
@@ -596,9 +676,17 @@ function findDrawable(canvas: Canvas, key: string): HistoryDrawable {
     const separator = key.indexOf(":");
     const kind = key.slice(0, separator);
     const id = Number(key.slice(separator + 1));
-    return kind === "polyline"
-        ? canvas.env.polylines.find(item => item.historyId === id)
-        : canvas.env.texts.find(item => item.historyId === id);
+    if (kind === "mask") {
+        for (const node of canvas.getNodes()) {
+            const found = node.masks.find(item => item.historyId === id);
+            if (found) return found;
+        }
+        return undefined;
+    }
+    if (kind === "polyline") {
+        return canvas.env.polylines.find(item => item.historyId === id);
+    }
+    return canvas.env.texts.find(item => item.historyId === id);
 }
 
 function sameChangeSet(a: EntityChangeSet, b: EntityChangeSet): boolean {

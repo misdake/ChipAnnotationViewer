@@ -90,7 +90,8 @@ export class EditorRectCreate extends Editor {
                 }
                 if (event.button === 2) {
                     if (started) {
-                        env.removePolyline(polyline);
+                        if (polyline.isMask) env.removeMask(polyline);
+                        else env.removePolyline(polyline);
                         selectedRef.selected = undefined;
                         Selection.deselect(SelectType.POLYLINE_CREATE);
                         thisCanvas.requestRender();
@@ -113,7 +114,7 @@ export class EditorRectCreate extends Editor {
                 dragging = false;
                 updateRectPreview(event);
                 selectedRef.selected = undefined;
-                annotationHistory.recordCreated(env.canvas, [polyline], "polyline.create.rect");
+                annotationHistory.recordCreated(env.canvas, [polyline], polyline.isMask ? "mask.create.rect" : "polyline.create.rect");
                 setTimeout(() => {
                     Selection.select(SelectType.POLYLINE, polyline);
                 });
@@ -122,7 +123,8 @@ export class EditorRectCreate extends Editor {
         };
 
         this._keyboardListener = Ui.createKeyboardListener(this.canvas, () => this.canvas.getActiveProjection(), polyline, () => {
-            env.removePolyline(polyline);
+            if (polyline.isMask) env.removeMask(polyline);
+            else env.removePolyline(polyline);
             this.selected = undefined;
             Selection.deselect(SelectType.POLYLINE_CREATE);
             env.canvas.requestRender();
@@ -131,7 +133,8 @@ export class EditorRectCreate extends Editor {
 
     exit(env: Env): void {
         if (this.selected) {
-            env.removePolyline(this.selected);
+            if (this.selected.isMask) env.removeMask(this.selected);
+            else env.removePolyline(this.selected);
             this.selected = undefined;
             Selection.deselect(SelectType.POLYLINE_CREATE);
             env.canvas.requestRender();

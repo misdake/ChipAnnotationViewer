@@ -1,7 +1,8 @@
-import type { AnnotationChipInstance, AnnotationData } from "./Annotation";
+import type { AnnotationChipInstance, AnnotationData, AnnotationMask, AnnotationMaskPoint } from "./Annotation";
 import { ANNOTATION_DATA_VERSION } from "./AnnotationVersion";
 import type { ChipScale } from "../scene/ChipScale";
-import type { QuarterTurn } from "../scene/ChipTransform";
+import { ChipTransform, QuarterTurn } from "../scene/ChipTransform";
+import { AABB } from "../util/AABB";
 
 type JsonObject = { [key: string]: any };
 
@@ -126,9 +127,68 @@ function normalizeChipEntry(entry: unknown): AnnotationChipInstance | null {
     };
     if (flipX) instance.flipX = true;
     if (obj.fixed) instance.fixed = true;
+    const masks = normalizeMaskList(obj.masks);
+    if (masks) instance.masks = masks;
     if (typeof obj.w === "number" && Number.isFinite(obj.w) && obj.w > 0) instance.w = obj.w;
     if (typeof obj.h === "number" && Number.isFinite(obj.h) && obj.h > 0) instance.h = obj.h;
     return instance;
+}
+
+function migrateTopLevelMasks(
+    chips: AnnotationChipInstance[],
+    rawTopMasks: unknown,
+    chipScale?: ChipScale,
+): void {
+    const topMasks = normalizeMaskList(rawTopMasks);
+    if (!topMasks || chips.length === 0 || (chips[0].masks && chips[0].masks.length > 0)) return;
+    const target = chips[0];
+    const tx = new ChipTransform(target.x, target.y, 1, target.rotation, !!target.flipX);
+    const isLegacyZero = target.x === 0 && target.y === 0 && (target.rotation !== 0 || !!target.flipX);
+    if (isLegacyZero) {
+        const w = target.w || (chipScale && Number.isFinite(chipScale.widthMm) ? chipScale.widthMm : undefined);
+        const h = target.h || (chipScale && Number.isFinite(chipScale.heightMm) ? chipScale.heightMm : undefined);
+        if (w && h) {
+            tx.alignLocalAABBTopLeftTo(new AABB(0, 0, w, h), 0, 0);
+        }
+    }
+    target.masks = topMasks.map(mask => {
+        const entry: AnnotationMask = {
+            points: mask.points.map(pt => tx.worldToLocal(pt.x, pt.y)),
+        };
+        if (mask.enabled === false) entry.enabled = false;
+        return entry;
+    });
+}
+
+function normalizeMaskEntry(entry: unknown): AnnotationMask | null {
+    if (!entry || typeof entry !== "object") return null;
+    const obj = entry as JsonObject;
+    if (!Array.isArray(obj.points)) return null;
+    const points: AnnotationMaskPoint[] = [];
+    for (const pt of obj.points) {
+        if (!pt || typeof pt !== "object") continue;
+        const x = Number((pt as JsonObject).x);
+        const y = Number((pt as JsonObject).y);
+        if (Number.isFinite(x) && Number.isFinite(y)) {
+            points.push({ x, y });
+        }
+    }
+    if (points.length < 3) return null;
+    const mask: AnnotationMask = { points };
+    if (obj.enabled === false) {
+        mask.enabled = false;
+    }
+    return mask;
+}
+
+function normalizeMaskList(masks: unknown): AnnotationMask[] | undefined {
+    if (!Array.isArray(masks)) return undefined;
+    const result: AnnotationMask[] = [];
+    for (const item of masks) {
+        const normalized = normalizeMaskEntry(item);
+        if (normalized) result.push(normalized);
+    }
+    return result.length > 0 ? result : undefined;
 }
 
 const upgradeV3ToV4: Upgrade = (data, { chipScale, chipName }) => {
@@ -160,6 +220,7 @@ const upgradeV3ToV4: Upgrade = (data, { chipScale, chipName }) => {
     if (data.camera && typeof data.camera === "object") {
         upgraded.camera = data.camera;
     }
+    migrateTopLevelMasks(chips, data.masks, chipScale);
     return upgraded;
 };
 
@@ -200,6 +261,23 @@ export function upgradeAnnotationData(
         if (!upgrade) throw new Error(`Missing annotation JSON upgrade: ${version}`);
         data = upgrade(data, context);
         version = data.version;
+    }
+
+    if (Array.isArray(data.chips) || data.masks !== undefined) {
+        const copy = { ...data };
+        if (Array.isArray(copy.chips)) {
+            const normalizedChips: AnnotationChipInstance[] = [];
+            for (const item of copy.chips) {
+                const normalized = normalizeChipEntry(item);
+                if (normalized) normalizedChips.push(normalized);
+            }
+            copy.chips = normalizedChips;
+            if (copy.masks !== undefined) {
+                migrateTopLevelMasks(normalizedChips, copy.masks, context.chipScale);
+            }
+        }
+        delete copy.masks;
+        data = copy;
     }
 
     return data as AnnotationData;

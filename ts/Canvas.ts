@@ -195,6 +195,12 @@ export class Canvas {
     public getActiveNode(): ChipNode {
         return this.scene.getActiveNode();
     }
+    public setActiveNode(node: ChipNode): void {
+        this.scene.setActiveNode(node);
+    }
+    public getFocusedMaskNode(): ChipNode | null {
+        return this.scene.getFocusedMaskNode();
+    }
     public getActiveProjection(): Projection2D {
         return this.scene.getActiveProjection();
     }

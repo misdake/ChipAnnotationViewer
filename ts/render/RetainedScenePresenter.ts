@@ -4,6 +4,13 @@ import { DrawableText } from '../editable/DrawableText';
 import type { RenderOptions, Renderer } from '../Renderer';
 import { ChipNode } from '../scene/ChipNode';
 import { Projection2D } from '../scene/Projection2D';
+import {
+    computeEffectiveMaskBounds,
+    ensureClockwisePolygon,
+    prepareMaskPolygons,
+} from '../scene/MaskGeometry';
+import type { TileRenderOptions } from '../tile/ChipTileMap';
+import { computeChipScreenRect } from '../tile/TileGeometry';
 import { Rgba, unpackRgba } from '../util/Color';
 import { Size } from '../util/Size';
 import { PixiLayerPool } from './PixiLayerPool';
@@ -65,6 +72,35 @@ function tracePolylinePath(g: Graphics, points: readonly { x: number; y: number 
     }
 }
 
+function traceDashedPolyline(
+    g: Graphics,
+    points: readonly { x: number; y: number }[],
+    closed: boolean,
+    dashLen: number,
+    gapLen: number,
+): void {
+    const count = points.length;
+    if (count < 2) return;
+    const step = dashLen + gapLen;
+    if (!(step > 0) || !(dashLen > 0)) return;
+    const edgeCount = closed && count >= 3 ? count : count - 1;
+    for (let i = 0; i < edgeCount; i++) {
+        const a = points[i];
+        const b = points[(i + 1) % count];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len <= 1e-6) continue;
+        const ux = dx / len;
+        const uy = dy / len;
+        for (let t = 0; t < len; t += step) {
+            const tEnd = Math.min(len, t + dashLen);
+            g.moveTo(a.x + ux * t, a.y + uy * t);
+            g.lineTo(a.x + ux * tEnd, a.y + uy * tEnd);
+        }
+    }
+}
+
 function destroyPolylineView(view: PolylineView): void {
     view.container.removeFromParent();
     if (!view.fillGraphics.destroyed) view.fillGraphics.destroy();
@@ -90,26 +126,149 @@ function ensureChildOrder(parent: Container, child: Container, index: number): v
 class ChipNodeView {
     public readonly root: Container = new Container();
     public epoch: number = 0;
-    private readonly tileLayer: PixiLayerPool = new PixiLayerPool();
+    private readonly baseTileLayer: PixiLayerPool = new PixiLayerPool();
+    private readonly veilGraphics: Graphics = new Graphics();
+    private readonly maskedTileLayer: PixiLayerPool = new PixiLayerPool();
+    private readonly maskGraphics: Graphics = new Graphics();
 
     public constructor() {
-        this.root.addChild(this.tileLayer.root);
+        this.veilGraphics.visible = false;
+        this.maskedTileLayer.root.visible = false;
+        this.maskGraphics.visible = false;
+        this.root.addChild(this.baseTileLayer.root);
+        this.root.addChild(this.veilGraphics);
+        this.root.addChild(this.maskedTileLayer.root);
+        this.root.addChild(this.maskGraphics);
     }
 
     public resetTiles(): void {
-        this.tileLayer.reset();
+        this.baseTileLayer.reset();
+        this.maskedTileLayer.reset();
     }
 
-    public sync(node: ChipNode, renderer: Renderer, backend: SceneRenderBackend): void {
+    public sync(
+        node: ChipNode,
+        worldProjection: Projection2D,
+        renderer: Renderer,
+        backend: SceneRenderBackend,
+        showEditMask: boolean,
+    ): void {
+        const preparedLocalMasks = prepareMaskPolygons(node.getEnabledMaskPolygons());
+        const hasActiveMasks = preparedLocalMasks.length > 0;
         const tileMap = node.getTileMap();
+
+        if (!hasActiveMasks) {
+            this.baseTileLayer.root.mask = null;
+            this.baseTileLayer.root.alpha = 1;
+            this.veilGraphics.visible = false;
+            this.maskedTileLayer.root.visible = false;
+            this.maskedTileLayer.root.mask = null;
+            this.maskGraphics.visible = false;
+
+            const visible = worldProjection.localAABBInScreen(node.getWorldAABB());
+            this.root.visible = visible;
+            if (visible && tileMap) {
+                backend.setActiveLayer(this.baseTileLayer);
+                tileMap.render(renderer, node.tileProjection, { manageLoading: true });
+            } else {
+                tileMap?.cancelPendingLoads();
+            }
+            return;
+        }
+
+        // Build screen-space stencil mask normalized to CW winding so even Flip-X chips union cleanly on WebGL & Canvas2D.
+        const mg = this.maskGraphics;
+        mg.clear();
+        mg.position.set(0, 0);
+        mg.scale.set(1, 1);
+        mg.rotation = 0;
+        for (const poly of preparedLocalMasks) {
+            const screenPts = poly.points.map(pt => node.projection.toScreen(pt.x, pt.y));
+            const cwScreenPts = ensureClockwisePolygon(screenPts);
+            if (cwScreenPts.length >= 3) {
+                tracePolylinePath(mg, cwScreenPts, true);
+            }
+        }
+        mg.fill({ color: 0xffffff, alpha: 1 });
+        mg.visible = true;
+
+        const effectiveLocalBounds = computeEffectiveMaskBounds(node.getLocalAABB(), preparedLocalMasks);
+
+        if (!showEditMask) {
+            this.baseTileLayer.root.mask = mg;
+            this.baseTileLayer.root.alpha = 1;
+            this.veilGraphics.visible = false;
+            this.maskedTileLayer.root.visible = false;
+            this.maskedTileLayer.root.mask = null;
+
+            const effectiveWorldAABB = effectiveLocalBounds
+                ? node.transform.localAABBToWorld(effectiveLocalBounds)
+                : null;
+            const visible = !!(effectiveWorldAABB && worldProjection.localAABBInScreen(effectiveWorldAABB));
+            this.root.visible = visible;
+            if (visible && tileMap) {
+                backend.setActiveLayer(this.baseTileLayer);
+                tileMap.render(renderer, node.tileProjection, {
+                    chipScale: node.chipScale,
+                    coveragePolygons: preparedLocalMasks,
+                    effectiveLocalBounds,
+                    manageLoading: true,
+                });
+            } else {
+                tileMap?.cancelPendingLoads();
+            }
+            return;
+        }
+
+        // Edit mode (focused chip): dimmed full chip beneath + bright masked interior on top.
+        this.baseTileLayer.root.mask = null;
+        this.baseTileLayer.root.alpha = 0.9;
+        const visible = worldProjection.localAABBInScreen(node.getWorldAABB());
+        this.root.visible = visible;
+        if (!visible) {
+            this.veilGraphics.visible = false;
+            this.maskedTileLayer.root.visible = false;
+            this.maskedTileLayer.root.mask = null;
+            tileMap?.cancelPendingLoads();
+            return;
+        }
+
         if (tileMap) {
-            backend.setActiveLayer(this.tileLayer);
-            tileMap.render(renderer, node.tileProjection);
+            backend.setActiveLayer(this.baseTileLayer);
+            tileMap.render(renderer, node.tileProjection, { manageLoading: true });
+        }
+
+        const chipRect = computeChipScreenRect(node.tileProjection, node.chip.width, node.chip.height);
+        const veil = this.veilGraphics;
+        veil.clear();
+        if (chipRect.width > 0 && chipRect.height > 0) {
+            veil.rect(chipRect.left, chipRect.top, chipRect.width, chipRect.height);
+            veil.fill({ color: 0x000000, alpha: 0.62 });
+            veil.visible = true;
+        } else {
+            veil.visible = false;
+        }
+
+        this.maskedTileLayer.root.visible = true;
+        this.maskedTileLayer.root.mask = mg;
+        if (effectiveLocalBounds && tileMap) {
+            backend.setActiveLayer(this.maskedTileLayer);
+            tileMap.render(renderer, node.tileProjection, {
+                chipScale: node.chipScale,
+                coveragePolygons: preparedLocalMasks,
+                effectiveLocalBounds,
+                manageLoading: false,
+            });
         }
     }
 
     public destroy(): void {
-        this.tileLayer.destroy();
+        this.baseTileLayer.root.mask = null;
+        this.maskedTileLayer.root.mask = null;
+        this.baseTileLayer.destroy();
+        this.maskedTileLayer.destroy();
+        if (!this.veilGraphics.destroyed) this.veilGraphics.destroy();
+        if (!this.maskGraphics.destroyed) this.maskGraphics.destroy();
         this.root.removeFromParent();
         if (!this.root.destroyed) this.root.destroy({ children: true });
     }
@@ -118,6 +277,7 @@ class ChipNodeView {
 export class RetainedScenePresenter {
     public readonly root: Container = new Container();
     private readonly chipsContainer: Container = new Container();
+    private readonly maskOutlineLayer: Graphics = new Graphics();
     private readonly annotationsContainer: Container = new Container();
     private readonly polylineLayer: Container = new Container();
     private readonly textLayer: Container = new Container();
@@ -136,7 +296,9 @@ export class RetainedScenePresenter {
         this.textLayer.addChild(this.labelLayer);
         this.annotationsContainer.addChild(this.polylineLayer);
         this.annotationsContainer.addChild(this.textLayer);
+        this.maskOutlineLayer.visible = false;
         this.root.addChild(this.chipsContainer);
+        this.root.addChild(this.maskOutlineLayer);
         this.root.addChild(this.annotationsContainer);
     }
 
@@ -156,31 +318,23 @@ export class RetainedScenePresenter {
         }
         backend.flushRetiredTileTextures();
 
-        for (let i = 0; i < nodes.length; i++) {
-            const node = nodes[i];
-            let view = this.nodeViews.get(node);
-            if (!view) {
-                view = new ChipNodeView();
-                this.nodeViews.set(node, view);
-            }
-            view.epoch = epoch;
-            ensureChildOrder(this.chipsContainer, view.root, i);
+        const isMaskEditMode = !!options && options.maskDisplayMode === 'edit';
+        const focusedId = isMaskEditMode ? options.focusedMaskNodeId : null;
+        const focusedNode = focusedId ? (nodes.find(n => n.id === focusedId) || null) : null;
 
-            const visible = worldProjection.localAABBInScreen(node.getWorldAABB());
-            view.root.visible = visible;
-            if (visible) {
-                view.sync(node, renderer, backend);
-            }
+        // Bring the focused chip (including its dimmed outer area) temporarily to the front.
+        const orderedNodes = focusedNode
+            ? [...nodes.filter(n => n !== focusedNode), focusedNode]
+            : nodes;
+
+        for (let i = 0; i < orderedNodes.length; i++) {
+            const node = orderedNodes[i];
+            const view = this.getOrCreateNodeView(this.nodeViews, node, this.chipsContainer, i, epoch);
+            view.sync(node, worldProjection, renderer, backend, node === focusedNode);
         }
 
-        if (this.nodeViews.size !== nodes.length) {
-            for (const [node, view] of this.nodeViews) {
-                if (view.epoch !== epoch) {
-                    view.destroy();
-                    this.nodeViews.delete(node);
-                }
-            }
-        }
+        this.pruneStaleNodeViews(this.nodeViews, nodes.length, epoch);
+        this.syncMaskOutlines(focusedNode, backend.dpr);
 
         const alpha = options && typeof options.annotationAlpha === 'number'
             ? Math.max(0, Math.min(1, options.annotationAlpha))
@@ -195,6 +349,70 @@ export class RetainedScenePresenter {
             this.syncTexts(texts, worldProjection, renderer, backend);
         } else {
             this.pruneHiddenAnnotationViews(polylines, texts);
+        }
+    }
+
+    private getOrCreateNodeView(
+        map: Map<ChipNode, ChipNodeView>,
+        node: ChipNode,
+        parent: Container,
+        index: number,
+        epoch: number,
+    ): ChipNodeView {
+        let view = map.get(node);
+        if (!view) {
+            view = new ChipNodeView();
+            map.set(node, view);
+        }
+        view.epoch = epoch;
+        ensureChildOrder(parent, view.root, index);
+        return view;
+    }
+
+    private pruneStaleNodeViews(map: Map<ChipNode, ChipNodeView>, expectedLength: number, epoch: number): void {
+        if (map.size !== expectedLength) {
+            for (const [node, view] of map) {
+                if (view.epoch !== epoch) {
+                    view.destroy();
+                    map.delete(node);
+                }
+            }
+        }
+    }
+
+    private syncMaskOutlines(focusedNode: ChipNode | null, dpr: number): void {
+        const g = this.maskOutlineLayer;
+        g.clear();
+        if (!focusedNode || focusedNode.masks.length === 0) {
+            g.visible = false;
+            return;
+        }
+        g.visible = true;
+        const proj = focusedNode.projection;
+        for (const mask of focusedNode.masks) {
+            const pts = mask.getPoints();
+            if (pts.length < 2) continue;
+            const screenPts = pts.map(pt => proj.toScreen(pt.x, pt.y));
+            const closed = pts.length >= 3;
+            if (mask.maskEnabled) {
+                if (closed) {
+                    tracePolylinePath(g, screenPts, true);
+                    g.fill({ color: 0x34d399, alpha: 0.05 });
+                }
+                tracePolylinePath(g, screenPts, closed);
+                g.stroke({ width: 3.5 * dpr, color: 0x000000, alpha: 0.55, cap: 'round', join: 'round' });
+                tracePolylinePath(g, screenPts, closed);
+                g.stroke({ width: 2 * dpr, color: 0x34d399, alpha: 0.95, cap: 'round', join: 'round' });
+            } else {
+                if (closed) {
+                    tracePolylinePath(g, screenPts, true);
+                    g.fill({ color: 0x94a3b8, alpha: 0.05 });
+                }
+                traceDashedPolyline(g, screenPts, closed, 6 * dpr, 4 * dpr);
+                g.stroke({ width: 3 * dpr, color: 0x000000, alpha: 0.45, cap: 'round', join: 'round' });
+                traceDashedPolyline(g, screenPts, closed, 6 * dpr, 4 * dpr);
+                g.stroke({ width: 1.75 * dpr, color: 0x94a3b8, alpha: 0.9, cap: 'round', join: 'round' });
+            }
         }
     }
 
@@ -448,6 +666,7 @@ export class RetainedScenePresenter {
             view.destroy();
         }
         this.nodeViews.clear();
+        if (!this.maskOutlineLayer.destroyed) this.maskOutlineLayer.destroy();
         for (const view of this.polylineViews.values()) {
             destroyPolylineView(view);
         }

@@ -3,7 +3,7 @@ import {Canvas} from "../Canvas";
 import {Renderer, RenderOptions} from "../Renderer";
 import {Projection2D} from "../scene/Projection2D";
 import {Size} from "../util/Size";
-import {Rgba, rgbaToCss, withAlpha, withRgb} from "../util/Color";
+import {packRgba, Rgba, rgbaToCss, withAlpha, withRgb} from "../util/Color";
 import {AABB} from "../util/AABB";
 import {html, TemplateResult} from "lit-html";
 import {ChipContent} from "../data/Chip";
@@ -558,6 +558,9 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
     isEditableMove = true;
     isEditableDeleteClone = true;
     isEditableColor = true;
+    public isMask: boolean = false;
+    public maskEnabled: boolean = true;
+    public maskOwnerId: string = null;
 
     private readonly points: Point[];
 
@@ -630,7 +633,11 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
         this.style.setFillColor(rgb, alpha);
     }
     public deleteOnCanvas(canvas: Canvas): void {
-        canvas.env.removePolyline(this);
+        if (this.isMask) {
+            canvas.env.removeMask(this);
+        } else {
+            canvas.env.removePolyline(this);
+        }
         Selection.deselect(SelectType.POLYLINE);
         Selection.deselect(SelectType.POLYLINE_CREATE);
         canvas.requestRender();
@@ -646,6 +653,13 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
     }
     public cloneOnCanvas(canvas: Canvas, offsetX: number, offsetY: number): Drawable {
         if (!this.check()) return undefined;
+        if (this.isMask) {
+            const offsetPoints = this.points.map(point => new Point(point.x + offsetX, point.y + offsetY));
+            const clone = createMaskPolyline(offsetPoints, this.maskEnabled, this.maskOwnerId);
+            canvas.env.addMask(clone);
+            canvas.requestRender();
+            return clone;
+        }
         let newPolyline = new DrawablePolyline(this.clone(offsetX, offsetY));
         canvas.env.addPolyline(newPolyline);
         canvas.requestRender();
@@ -686,4 +700,43 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
         }
     }
 
+}
+
+const MASK_ENABLED_STROKE = packRgba(52, 211, 153, 242);
+const MASK_ENABLED_FILL = packRgba(52, 211, 153, 18);
+const MASK_DISABLED_STROKE = packRgba(148, 163, 184, 210);
+const MASK_DISABLED_FILL = packRgba(148, 163, 184, 15);
+
+export function syncMaskPolylineStyle(polyline: DrawablePolyline): void {
+    if (!polyline) return;
+    polyline.style.applyPack(new DrawablePolylinePack(
+        null,
+        true,
+        new Size(2),
+        true,
+        polyline.maskEnabled ? MASK_ENABLED_FILL : MASK_DISABLED_FILL,
+        true,
+        polyline.maskEnabled ? MASK_ENABLED_STROKE : MASK_DISABLED_STROKE,
+    ));
+}
+
+export function createMaskPolyline(
+    points: Point[] = [],
+    enabled: boolean = true,
+    ownerId: string = null,
+    historyId?: number,
+): DrawablePolyline {
+    const polyline = new DrawablePolyline(new DrawablePolylinePack(
+        points,
+        true,
+        new Size(2),
+        true,
+        enabled ? MASK_ENABLED_FILL : MASK_DISABLED_FILL,
+        true,
+        enabled ? MASK_ENABLED_STROKE : MASK_DISABLED_STROKE,
+    ), historyId);
+    polyline.isMask = true;
+    polyline.maskEnabled = enabled !== false;
+    polyline.maskOwnerId = ownerId;
+    return polyline;
 }

@@ -57,6 +57,16 @@
                         </button>
                     </div>
                     <div class="rail-separator"></div>
+                    <div class="rail-sublabel">Mask</div>
+                    <div class="tool-grid">
+                        <button id="buttonCreateMaskPolyline" class="tool-button mask-tool-button" type="button" title="Mask polygon (4)" aria-label="New mask polygon">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 18 5-11 6 4 5-7M4 18h.01M9 7h.01M15 11h.01M20 4h.01"/></svg><span>4</span>
+                        </button>
+                        <button id="buttonCreateMaskRect" class="tool-button mask-tool-button" type="button" title="Mask rectangle (5)" aria-label="New mask rectangle">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1"/></svg><span>5</span>
+                        </button>
+                    </div>
+                    <div class="rail-separator"></div>
                     <div class="rail-opacity-control">
                         <button id="buttonToggleAnnotations" class="rail-opacity-header" type="button" title="Click to toggle 0% / last opacity">
                             <span class="rail-opacity-title">Annotations</span>
@@ -84,6 +94,7 @@
         </aside>
 
         <aside id="propertyPanel" class="ui-panel">
+            <div id="panelChipList" hidden></div>
             <div class="property-panel-label ui-section-label">Properties</div>
             <div id="panelSelected"></div>
         </aside>

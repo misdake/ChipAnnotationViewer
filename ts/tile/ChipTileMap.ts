@@ -1,10 +1,20 @@
 import { ChipContent } from '../data/Chip';
 import { Renderer } from '../Renderer';
+import { ChipScale } from '../scene/ChipScale';
 import { QuarterTurn } from '../scene/ChipTransform';
+import { computeVisibleTileRange, PreparedMaskPolygon, rectIntersectsAnyPolygon } from '../scene/MaskGeometry';
 import { computeTileLevel, Projection2D } from '../scene/Projection2D';
+import { AABB } from '../util/AABB';
 import { ScreenRect } from '../util/ScreenRect';
 import { getDefaultTileCache, TileCache } from './TileCache';
 import { computeChipScreenRect, computeTileScreenRect, computeTileVertices, isTileRectVisible } from './TileGeometry';
+
+export interface TileRenderOptions {
+    readonly chipScale?: ChipScale;
+    readonly coveragePolygons?: readonly PreparedMaskPolygon[];
+    readonly effectiveLocalBounds?: AABB | null;
+    readonly manageLoading?: boolean;
+}
 
 function stripTrailingSlash(input: string): string {
     return input ? input.replace(/\/+$/, '') : '';
@@ -63,52 +73,100 @@ export class ChipTileMap {
         this.activeLoadingSrcs.clear();
     }
 
-    private prepareLevel(zoom: number): void {
-        if (this.currentZoom === zoom) return;
+    public cancelPendingLoads(): void {
         this.releaseActiveLoading();
+    }
+
+    private prepareLevel(zoom: number, manageLoading: boolean): void {
+        if (this.currentZoom === zoom) return;
+        if (manageLoading) {
+            this.releaseActiveLoading();
+        }
         this.currentZoom = zoom;
         const levelData = this.chip.levels[zoom];
         this.xCount = levelData ? levelData.xMax : 0;
         this.yCount = levelData ? levelData.yMax : 0;
     }
 
-    public render(renderer: Renderer, projection: Projection2D): void {
+    public render(renderer: Renderer, projection: Projection2D, options?: TileRenderOptions): void {
         if (this.disposed) return;
 
+        const manageLoading = !options || options.manageLoading !== false;
         const clipRect = computeChipScreenRect(projection, this.chip.width, this.chip.height);
         if (clipRect.width <= 0 || clipRect.height <= 0) {
-            this.releaseActiveLoading();
+            if (manageLoading) this.releaseActiveLoading();
             return;
         }
 
         const zoom = computeTileLevel(projection.getZoom(), this.maxLevel);
-        this.prepareLevel(zoom);
+        this.prepareLevel(zoom, manageLoading);
         if (this.xCount <= 0 || this.yCount <= 0) return;
 
         const rotation = projection.getRotation();
         const flipX = projection.getFlipX();
         const targetSize = this.chip.tileSize * Math.pow(2, this.currentZoom);
+
+        const hasCoverage = !!(options && options.coveragePolygons && options.coveragePolygons.length > 0 && options.chipScale);
+        let iMin = 0;
+        let iMax = this.xCount - 1;
+        let jMin = 0;
+        let jMax = this.yCount - 1;
+        let tileMmSize = 0;
+        if (hasCoverage) {
+            tileMmSize = targetSize * options.chipScale.mmPerPixel;
+            const range = computeVisibleTileRange(options.effectiveLocalBounds, tileMmSize, this.xCount, this.yCount);
+            if (!range) {
+                if (manageLoading) this.releaseActiveLoading();
+                return;
+            }
+            iMin = range.iMin;
+            iMax = range.iMax;
+            jMin = range.jMin;
+            jMax = range.jMax;
+        }
+
         computeTileVertices(projection, this.xCount, targetSize, true, this.xVertices);
         computeTileVertices(projection, this.yCount, targetSize, false, this.yVertices);
 
         const screenWidth = renderer.getWidth();
         const screenHeight = renderer.getHeight();
         const preloadMargin = Renderer.cssPx(100);
-        this.nextLoadingSrcs.clear();
+        if (manageLoading) {
+            this.nextLoadingSrcs.clear();
+        }
 
         renderer.withClipRect(clipRect, () => {
-            for (let i = 0; i < this.xCount; i++) {
-                for (let j = 0; j < this.yCount; j++) {
+            for (let i = iMin; i <= iMax; i++) {
+                for (let j = jMin; j <= jMax; j++) {
+                    if (hasCoverage) {
+                        const tileRect = new AABB(
+                            i * tileMmSize,
+                            j * tileMmSize,
+                            Math.min(options.chipScale.widthMm, (i + 1) * tileMmSize),
+                            Math.min(options.chipScale.heightMm, (j + 1) * tileMmSize),
+                        );
+                        if (!rectIntersectsAnyPolygon(tileRect, options.coveragePolygons)) continue;
+                    }
+
                     const destRect = computeTileScreenRect(this.xVertices, this.yVertices, i, j, rotation);
                     if (!isTileRectVisible(destRect, screenWidth, screenHeight, preloadMargin)) continue;
 
                     const src = `${this.baseFolder}/${this.currentZoom}/${i}_${j}.jpg`;
-                    const entry = this.cache.getOrLoad(src, this.chip.tileSize, this.onTileLoaded);
-                    if (entry.loaded) {
-                        renderer.drawImage(entry.img, destRect, rotation, flipX);
+                    if (manageLoading) {
+                        const entry = this.cache.getOrLoad(src, this.chip.tileSize, this.onTileLoaded);
+                        if (entry.loaded) {
+                            renderer.drawImage(entry.img, destRect, rotation, flipX);
+                        } else {
+                            this.nextLoadingSrcs.add(src);
+                            if (isTileRectVisible(destRect, screenWidth, screenHeight, 0)) {
+                                this.renderFallbackTile(renderer, i, j, destRect, rotation, flipX);
+                            }
+                        }
                     } else {
-                        this.nextLoadingSrcs.add(src);
-                        if (isTileRectVisible(destRect, screenWidth, screenHeight, 0)) {
+                        const cached = this.cache.getCached(src);
+                        if (cached && cached.loaded) {
+                            renderer.drawImage(cached.img, destRect, rotation, flipX);
+                        } else if (isTileRectVisible(destRect, screenWidth, screenHeight, 0)) {
                             this.renderFallbackTile(renderer, i, j, destRect, rotation, flipX);
                         }
                     }
@@ -116,16 +174,18 @@ export class ChipTileMap {
             }
         });
 
-        for (const src of this.activeLoadingSrcs) {
-            if (!this.nextLoadingSrcs.has(src)) {
-                this.cache.releaseLoading(src, this.onTileLoaded);
+        if (manageLoading) {
+            for (const src of this.activeLoadingSrcs) {
+                if (!this.nextLoadingSrcs.has(src)) {
+                    this.cache.releaseLoading(src, this.onTileLoaded);
+                }
             }
+            this.activeLoadingSrcs.clear();
+            for (const src of this.nextLoadingSrcs) {
+                this.activeLoadingSrcs.add(src);
+            }
+            this.nextLoadingSrcs.clear();
         }
-        this.activeLoadingSrcs.clear();
-        for (const src of this.nextLoadingSrcs) {
-            this.activeLoadingSrcs.add(src);
-        }
-        this.nextLoadingSrcs.clear();
     }
 
     private renderFallbackTile(

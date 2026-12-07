@@ -1,7 +1,7 @@
-import { AnnotationCameraRect, AnnotationChipInstance, AnnotationData } from "../data/Annotation";
+import { AnnotationCameraRect, AnnotationChipInstance, AnnotationData, AnnotationMask } from "../data/Annotation";
 import { ChipContent } from "../data/Chip";
 import { Drawable } from "../editable/Drawable";
-import { DrawablePolyline, Point } from "../editable/DrawablePolyline";
+import { createMaskPolyline, DrawablePolyline, Point } from "../editable/DrawablePolyline";
 import { DrawableText } from "../editable/DrawableText";
 import {
     cloneWorldRect,
@@ -15,6 +15,7 @@ import { AABB } from "../util/AABB";
 import { BoardViewport } from "./BoardViewport";
 import { ChipNode } from "./ChipNode";
 import { ChipTransform, normalizeQuarterTurns, QuarterTurn } from "./ChipTransform";
+import { computeEffectiveMaskBounds, prepareMaskPolygons } from "./MaskGeometry";
 import { Projection2D } from "./Projection2D";
 
 export interface ChipTransformSnapshot {
@@ -67,7 +68,33 @@ export class BoardScene {
     }
 
     public getActiveProjection(): Projection2D {
+        if (this.renderOptions.maskDisplayMode === "edit") {
+            const focused = this.getFocusedMaskNode() || this.activeNode;
+            if (focused) return focused.projection;
+        }
         return this.viewport.worldProjection;
+    }
+
+    public getFocusedMaskNode(): ChipNode | null {
+        if (this.renderOptions.maskDisplayMode !== "edit" || !this.renderOptions.focusedMaskNodeId) {
+            return null;
+        }
+        return this.findNodeById(this.renderOptions.focusedMaskNodeId);
+    }
+
+    public getMasksForFocusedNode(): DrawablePolyline[] {
+        const focused = this.getFocusedMaskNode();
+        return focused ? focused.masks : [];
+    }
+
+    public getAllMasks(): DrawablePolyline[] {
+        const all: DrawablePolyline[] = [];
+        for (const node of this.nodes) {
+            for (const mask of node.masks) {
+                all.push(mask);
+            }
+        }
+        return all;
     }
 
     public getRenderOptions(): RenderOptions {
@@ -82,9 +109,17 @@ export class BoardScene {
             showAnnotations: patch.showAnnotations !== undefined
                 ? !!patch.showAnnotations
                 : this.renderOptions.showAnnotations,
+            maskDisplayMode: patch.maskDisplayMode !== undefined
+                ? patch.maskDisplayMode
+                : this.renderOptions.maskDisplayMode,
+            focusedMaskNodeId: patch.focusedMaskNodeId !== undefined
+                ? patch.focusedMaskNodeId
+                : this.renderOptions.focusedMaskNodeId,
         };
         if (next.annotationAlpha === this.renderOptions.annotationAlpha
-            && next.showAnnotations === this.renderOptions.showAnnotations) {
+            && next.showAnnotations === this.renderOptions.showAnnotations
+            && next.maskDisplayMode === this.renderOptions.maskDisplayMode
+            && next.focusedMaskNodeId === this.renderOptions.focusedMaskNodeId) {
             return false;
         }
         this.renderOptions = next;
@@ -102,6 +137,7 @@ export class BoardScene {
         this.activeNode = node;
         this.camera = null;
         this.viewport.setExtraBounds(null);
+        this.viewport.setFitBounds(null);
         this.viewport.updateBounds(this.nodes);
         this.viewport.fitAll();
         return true;
@@ -177,6 +213,7 @@ export class BoardScene {
         }
 
         this.viewport.updateBounds(this.nodes);
+        this.syncMaskFitBounds();
         if (wasFit) {
             this.viewport.fitAll();
         } else if (node === this.activeNode) {
@@ -197,6 +234,7 @@ export class BoardScene {
         if (updateViewportBounds) {
             this.viewport.updateBounds(this.nodes);
         }
+        this.syncMaskFitBounds();
         return true;
     }
 
@@ -214,6 +252,7 @@ export class BoardScene {
             return false;
         }
         this.viewport.updateBounds(this.nodes);
+        this.syncMaskFitBounds();
         return true;
     }
 
@@ -227,6 +266,7 @@ export class BoardScene {
 
     public finishChipDrag(): void {
         this.viewport.updateBounds(this.nodes);
+        this.syncMaskFitBounds();
         this.viewport.sync();
     }
 
@@ -278,6 +318,7 @@ export class BoardScene {
         node.transform.setPosition(snapshot.x, snapshot.y);
         node.fixed = !!snapshot.fixed;
         this.viewport.updateBounds(this.nodes);
+        this.syncMaskFitBounds();
         if (wasFit) {
             this.viewport.fitAll();
         } else {
@@ -308,11 +349,36 @@ export class BoardScene {
         this.viewport.fitAll();
     }
 
+    public syncMaskFitBounds(): void {
+        if (this.nodes.length === 0) {
+            this.viewport.setFitBounds(null);
+            return;
+        }
+        let anyHasEnabledMask = false;
+        const worldBoxes: AABB[] = [];
+        for (const node of this.nodes) {
+            const prepared = prepareMaskPolygons(node.getEnabledMaskPolygons());
+            if (prepared.length > 0) {
+                anyHasEnabledMask = true;
+                const localBounds = computeEffectiveMaskBounds(node.getLocalAABB(), prepared);
+                if (localBounds) {
+                    worldBoxes.push(node.transform.localAABBToWorld(localBounds));
+                }
+            } else {
+                worldBoxes.push(node.getWorldAABB());
+            }
+        }
+        this.viewport.setFitBounds(anyHasEnabledMask && worldBoxes.length > 0 ? AABB.combineAll(worldBoxes) : null);
+    }
+
     public loadActiveData(data: AnnotationData): boolean {
         if (!this.activeNode || this.data === data) return false;
         this.data = data;
         this.polylines = [];
         this.texts = [];
+        for (const node of this.nodes) {
+            node.masks = [];
+        }
 
         if (data && data.polylines) {
             for (const pack of data.polylines) {
@@ -347,8 +413,16 @@ export class BoardScene {
             } else {
                 this.activeNode.transform.setPosition(chipEntry.x, chipEntry.y);
             }
+            if (chipEntry && Array.isArray(chipEntry.masks)) {
+                for (const entry of chipEntry.masks) {
+                    if (!entry || !Array.isArray(entry.points) || entry.points.length < 3) continue;
+                    const points = entry.points.map(pt => new Point(pt.x, pt.y));
+                    this.activeNode.masks.push(createMaskPolyline(points, entry.enabled !== false, this.activeNode.id));
+                }
+            }
             this.viewport.updateBounds(this.nodes);
         }
+        this.syncMaskFitBounds();
         return true;
     }
 
@@ -364,6 +438,17 @@ export class BoardScene {
             };
             if (node.transform.flipX) instance.flipX = true;
             if (node.fixed) instance.fixed = true;
+            if (node.masks.length > 0) {
+                instance.masks = node.masks.map(mask => {
+                    const entry: AnnotationMask = {
+                        points: mask.getPoints().map(p => ({ x: p.x, y: p.y })),
+                    };
+                    if (!mask.maskEnabled) {
+                        entry.enabled = false;
+                    }
+                    return entry;
+                });
+            }
             return instance;
         });
         const data = AnnotationData.dummy(chips);
@@ -403,10 +488,51 @@ export class BoardScene {
         return true;
     }
 
+    public findMaskOwner(mask: DrawablePolyline): ChipNode | null {
+        if (!mask) return null;
+        if (mask.maskOwnerId) {
+            const byId = this.findNodeById(mask.maskOwnerId);
+            if (byId && byId.masks.indexOf(mask) >= 0) return byId;
+        }
+        for (const node of this.nodes) {
+            if (node.masks.indexOf(mask) >= 0) return node;
+        }
+        return null;
+    }
+
+    public addMask(mask: DrawablePolyline, index?: number, ownerNode?: ChipNode): void {
+        const target = ownerNode
+            || (mask.maskOwnerId ? this.findNodeById(mask.maskOwnerId) : null)
+            || this.getFocusedMaskNode()
+            || this.activeNode;
+        if (!target) return;
+        mask.isMask = true;
+        mask.maskOwnerId = target.id;
+        const pos = index !== undefined ? index : target.masks.length;
+        const bounded = Math.max(0, Math.min(pos, target.masks.length));
+        target.masks.splice(bounded, 0, mask);
+        this.syncMaskFitBounds();
+    }
+
+    public removeMask(mask: DrawablePolyline): boolean {
+        const owner = this.findMaskOwner(mask);
+        if (!owner) return false;
+        const index = owner.masks.indexOf(mask);
+        if (index < 0) return false;
+        owner.masks.splice(index, 1);
+        this.syncMaskFitBounds();
+        return true;
+    }
+
     public tryAlignPoint(point: Point, fromPolyline: DrawablePolyline, radius: number): Point | undefined {
         let bestDistance = radius;
         let aligned: Point | undefined;
-        for (const polyline of this.polylines) {
+        let pool: readonly DrawablePolyline[] = this.polylines;
+        if (fromPolyline && fromPolyline.isMask) {
+            const owner = this.findMaskOwner(fromPolyline) || this.getFocusedMaskNode() || this.activeNode;
+            pool = owner ? owner.masks : [];
+        }
+        for (const polyline of pool) {
             if (polyline === fromPolyline) continue;
             polyline.editor.forEachPoint((x, y) => {
                 const distance = Math.hypot(x - point.x, y - point.y);
@@ -420,6 +546,7 @@ export class BoardScene {
     }
 
     public syncProjections(): void {
+        this.syncMaskFitBounds();
         this.viewport.sync();
         for (const node of this.nodes) {
             node.syncProjection(this.viewport);
@@ -432,6 +559,13 @@ export class BoardScene {
         const bounds: AABB[] = [];
         for (const polyline of this.polylines) {
             if (included.has(polyline)) bounds.push(polyline.aabb());
+        }
+        for (const node of this.nodes) {
+            for (const mask of node.masks) {
+                if (included.has(mask)) {
+                    bounds.push(node.transform.localAABBToWorld(mask.aabb()));
+                }
+            }
         }
         for (const text of this.texts) {
             if (included.has(text)) bounds.push(text.validateCanvasAABB(this.viewport.worldProjection, renderer));
@@ -458,6 +592,7 @@ export class BoardScene {
         this.polylines = [];
         this.texts = [];
         this.viewport.setExtraBounds(null);
+        this.viewport.setFitBounds(null);
         this.viewport.updateBounds([]);
     }
 }

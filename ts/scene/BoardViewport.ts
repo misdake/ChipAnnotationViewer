@@ -23,6 +23,7 @@ export class BoardViewport {
     private readonly position: Position = new Position(0, 0);
     private contentBounds: AABB = null;
     private extraBounds: AABB = null;
+    private fitBounds: AABB = null;
 
     public readonly worldProjection: AffineProjection2D = new AffineProjection2D();
 
@@ -82,6 +83,23 @@ export class BoardViewport {
 
     public getExtraBounds(): AABB {
         return this.extraBounds;
+    }
+
+    public setFitBounds(bounds: AABB | null): void {
+        if (!bounds || ![bounds.x1, bounds.y1, bounds.x2, bounds.y2].every(Number.isFinite)) {
+            this.fitBounds = null;
+            return;
+        }
+        this.fitBounds = new AABB(
+            Math.min(bounds.x1, bounds.x2),
+            Math.min(bounds.y1, bounds.y2),
+            Math.max(bounds.x1, bounds.x2),
+            Math.max(bounds.y1, bounds.y2),
+        );
+    }
+
+    public getFitBounds(): AABB {
+        return this.fitBounds;
     }
 
     private getPanBounds(): AABB {
@@ -178,9 +196,10 @@ export class BoardViewport {
     }
 
     public fitAll(): void {
-        if (!this.surface || !this.contentBounds) return;
-        this.position.x = this.contentBounds.centerX;
-        this.position.y = this.contentBounds.centerY;
+        const target = this.fitBounds || this.contentBounds;
+        if (!this.surface || !target) return;
+        this.position.x = target.centerX;
+        this.position.y = target.centerY;
         this.setScaleTo(this.getFitScale());
     }
 
@@ -228,9 +247,10 @@ export class BoardViewport {
     }
 
     public getFitScale(): number {
-        if (!this.surface || !this.contentBounds) return this.scaleMin;
-        const width = this.contentBounds.x2 - this.contentBounds.x1;
-        const height = this.contentBounds.y2 - this.contentBounds.y1;
+        const target = this.fitBounds || this.contentBounds;
+        if (!this.surface || !target) return this.scaleMin;
+        const width = target.x2 - target.x1;
+        const height = target.y2 - target.y1;
         if (width <= 0 || height <= 0) return this.scaleMin;
         return Math.min(
             this.surface.getWidth() / width,

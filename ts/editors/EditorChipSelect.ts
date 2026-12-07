@@ -82,9 +82,14 @@ export class EditorChipSelect extends Editor {
 
     private pickTopChipAtScreen(env: Env, screenX: number, screenY: number): ChipNode {
         const worldPos = env.viewport.worldProjection.toLocal(screenX, screenY);
+        const focused = env.scene ? env.scene.getFocusedMaskNode() : null;
+        if (focused && focused.hitTestWorld(worldPos.x, worldPos.y, false)) {
+            return focused;
+        }
         const nodes = env.nodes;
         for (let i = nodes.length - 1; i >= 0; i--) {
-            if (nodes[i].hitTestWorld(worldPos.x, worldPos.y)) {
+            if (nodes[i] === focused) continue;
+            if (nodes[i].hitTestWorld(worldPos.x, worldPos.y, true)) {
                 return nodes[i];
             }
         }
@@ -102,11 +107,12 @@ export class EditorChipSelect extends Editor {
     public handleEmptyClick(env: Env, event: MouseIn): void {
         const hit = this.pickTopChipAtScreen(env, event.offsetX, event.offsetY);
         if (hit) {
+            env.scene?.setActiveNode(hit);
             Selection.select(SelectType.CHIP, hit);
         } else {
-            Selection.deselect(SelectType.CHIP);
+            Selection.deselectAny();
         }
-        this.canvas.getElement().style.cursor = hit ? "pointer" : "";
+        this.canvas.getElement().style.cursor = hit ? (hit.fixed ? "pointer" : "grab") : "";
         this.canvas.requestOverlayRender();
     }
 

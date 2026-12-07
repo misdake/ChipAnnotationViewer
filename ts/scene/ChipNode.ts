@@ -1,7 +1,9 @@
 import { ChipContent } from "../data/Chip";
+import type { DrawablePolyline } from "../editable/DrawablePolyline";
 import { AABB } from "../util/AABB";
 import { ChipScale, computeChipScale } from "./ChipScale";
 import { ChipTransform } from "./ChipTransform";
+import { computeEffectiveMaskBounds, MaskPolygon, pointInPolygon, prepareMaskPolygons } from "./MaskGeometry";
 import { AffineProjection2D, snapNearPowerOfTwo } from "./Projection2D";
 import { BoardViewport, ViewportBoundsItem } from "./BoardViewport";
 import { ChipTileMap } from "../tile/ChipTileMap";
@@ -14,6 +16,7 @@ export class ChipNode implements ViewportBoundsItem {
     public readonly chipScale: ChipScale;
     public readonly transform: ChipTransform;
     public fixed: boolean = false;
+    public masks: DrawablePolyline[] = [];
     public readonly projection: AffineProjection2D = new AffineProjection2D();
     public readonly tileProjection: AffineProjection2D = new AffineProjection2D();
     private readonly pixelToMmTransform: ChipTransform;
@@ -72,9 +75,37 @@ export class ChipNode implements ViewportBoundsItem {
         return this.transform.localAABBToWorld(this.getLocalAABB());
     }
 
-    public hitTestWorld(wx: number, wy: number): boolean {
+    public getEnabledMaskPolygons(): MaskPolygon[] {
+        const result: MaskPolygon[] = [];
+        for (const mask of this.masks) {
+            if (!mask.maskEnabled || mask.editor.pointCount() < 3) continue;
+            result.push({
+                points: mask.getPoints().map(pt => ({ x: pt.x, y: pt.y })),
+            });
+        }
+        return result;
+    }
+
+    public hasHiddenMaskClip(): boolean {
+        const prepared = prepareMaskPolygons(this.getEnabledMaskPolygons());
+        if (prepared.length === 0) return false;
+        return computeEffectiveMaskBounds(this.getLocalAABB(), prepared) === null;
+    }
+
+    public hitTestWorld(wx: number, wy: number, respectEnabledMasks: boolean = false): boolean {
         const local = this.transform.worldToLocal(wx, wy);
-        return local.x >= 0 && local.x <= this.chipScale.widthMm && local.y >= 0 && local.y <= this.chipScale.heightMm;
+        const insideChip = local.x >= 0 && local.x <= this.chipScale.widthMm
+            && local.y >= 0 && local.y <= this.chipScale.heightMm;
+        if (!insideChip) return false;
+        if (!respectEnabledMasks) return true;
+        const prepared = prepareMaskPolygons(this.getEnabledMaskPolygons());
+        if (prepared.length === 0) return true;
+        for (const poly of prepared) {
+            if (pointInPolygon(local.x, local.y, poly.points)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public getScaleMinForViewport(): number {

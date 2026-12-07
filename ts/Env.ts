@@ -20,6 +20,7 @@ export class Env {
 
     private static readonly EMPTY_POLYLINES: DrawablePolyline[] = [];
     private static readonly EMPTY_TEXTS: DrawableText[] = [];
+    private static readonly EMPTY_MASKS: DrawablePolyline[] = [];
 
     loadCanvas(canvas: Canvas, scene: BoardScene, renderer: Renderer) {
         this.canvas = canvas;
@@ -55,6 +56,14 @@ export class Env {
         return this.scene ? this.scene.texts : Env.EMPTY_TEXTS;
     }
 
+    get masks(): DrawablePolyline[] {
+        return this.scene ? this.scene.getMasksForFocusedNode() : Env.EMPTY_MASKS;
+    }
+
+    get allMasks(): DrawablePolyline[] {
+        return this.scene ? this.scene.getAllMasks() : Env.EMPTY_MASKS;
+    }
+
     get activeProjection(): Projection2D {
         return this.scene ? this.scene.getActiveProjection() : null;
     }
@@ -81,6 +90,14 @@ export class Env {
 
     removeText(text: DrawableText): boolean {
         return this.scene ? this.scene.removeText(text) : false;
+    }
+
+    addMask(mask: DrawablePolyline, index?: number, ownerNode?: ChipNode): void {
+        if (this.scene) this.scene.addMask(mask, index, ownerNode);
+    }
+
+    removeMask(mask: DrawablePolyline): boolean {
+        return this.scene ? this.scene.removeMask(mask) : false;
     }
 
     tryAlignPoint(point: Point, fromPolyline: DrawablePolyline, radius: number): Point | undefined {

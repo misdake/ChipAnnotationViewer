@@ -1,6 +1,6 @@
 import {Canvas} from "./Canvas";
 import {Chip, ChipContent} from "./data/Chip";
-import { ANNOTATION_DATA_VERSION, Annotation, AnnotationContent, AnnotationData } from './data/Annotation';
+import { ANNOTATION_DATA_VERSION, Annotation, AnnotationContent, AnnotationData, AnnotationMask } from './data/Annotation';
 import {html, render} from "lit-html";
 import "./elements/SelectElement";
 import type {SharedChipFocus} from "./elements/SelectElement";
@@ -12,9 +12,11 @@ import "./elements/DrawablePolylineEditElement";
 import "./elements/DrawableTextEditElement";
 import "./elements/DrawableMultipleEditElement";
 import "./elements/ChipEditElement";
+import "./elements/ChipListElement";
 import "./elements/CameraEditElement";
+import type {ChipNode} from "./scene/ChipNode";
 import {Selection, SelectType} from "./scene/Selection";
-import {DrawablePolyline, DrawablePolylinePack} from "./editable/DrawablePolyline";
+import {createMaskPolyline, DrawablePolyline, DrawablePolylinePack, Point} from "./editable/DrawablePolyline";
 import {DrawableText, DrawableTextPack} from "./editable/DrawableText";
 import {EditorName, Editors} from "./editors/Editors";
 import {Size} from "./util/Size";
@@ -130,20 +132,132 @@ if (chipSelectEditor) {
 }
 annotationHistory.setCameraSelectionTarget(() => cameraRectTarget);
 
-function syncRenderOptionsForMode() {
+function isMaskDrawable(item: unknown): item is DrawablePolyline {
+    return item instanceof DrawablePolyline && item.isMask;
+}
+
+function isMaskSelection(item: unknown): boolean {
+    if (Array.isArray(item)) {
+        return item.length > 0 && item.every(isMaskDrawable);
+    }
+    return isMaskDrawable(item);
+}
+
+function getMaskOwnerNode(item: unknown): ChipNode | null {
+    const first = Array.isArray(item) ? item[0] : item;
+    if (!isMaskDrawable(first)) return canvas.getActiveNode();
+    return (first.maskOwnerId ? canvas.findNodeById(first.maskOwnerId) : null) || canvas.getActiveNode();
+}
+
+function getFocusedMaskChipNode(): ChipNode | null {
+    if (!isEditingEnabled || workspaceMode !== "chip") return null;
+    const selected = Selection.getSelected();
+    if (!selected.type || !selected.item) return null;
+    if (selected.type === SelectType.CHIP) {
+        return selected.item as ChipNode;
+    }
+    if ((selected.type === SelectType.POLYLINE || selected.type === SelectType.POLYLINE_CREATE)
+        && isMaskDrawable(selected.item)) {
+        return getMaskOwnerNode(selected.item);
+    }
+    if (selected.type === SelectType.MULTIPLE && isMaskSelection(selected.item)) {
+        return getMaskOwnerNode(selected.item);
+    }
+    return null;
+}
+
+function configureSelectEditorForMode(inMaskMode: boolean) {
+    const selectEditor = canvas.findEditor(EditorName.SELECT) as EditorSelect;
+    if (!selectEditor) return;
+    selectEditor.measurementOnly = !isEditingEnabled;
+    if (inMaskMode) {
+        selectEditor.targetMode = "masks";
+        selectEditor.onBeforeUnselectedMouseDown = (env, event) =>
+            chipSelectEditor ? chipSelectEditor.tryBeginCameraDrag(env, event) : false;
+        selectEditor.onTryBeginChipDrag = (env, event) =>
+            chipSelectEditor ? chipSelectEditor.tryBeginSelectedChipDrag(env, event) : false;
+        selectEditor.onChipDragMove = (env, event) =>
+            chipSelectEditor ? chipSelectEditor.handleChipDragMove(env, event) : false;
+        selectEditor.onChipDragUp = (env, event) =>
+            chipSelectEditor ? chipSelectEditor.handleChipDragUp(env, event) : false;
+        selectEditor.onEmptyClick = (env, event) =>
+            chipSelectEditor?.handleEmptyClick(env, event);
+        selectEditor.onHoverEmpty = (env, event) =>
+            chipSelectEditor ? chipSelectEditor.getHoverCursor(env, event) : "";
+    } else {
+        selectEditor.targetMode = "annotations";
+        selectEditor.onBeforeUnselectedMouseDown = undefined;
+        selectEditor.onTryBeginChipDrag = undefined;
+        selectEditor.onChipDragMove = undefined;
+        selectEditor.onChipDragUp = undefined;
+        selectEditor.onEmptyClick = undefined;
+        selectEditor.onHoverEmpty = undefined;
+    }
+}
+
+function syncRenderOptionsForMode(focusedIdOverride?: string | null) {
     if (!canvas) return;
     if (isEditingEnabled && workspaceMode === "chip") {
         const alpha = Math.max(0, Math.min(1, chipAnnotationOpacity / 100));
+        const focusedId = focusedIdOverride !== undefined
+            ? focusedIdOverride
+            : (() => {
+                const focused = getFocusedMaskChipNode();
+                return focused ? focused.id : null;
+            })();
         canvas.setRenderOptions({
             showAnnotations: alpha > 0,
             annotationAlpha: alpha,
+            maskDisplayMode: "edit",
+            focusedMaskNodeId: focusedId,
         });
     } else {
         canvas.setRenderOptions({
             showAnnotations: true,
             annotationAlpha: 1,
+            maskDisplayMode: "clip",
+            focusedMaskNodeId: null,
         });
     }
+}
+
+function syncMaskRailControls(hasFocusedChip: boolean) {
+    const polyBtn = document.getElementById("buttonCreateMaskPolyline") as HTMLButtonElement;
+    const rectBtn = document.getElementById("buttonCreateMaskRect") as HTMLButtonElement;
+    if (polyBtn) {
+        polyBtn.disabled = !hasFocusedChip;
+        polyBtn.title = hasFocusedChip ? "Mask polygon (4)" : "Select a chip first to add a mask";
+    }
+    if (rectBtn) {
+        rectBtn.disabled = !hasFocusedChip;
+        rectBtn.title = hasFocusedChip ? "Mask rectangle (5)" : "Select a chip first to add a mask";
+    }
+}
+
+function renderChipListPanel(focusedId?: string | null) {
+    const el = document.getElementById("panelChipList");
+    if (!el) return;
+    const inChipMode = isEditingEnabled && workspaceMode === "chip";
+    el.hidden = !inChipMode;
+    if (!inChipMode) {
+        render(html``, el);
+        return;
+    }
+    const effectiveId = focusedId !== undefined
+        ? focusedId
+        : (() => {
+            const focused = getFocusedMaskChipNode();
+            return focused ? focused.id : null;
+        })();
+    render(html`<chiplist-element .canvas=${canvas} .focusedChipId=${effectiveId}></chiplist-element>`, el);
+}
+
+function syncChipFocusState(useOverride: boolean = false, overrideNode: ChipNode | null = null) {
+    const focused = useOverride ? overrideNode : getFocusedMaskChipNode();
+    const focusedId = focused ? focused.id : null;
+    syncRenderOptionsForMode(focusedId);
+    syncMaskRailControls(!!focused);
+    renderChipListPanel(focusedId);
 }
 
 function syncModeUi() {
@@ -203,6 +317,10 @@ function syncModeUi() {
         selectButton.title = title;
         selectButton.setAttribute("aria-label", ariaLabel);
     }
+
+    const focused = inChipMode ? getFocusedMaskChipNode() : null;
+    syncMaskRailControls(!!focused);
+    renderChipListPanel(focused ? focused.id : null);
 }
 
 function setWorkspaceMode(nextMode: WorkspaceMode, options?: { keepSelection?: boolean }) {
@@ -225,35 +343,40 @@ function setWorkspaceMode(nextMode: WorkspaceMode, options?: { keepSelection?: b
 
 function enterBaseEditors() {
     const inChipMode = isEditingEnabled && workspaceMode === "chip";
-    const selectEditor = canvas.findEditor(EditorName.SELECT) as EditorSelect;
-    if (selectEditor) selectEditor.measurementOnly = !isEditingEnabled;
+    configureSelectEditorForMode(inChipMode);
     EditorCameraControl.allowLeftMousePan = !isSelectionEnabled || primaryMouseTool === "pan";
     canvas.getElement().style.cursor = primaryMouseTool === "pan" ? "grab" : "";
-    const baseSelectionEditor = inChipMode ? EditorName.CHIP_SELECT : EditorName.SELECT;
-    canvas.enterEditors(
-        EditorName.CAMERA_CONTROL,
-        ...(isSelectionEnabled && primaryMouseTool === "select" ? [baseSelectionEditor] : []),
-    );
+    const editors: EditorName[] = [EditorName.CAMERA_CONTROL];
+    if (isSelectionEnabled && primaryMouseTool === "select") {
+        if (inChipMode) editors.push(EditorName.CHIP_SELECT, EditorName.SELECT);
+        else editors.push(EditorName.SELECT);
+    }
+    canvas.enterEditors(...editors);
     restorePrimaryToolHighlight();
 }
 
 function enterEditingEditors(...editors: EditorName[]) {
-    const selectEditor = canvas.findEditor(EditorName.SELECT) as EditorSelect;
-    if (selectEditor) selectEditor.measurementOnly = false;
+    const inMaskMode = isEditingEnabled && workspaceMode === "chip";
+    configureSelectEditorForMode(inMaskMode);
     primaryMouseTool = "select";
     EditorCameraControl.allowLeftMousePan = false;
     canvas.getElement().style.cursor = "";
+    const stack = inMaskMode
+        ? [EditorName.CHIP_SELECT, EditorName.SELECT, ...editors]
+        : [EditorName.SELECT, ...editors];
     canvas.enterEditors(
         EditorName.CAMERA_CONTROL,
-        ...(isEditingEnabled ? [EditorName.SELECT, ...editors] : []),
+        ...(isEditingEnabled ? stack : []),
     );
 }
 
 enterBaseEditors();
 
 Selection.register(() => {
+    syncChipFocusState(false);
     canvas.requestOverlayRender();
 }, () => {
+    syncChipFocusState(true, null);
     canvas.requestOverlayRender();
 });
 
@@ -313,6 +436,25 @@ document.getElementById("buttonChipCamera").onclick = () => {
         return;
     }
     Selection.select(SelectType.CAMERA, cameraRectTarget);
+};
+function startCreateMask(mode: PolylineCreateMode, explicitNode?: ChipNode, buttonId?: string): void {
+    if (!isEditingEnabled || workspaceMode !== "chip") return;
+    const targetNode = explicitNode || getFocusedMaskChipNode();
+    if (!targetNode) return;
+    if (buttonId && !prepareCreateTool(buttonId, SelectType.POLYLINE_CREATE)) return;
+    canvas.setActiveNode(targetNode);
+    polylineCreateMode = mode;
+    const mask = createMaskPolyline([], true, targetNode.id);
+    canvas.env.addMask(mask, undefined, targetNode);
+    Selection.select(SelectType.POLYLINE_CREATE, mask);
+    setActiveTool(mode === "rect" ? "buttonCreateMaskRect" : "buttonCreateMaskPolyline");
+}
+
+document.getElementById("buttonCreateMaskPolyline").onclick = () => {
+    startCreateMask("polyline", undefined, "buttonCreateMaskPolyline");
+};
+document.getElementById("buttonCreateMaskRect").onclick = () => {
+    startCreateMask("rect", undefined, "buttonCreateMaskRect");
 };
 document.getElementById("buttonToggleAnnotations").onclick = () => {
     if (!isEditingEnabled || workspaceMode !== "chip") return;
@@ -531,12 +673,19 @@ class App {
         const panelDivider = html`<div class="panel-divider"></div>`;
 
         Selection.register(SelectType.POLYLINE, (polyline) => {
-            if (isEditingEnabled && workspaceMode !== "annotate") {
-                setWorkspaceMode("annotate", { keepSelection: true });
+            const isMask = isMaskDrawable(polyline);
+            const targetMode: WorkspaceMode = isMask ? "chip" : "annotate";
+            if (isEditingEnabled && workspaceMode !== targetMode) {
+                setWorkspaceMode(targetMode, { keepSelection: true });
             }
+            const ownerNode = isMask ? getMaskOwnerNode(polyline) : null;
+            if (ownerNode) canvas.setActiveNode(ownerNode);
             const focusAction = renderFocusSelectionButton([polyline]);
-            const panel = html`<polylineedit-element .polylines=${[polyline]} .canvas=${canvas} .chipContent=${this.chipContent}
-                .measurementOnly=${!isEditingEnabled} .extraActions=${focusAction}></polylineedit-element>`;
+            const panel = html`<polylineedit-element .polylines=${[polyline]} .canvas=${canvas} .chipContent=${ownerNode ? ownerNode.chip : this.chipContent}
+                .measurementOnly=${!isEditingEnabled} .maskMode=${isMask}
+                .ownerChipName=${ownerNode ? (ownerNode.chip.listname || ownerNode.chip.name) : ""}
+                .onBackToChip=${ownerNode ? () => { canvas.setActiveNode(ownerNode); Selection.select(SelectType.CHIP, ownerNode); } : undefined}
+                .extraActions=${focusAction}></polylineedit-element>`;
             render(html`${panelDivider}${panel}`, document.getElementById("panelSelected"));
             if (isEditingEnabled) enterEditingEditors(EditorName.POLYLINE_EDIT);
             else enterBaseEditors();
@@ -548,7 +697,16 @@ class App {
         });
 
         Selection.register(SelectType.POLYLINE_CREATE, (polyline) => {
-            render(html`${panelDivider}<polylineedit-element .polylines=${[polyline]} .canvas=${canvas} .chipContent=${this.chipContent} .showMeasurement=${false}></polylineedit-element>`, document.getElementById("panelSelected"));
+            const isMask = isMaskDrawable(polyline);
+            if (isEditingEnabled && isMask && workspaceMode !== "chip") {
+                setWorkspaceMode("chip", { keepSelection: true });
+            }
+            const ownerNode = isMask ? getMaskOwnerNode(polyline) : null;
+            if (ownerNode) canvas.setActiveNode(ownerNode);
+            render(html`${panelDivider}<polylineedit-element .polylines=${[polyline]} .canvas=${canvas} .chipContent=${ownerNode ? ownerNode.chip : this.chipContent}
+                .maskMode=${isMask}
+                .ownerChipName=${ownerNode ? (ownerNode.chip.listname || ownerNode.chip.name) : ""}
+                .showMeasurement=${false}></polylineedit-element>`, document.getElementById("panelSelected"));
             const createEditor = polylineCreateMode === "rect" ? EditorName.RECT_CREATE : EditorName.POLYLINE_CREATE;
             enterEditingEditors(createEditor);
         }, () => {
@@ -586,9 +744,13 @@ class App {
         });
 
         Selection.register(SelectType.MULTIPLE, (items) => {
-            if (isEditingEnabled && workspaceMode !== "annotate") {
-                setWorkspaceMode("annotate", { keepSelection: true });
+            const isMask = isMaskSelection(items);
+            const targetMode: WorkspaceMode = isMask ? "chip" : "annotate";
+            if (isEditingEnabled && workspaceMode !== targetMode) {
+                setWorkspaceMode(targetMode, { keepSelection: true });
             }
+            const ownerNode = isMask ? getMaskOwnerNode(items) : null;
+            if (ownerNode) canvas.setActiveNode(ownerNode);
             const polylines: DrawablePolyline[] = [];
             const texts: DrawableText[] = [];
             for (const d of items) {
@@ -599,9 +761,12 @@ class App {
                 }
             }
             const polylinePanel = polylines.length > 0
-                ? html`<polylineedit-element .polylines=${polylines} .linkedDrawables=${items as (DrawablePolyline | DrawableText)[]} .showActions=${false} .showTransformActions=${false} .measurementOnly=${!isEditingEnabled} .canvas=${canvas} .chipContent=${this.chipContent}></polylineedit-element>`
+                ? html`<polylineedit-element .polylines=${polylines} .linkedDrawables=${items as (DrawablePolyline | DrawableText)[]} .showActions=${false} .showTransformActions=${false} .measurementOnly=${!isEditingEnabled} .maskMode=${isMask}
+                    .ownerChipName=${ownerNode ? (ownerNode.chip.listname || ownerNode.chip.name) : ""}
+                    .onBackToChip=${ownerNode ? () => { canvas.setActiveNode(ownerNode); Selection.select(SelectType.CHIP, ownerNode); } : undefined}
+                    .canvas=${canvas} .chipContent=${ownerNode ? ownerNode.chip : this.chipContent}></polylineedit-element>`
                 : html``;
-            const textPanel = isEditingEnabled && texts.length > 0
+            const textPanel = isEditingEnabled && !isMask && texts.length > 0
                 ? html`<textedit-element .texts=${texts} .showActions=${false} .canvas=${canvas}></textedit-element>`
                 : html``;
             const focusAction = renderFocusSelectionButton(items as Drawable[]);
@@ -622,11 +787,15 @@ class App {
             if (isEditingEnabled && workspaceMode !== "chip") {
                 setWorkspaceMode("chip", { keepSelection: true });
             }
-            render(html`${panelDivider}<chipedit-element .node=${node} .canvas=${canvas}></chipedit-element>`, document.getElementById("panelSelected"));
+            canvas.setActiveNode(node);
+            render(html`${panelDivider}<chipedit-element .node=${node} .canvas=${canvas}
+                .onCreateMaskPolyline=${(target: ChipNode) => startCreateMask("polyline", target)}
+                .onCreateMaskRect=${(target: ChipNode) => startCreateMask("rect", target)}></chipedit-element>`, document.getElementById("panelSelected"));
+            configureSelectEditorForMode(true);
             primaryMouseTool = "select";
             EditorCameraControl.allowLeftMousePan = false;
             canvas.getElement().style.cursor = "";
-            canvas.enterEditors(EditorName.CAMERA_CONTROL, EditorName.CHIP_SELECT);
+            canvas.enterEditors(EditorName.CAMERA_CONTROL, EditorName.CHIP_SELECT, EditorName.SELECT);
             setActiveTool("buttonSelect");
         }, () => {
             render(html``, document.getElementById("panelSelected"));
@@ -782,7 +951,10 @@ class App {
         canvas.loadData(dataToLoad);
 
         const hasLoadedRealContent = isRealAnnotation
-            && !!(dataToLoad && ((dataToLoad.chips && dataToLoad.chips.length > 0) || dataToLoad.camera));
+            && !!(dataToLoad && (
+                (dataToLoad.chips && dataToLoad.chips.length > 0)
+                || dataToLoad.camera
+            ));
         if (promotedData) {
             this.initialCameraAppliedAid = nextAid;
         } else if (focus) {
@@ -878,6 +1050,7 @@ class App {
             ? selected.item
             : null;
         return canvas.env.polylines.some(item => item !== pendingItem)
+            || canvas.env.allMasks.some(item => item !== pendingItem)
             || canvas.env.texts.some(item => item !== pendingItem);
     }
 
@@ -966,11 +1139,17 @@ function interceptKeys(evt: KeyboardEvent) {
 
     if (!ctrlDown && !evt.altKey) {
         const key = evt.key.toLowerCase();
-        if (key === "3" && isEditingEnabled && workspaceMode === "chip") {
-            const cameraBtn = document.getElementById("buttonChipCamera") as HTMLButtonElement;
-            if (cameraBtn && !cameraBtn.disabled) {
+        if (isEditingEnabled && workspaceMode === "chip") {
+            const chipToolByKey: Record<string, string> = {
+                "3": "buttonChipCamera",
+                "4": "buttonCreateMaskPolyline",
+                "5": "buttonCreateMaskRect",
+            };
+            const chipButtonId = chipToolByKey[key];
+            const chipBtn = chipButtonId ? document.getElementById(chipButtonId) as HTMLButtonElement : null;
+            if (chipBtn && !chipBtn.disabled) {
                 evt.preventDefault();
-                cameraBtn.click();
+                chipBtn.click();
                 return false;
             }
         }
@@ -993,7 +1172,14 @@ function interceptKeys(evt: KeyboardEvent) {
     }
 
     if (ctrlDown && !evt.shiftKey && evt.key.toLowerCase() === 'a') {
-        if (!isSelectionEnabled || workspaceMode !== "annotate") return true;
+        if (!isSelectionEnabled) return true;
+        if (workspaceMode === "chip") {
+            if (!isEditingEnabled) return true;
+            evt.preventDefault();
+            selectAllMasks();
+            return false;
+        }
+        if (workspaceMode !== "annotate") return true;
         evt.preventDefault();
         selectAllAnnotations();
         return false;
@@ -1042,6 +1228,23 @@ function selectAllAnnotations() {
     canvas.requestOverlayRender();
 }
 
+function selectAllMasks() {
+    const selected = Selection.getSelected();
+    if (selected.type === SelectType.POLYLINE_CREATE || selected.type === SelectType.TEXT_CREATE) {
+        Selection.deselect(selected.type);
+    }
+    primaryMouseTool = "select";
+    const items = [...canvas.env.masks];
+    if (items.length === 0) {
+        Selection.deselectAny();
+    } else if (items.length === 1) {
+        Selection.select(SelectType.POLYLINE, items[0]);
+    } else {
+        Selection.select(SelectType.MULTIPLE, items);
+    }
+    canvas.requestOverlayRender();
+}
+
 interface CopyFormat {
     ty: string;
     version: string;
@@ -1050,7 +1253,14 @@ interface CopyFormat {
     texts: DrawableTextPack[],
 }
 
+interface MaskCopyFormat {
+    ty: string;
+    version: string;
+    masks: AnnotationMask[];
+}
+
 const COPY_TY = "ChipAnnotationViewer Copy";
+const COPY_MASK_TY = "ChipAnnotationViewer Mask Copy";
 const COPY_VERSION = packageJson.version;
 
 function isValidCopy(c: unknown): c is CopyFormat {
@@ -1060,6 +1270,14 @@ function isValidCopy(c: unknown): c is CopyFormat {
         && (c as CopyFormat).ty === COPY_TY
         && Array.isArray((c as CopyFormat).polylines)
         && Array.isArray((c as CopyFormat).texts);
+}
+
+function isValidMaskCopy(c: unknown): c is MaskCopyFormat {
+    return c !== null && c !== undefined
+        && typeof (c as MaskCopyFormat).ty === 'string'
+        && typeof (c as MaskCopyFormat).version === 'string'
+        && (c as MaskCopyFormat).ty === COPY_MASK_TY
+        && Array.isArray((c as MaskCopyFormat).masks);
 }
 
 const defaultCopy: CopyFormat = {
@@ -1075,7 +1293,7 @@ function generateCopyData(selected: { item: Drawable | Drawable[]; type: SelectT
     let texts: DrawableText[] = [];
     switch (selected.type) {
         case SelectType.POLYLINE:
-            polylines.push(selected.item as DrawablePolyline);
+            if (!isMaskDrawable(selected.item)) polylines.push(selected.item as DrawablePolyline);
             break;
         case SelectType.TEXT:
             texts.push(selected.item as DrawableText);
@@ -1086,7 +1304,7 @@ function generateCopyData(selected: { item: Drawable | Drawable[]; type: SelectT
                 if (drawable.pickType === SelectType.TEXT) {
                     texts.push(drawable as DrawableText);
                 }
-                if (drawable.pickType === SelectType.POLYLINE) {
+                if (drawable.pickType === SelectType.POLYLINE && !isMaskDrawable(drawable)) {
                     polylines.push(drawable as DrawablePolyline);
                 }
             }
@@ -1099,12 +1317,51 @@ function generateCopyData(selected: { item: Drawable | Drawable[]; type: SelectT
 
     return obj;
 }
+
+function collectSelectedMasks(selected: { item: unknown; type: SelectType }): DrawablePolyline[] {
+    if (selected.type === SelectType.POLYLINE && isMaskDrawable(selected.item)) {
+        return [selected.item];
+    }
+    if (selected.type === SelectType.MULTIPLE && Array.isArray(selected.item)) {
+        return selected.item.filter(isMaskDrawable);
+    }
+    return [];
+}
+
+function generateMaskCopyData(masks: DrawablePolyline[]): MaskCopyFormat {
+    return {
+        ty: COPY_MASK_TY,
+        version: COPY_VERSION,
+        masks: masks.map(mask => {
+            const entry: AnnotationMask = {
+                points: mask.getPoints().map(pt => ({ x: pt.x, y: pt.y })),
+            };
+            if (!mask.maskEnabled) entry.enabled = false;
+            return entry;
+        }),
+    };
+}
+
 function ctrlX() {
     console.log("ctrlX");
-    if (!isEditingEnabled || workspaceMode !== "annotate") return true;
+    if (!isEditingEnabled) return true;
     let selected = Selection.getSelected();
     if (!selected.type || selected.type === SelectType.CHIP || selected.type === SelectType.CAMERA) return false;
+    if (workspaceMode === "chip") {
+        const masks = collectSelectedMasks(selected as { item: unknown; type: SelectType });
+        if (masks.length === 0) return false;
+        const obj = generateMaskCopyData(masks);
+        annotationHistory.removeDrawables(canvas, masks, "mask.cut");
+        navigator.clipboard.writeText(JSON.stringify(obj)).then(() => {
+            notifyToast("Cut", "warning");
+        });
+        Selection.deselectAny();
+        canvas.requestRender();
+        return false;
+    }
+    if (workspaceMode !== "annotate") return true;
     let obj = generateCopyData(selected as { item: Drawable | Drawable[]; type: SelectType });
+    if (obj.polylines.length === 0 && obj.texts.length === 0) return false;
     const items = Array.isArray(selected.item) ? selected.item as Drawable[] : [selected.item as Drawable];
     annotationHistory.removeDrawables(canvas, items, "selection.cut");
     navigator.clipboard.writeText(JSON.stringify(obj)).then(() => {
@@ -1120,7 +1377,17 @@ function ctrlC() {
     console.log("ctrlC");
     let selected = Selection.getSelected();
     if (!selected.type || selected.type === SelectType.CHIP || selected.type === SelectType.CAMERA) return false;
+    if (workspaceMode === "chip") {
+        const masks = collectSelectedMasks(selected as { item: unknown; type: SelectType });
+        if (masks.length === 0) return false;
+        const obj = generateMaskCopyData(masks);
+        navigator.clipboard.writeText(JSON.stringify(obj)).then(() => {
+            notifyToast("Copied", "copied");
+        });
+        return false;
+    }
     let obj = generateCopyData(selected as { item: Drawable | Drawable[]; type: SelectType });
+    if (obj.polylines.length === 0 && obj.texts.length === 0) return false;
     navigator.clipboard.writeText(JSON.stringify(obj)).then(() => {
         notifyToast("Copied", "copied");
     });
@@ -1129,7 +1396,7 @@ function ctrlC() {
 }
 function ctrlV() {
     console.log("ctrlV");
-    if (!isEditingEnabled || workspaceMode !== "annotate") return true;
+    if (!isEditingEnabled) return true;
 
     navigator.clipboard.readText().then(str => {
         let c: unknown = undefined;
@@ -1137,6 +1404,30 @@ function ctrlV() {
             c = JSON.parse(str);
         } catch (e) {
         }
+        if (workspaceMode === "chip") {
+            const focusedChip = getFocusedMaskChipNode() || canvas.getActiveNode();
+            if (c && isValidMaskCopy(c) && focusedChip) {
+                const newMasks: DrawablePolyline[] = [];
+                for (const entry of c.masks) {
+                    if (!entry || !Array.isArray(entry.points) || entry.points.length < 3) continue;
+                    const points: Point[] = [];
+                    for (const pt of entry.points) {
+                        const x = Number(pt?.x);
+                        const y = Number(pt?.y);
+                        if (Number.isFinite(x) && Number.isFinite(y)) points.push(new Point(x, y));
+                    }
+                    if (points.length >= 3) {
+                        newMasks.push(createMaskPolyline(points, entry.enabled !== false, focusedChip.id));
+                    }
+                }
+                if (newMasks.length > 0) {
+                    annotationHistory.addDrawables(canvas, newMasks, "mask.paste");
+                    notifyToast("Pasted", "pasted");
+                }
+            }
+            return;
+        }
+        if (workspaceMode !== "annotate") return;
         if (c && isValidCopy(c)) {
             const activeNode = canvas.getActiveNode();
             const data = upgradeAnnotationData({

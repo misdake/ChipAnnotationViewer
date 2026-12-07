@@ -122,6 +122,44 @@ test('upgradeAnnotationData upgrades v1, v2, and v3 annotations to v4 with chips
         { chip: 'A', x: 0, y: 0, rotation: 1, flipX: true, fixed: true },
         { chip: 'B', x: 2.5, y: -1.5, rotation: 2, flipX: true },
     ]);
+
+    // v4 normalizes per-chip masks and migrates legacy top-level masks onto chips[0] in chip-local coordinates
+    const perChipV4 = upgradeAnnotationData({
+        version: 4,
+        chips: [{
+            chip: 'A',
+            x: 0,
+            y: 0,
+            rotation: 0,
+            masks: [
+                { points: [{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 5, y: 4 }], enabled: true },
+                { points: [{ x: 2, y: 2 }, { x: 3, y: 2 }] }, // invalid (< 3 points)
+                { points: [{ x: 6, y: 2 }, { x: 9, y: 2 }, { x: 9, y: 6 }, { x: 6, y: 6 }], enabled: false },
+            ],
+        }],
+        polylines: [],
+        texts: [],
+    });
+    assert.deepEqual(perChipV4.chips[0].masks, [
+        { points: [{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 5, y: 4 }] },
+        { points: [{ x: 6, y: 2 }, { x: 9, y: 2 }, { x: 9, y: 6 }, { x: 6, y: 6 }], enabled: false },
+    ]);
+
+    const legacyTopMaskV4 = upgradeAnnotationData({
+        version: 4,
+        chips: [{ chip: 'A', x: 10, y: 5, rotation: 1, flipX: true }],
+        masks: [
+            { points: [{ x: 5, y: 5 }, { x: 10, y: 5 }, { x: 10, y: 10 }, { x: 5, y: 10 }] },
+        ],
+        polylines: [],
+        texts: [],
+    });
+    assert.equal('masks' in legacyTopMaskV4, false);
+    assert.equal(legacyTopMaskV4.chips[0].masks.length, 1);
+    const localTx = new ChipTransform(10, 5, 1, 1, true);
+    const roundTripped = legacyTopMaskV4.chips[0].masks[0].points.map(pt => localTx.localToWorld(pt.x, pt.y));
+    assert.ok(Math.abs(roundTripped[0].x - 5) < 1e-9 && Math.abs(roundTripped[0].y - 5) < 1e-9);
+    assert.ok(Math.abs(roundTripped[2].x - 10) < 1e-9 && Math.abs(roundTripped[2].y - 10) < 1e-9);
 });
 
 test('dual annotationProjection and tileProjection align chip pixels and mm bounds across all quarter-turn rotations', () => {

@@ -2,7 +2,7 @@ import { Editor, Usage } from "./Editor";
 import { MouseIn, MouseListener } from "../MouseListener";
 import { EditorName } from "./Editors";
 import { Canvas } from "../Canvas";
-import { DrawablePolyline } from "../editable/DrawablePolyline";
+import { DrawablePolyline, Point } from "../editable/DrawablePolyline";
 import { Selection, SelectType } from "../scene/Selection";
 import { Env } from "../Env";
 import { Renderer } from "../Renderer";
@@ -15,6 +15,13 @@ import { annotationHistory, HistoryTransaction } from "../history/AnnotationHist
 export class EditorSelect extends Editor {
 
     public measurementOnly = false;
+    public targetMode: "annotations" | "masks" = "annotations";
+    public onBeforeUnselectedMouseDown?: (env: Env, event: MouseIn) => boolean;
+    public onTryBeginChipDrag?: (env: Env, event: MouseIn) => boolean;
+    public onChipDragMove?: (env: Env, event: MouseIn) => boolean;
+    public onChipDragUp?: (env: Env, event: MouseIn) => boolean;
+    public onEmptyClick?: (env: Env, event: MouseIn) => void;
+    public onHoverEmpty?: (env: Env, event: MouseIn) => string;
 
     private dragging = false;
     private dragStartX = 0;
@@ -59,6 +66,15 @@ export class EditorSelect extends Editor {
                 Editor.usage("right click to clear the selection"),
             ];
         }
+        if (this.targetMode === "masks") {
+            return [
+                Editor.usage("left click a mask (or click chip / camera border)"),
+                Editor.usage("hold ctrl while clicking or box selecting to add masks"),
+                Editor.usage("drag empty space to box select masks"),
+                Editor.usage("drag selected mask to move it"),
+                Editor.usage("right click to clear selection"),
+            ];
+        }
         return [
             Editor.usage("left click an item; click again nearby to cycle overlaps"),
             Editor.usage("hold ctrl while clicking or box selecting to add items"),
@@ -70,28 +86,33 @@ export class EditorSelect extends Editor {
     }
 
     private isPointOnSelectedDrawable(x: number, y: number): boolean {
-        let selected = Selection.getSelected();
-        if (!selected.type) return false;
-        let radius = this.canvas.getActiveProjection().sizeToLocal(Renderer.cssPx(5));
-        if (selected.type === SelectType.MULTIPLE) {
-            let items = <(Drawable & EditablePick)[]>selected.item;
-            for (let item of items) {
-                if (item.pick(x, y, radius)) return true;
-            }
-        } else {
-            let item = <Drawable & EditablePick>selected.item;
+        const drawables = this.getSelectedDrawables();
+        if (drawables.length === 0) return false;
+        const radius = this.canvas.getActiveProjection().sizeToLocal(Renderer.cssPx(5));
+        for (const item of drawables) {
             if (item.pick(x, y, radius)) return true;
         }
         return false;
     }
 
     private getSelectedDrawables(): (Drawable & EditablePick)[] {
-        let selected = Selection.getSelected();
-        if (!selected.type) return [];
+        const selected = Selection.getSelected();
+        if (!selected.type || !selected.item) return [];
+        const matchesMode = (item: Drawable & EditablePick) => {
+            if (this.targetMode === "masks") {
+                return item instanceof DrawablePolyline && item.isMask;
+            }
+            if (item instanceof DrawablePolyline) return !item.isMask;
+            return item instanceof DrawableText;
+        };
         if (selected.type === SelectType.MULTIPLE) {
-            return <(Drawable & EditablePick)[]>selected.item;
+            return (<(Drawable & EditablePick)[]>selected.item).filter(matchesMode);
         }
-        return [<Drawable & EditablePick>selected.item];
+        if (selected.type === SelectType.POLYLINE || selected.type === SelectType.TEXT) {
+            const single = <Drawable & EditablePick>selected.item;
+            return matchesMode(single) ? [single] : [];
+        }
+        return [];
     }
 
     enter(env: Env): void {
@@ -124,6 +145,14 @@ export class EditorSelect extends Editor {
 
                         self.canvas.getElement().style.cursor = "grabbing";
                     } else {
+                        if (self.onBeforeUnselectedMouseDown && self.onBeforeUnselectedMouseDown(env, event)) {
+                            return true;
+                        }
+                        if (self.targetMode === "masks" && self.onTryBeginChipDrag && self.pickAll(x, y, env).length === 0) {
+                            if (self.onTryBeginChipDrag(env, event)) {
+                                return true;
+                            }
+                        }
                         self.isDraggingSelected = false;
                         self.isBoxSelecting = true;
                         self.dragging = false;
@@ -144,6 +173,9 @@ export class EditorSelect extends Editor {
                 return false;
             }
             onmouseup(event: MouseIn): boolean {
+                if (event.button === 0 && self.onChipDragUp && self.onChipDragUp(env, event)) {
+                    return true;
+                }
                 if (event.button === 2) {
                     if (!self.isRightClickDragging && Selection.getSelected().type) {
                         Selection.deselectAny();
@@ -189,7 +221,10 @@ export class EditorSelect extends Editor {
                                 } else {
                                     let current = Selection.getSelected();
                                     let currentType = current.type;
-                                    if (!currentType) {
+                                    const isDrawableCurrent = currentType === SelectType.POLYLINE
+                                        || currentType === SelectType.TEXT
+                                        || currentType === SelectType.MULTIPLE;
+                                    if (!currentType || !isDrawableCurrent) {
                                         if (selected.length === 1) {
                                             Selection.select(selected[0].pickType, selected[0]);
                                         } else {
@@ -219,6 +254,9 @@ export class EditorSelect extends Editor {
                         } else {
                             let candidates = self.measurementOnly ? env.polylines : undefined;
                             self.selectAtPoint(x, y, env, event.ctrlKey, candidates);
+                            if (!Selection.getSelected().type && !event.ctrlKey && self.onEmptyClick) {
+                                self.onEmptyClick(env, event);
+                            }
                         }
                         self.isBoxSelecting = false;
                         self.dragging = false;
@@ -226,6 +264,8 @@ export class EditorSelect extends Editor {
                         self.canvas.requestOverlayRender();
                         if (!self.measurementOnly && self.getSelectedDrawables().length > 0 && self.isPointOnSelectedDrawable(x, y)) {
                             self.canvas.getElement().style.cursor = "grab";
+                        } else if (self.onHoverEmpty) {
+                            self.canvas.getElement().style.cursor = self.onHoverEmpty(env, event);
                         } else {
                             self.canvas.getElement().style.cursor = "";
                         }
@@ -235,6 +275,9 @@ export class EditorSelect extends Editor {
                 return false;
             }
             onmousemove(event: MouseIn): boolean {
+                if (self.onChipDragMove && self.onChipDragMove(env, event)) {
+                    return true;
+                }
                 let canvasXY = self.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
                 let x = canvasXY.x, y = canvasXY.y;
 
@@ -289,7 +332,7 @@ export class EditorSelect extends Editor {
 
                         self.previewSelection = [];
 
-                        if (!self.measurementOnly) {
+                        if (!self.measurementOnly && self.targetMode !== "masks") {
                             for (let text of env.texts) {
                                 let aabb = self.getAABB(text);
                                 if (aabb) {
@@ -301,7 +344,8 @@ export class EditorSelect extends Editor {
                             }
                         }
 
-                        for (let polyline of env.polylines) {
+                        const boxPolylines = self.targetMode === "masks" ? env.masks : env.polylines;
+                        for (let polyline of boxPolylines) {
                             if (polyline.calculator.intersectsAABB(minX, minY, maxX, maxY)) {
                                 self.previewSelection.push(polyline);
                             }
@@ -316,6 +360,8 @@ export class EditorSelect extends Editor {
                     let selected = self.getSelectedDrawables();
                     if (!self.measurementOnly && selected.length > 0 && self.isPointOnSelectedDrawable(x, y)) {
                         self.canvas.getElement().style.cursor = "grab";
+                    } else if (self.onHoverEmpty) {
+                        self.canvas.getElement().style.cursor = self.onHoverEmpty(env, event);
                     } else {
                         self.canvas.getElement().style.cursor = "";
                     }
@@ -394,7 +440,10 @@ export class EditorSelect extends Editor {
 
         let current = Selection.getSelected();
         let currentType = current.type;
-        if (!currentType) {
+        const isDrawableCurrent = currentType === SelectType.POLYLINE
+            || currentType === SelectType.TEXT
+            || currentType === SelectType.MULTIPLE;
+        if (!currentType || !isDrawableCurrent) {
             Selection.select(type, item);
         } else if (currentType === SelectType.MULTIPLE) {
             let array = <(Drawable & EditablePick)[]>current.item;
@@ -446,21 +495,29 @@ export class EditorSelect extends Editor {
         return picked;
     }
 
-    public pickAll(x: number, y: number, env: Env, candidates?: EditablePick[], exclude?: EditablePick[]): (Drawable & EditablePick)[] {
-        let texts = env.texts;
-        let polylines = env.polylines;
+    private getCandidatePool(env: Env, candidates?: EditablePick[]): { polylines: DrawablePolyline[]; texts: DrawableText[] } {
+        const maskMode = this.targetMode === "masks";
         if (candidates) {
-            polylines = [];
-            texts = [];
-            for (let d of candidates) {
+            const polylines: DrawablePolyline[] = [];
+            const texts: DrawableText[] = [];
+            for (const d of candidates) {
                 if (d.pickType === SelectType.POLYLINE) {
-                    polylines.push(<DrawablePolyline>d);
-                }
-                if (d.pickType === SelectType.TEXT) {
-                    texts.push(<DrawableText>d);
+                    const p = d as DrawablePolyline;
+                    if (maskMode ? p.isMask : !p.isMask) polylines.push(p);
+                } else if (!maskMode && d.pickType === SelectType.TEXT) {
+                    texts.push(d as DrawableText);
                 }
             }
+            return { polylines, texts };
         }
+        if (maskMode) {
+            return { polylines: env.masks, texts: [] };
+        }
+        return { polylines: env.polylines, texts: env.texts };
+    }
+
+    public pickAll(x: number, y: number, env: Env, candidates?: EditablePick[], exclude?: EditablePick[]): (Drawable & EditablePick)[] {
+        const { texts, polylines } = this.getCandidatePool(env, candidates);
 
         let result = [];
         let radius = env.activeProjection.sizeToLocal(Renderer.cssPx(5));
@@ -476,20 +533,7 @@ export class EditorSelect extends Editor {
     };
 
     public pickAny(x: number, y: number, env: Env, candidates?: EditablePick[]): { item: Drawable & EditablePick, type: SelectType } {
-        let texts = env.texts;
-        let polylines = env.polylines;
-        if (candidates) {
-            polylines = [];
-            texts = [];
-            for (let d of candidates) {
-                if (d.pickType === SelectType.POLYLINE) {
-                    polylines.push(<DrawablePolyline>d);
-                }
-                if (d.pickType === SelectType.TEXT) {
-                    texts.push(<DrawableText>d);
-                }
-            }
-        }
+        const { texts, polylines } = this.getCandidatePool(env, candidates);
 
         const projection = env.activeProjection;
 
@@ -581,6 +625,10 @@ export class EditorSelect extends Editor {
     }
 
     private drawPolylineHandles(polyline: DrawablePolyline, renderer: Renderer, proj: Projection2D) {
+        if (polyline.isMask && polyline.getPoints().length >= 3) {
+            renderer.setFillColor(polyline.maskEnabled ? "rgba(52, 211, 153, 0.12)" : "rgba(148, 163, 184, 0.12)");
+            renderer.renderPolyline(proj, polyline.getPoints() as Point[], true, true, false);
+        }
         const outerRadius = Renderer.cssPx(5);
         const innerRadius = Renderer.cssPx(4);
         const strokeWidth = Renderer.cssLineWidth();

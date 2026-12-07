@@ -12,6 +12,7 @@ export interface AnnotationChipInstance {
     rotation: QuarterTurn;
     flipX?: boolean;
     fixed?: boolean;
+    masks?: AnnotationMask[];
     w?: number;
     h?: number;
 }
@@ -21,6 +22,16 @@ export interface AnnotationCameraRect {
     y1: number;
     x2: number;
     y2: number;
+}
+
+export interface AnnotationMaskPoint {
+    x: number;
+    y: number;
+}
+
+export interface AnnotationMask {
+    points: AnnotationMaskPoint[];
+    enabled?: boolean;
 }
 
 export class Annotation {

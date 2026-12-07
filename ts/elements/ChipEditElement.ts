@@ -1,8 +1,10 @@
 import { customElement, html, LitElement, property } from "lit-element";
 import { Canvas } from "../Canvas";
+import { DrawablePolyline, syncMaskPolylineStyle } from "../editable/DrawablePolyline";
 import { annotationHistory } from "../history/AnnotationHistory";
 import { ChipNode } from "../scene/ChipNode";
-import { flipXIcon, flipYIcon, focusSelectionIcon, rotateCCWIcon, rotateCWIcon } from "../util/Icons";
+import { Selection, SelectType } from "../scene/Selection";
+import { deleteIcon, flipXIcon, flipYIcon, focusSelectionIcon, rotateCCWIcon, rotateCWIcon } from "../util/Icons";
 import "./TriStateCheckboxElement";
 
 function formatMm(value: number): string {
@@ -17,19 +19,34 @@ export class ChipEditElement extends LitElement {
     @property()
     canvas: Canvas;
 
+    @property()
+    onCreateMaskPolyline?: (node: ChipNode) => void;
+
+    @property()
+    onCreateMaskRect?: (node: ChipNode) => void;
+
     private unsubscribeHistory: () => void = null;
+    private unsubscribeSelect: () => void = null;
 
     connectedCallback(): void {
         super.connectedCallback();
         this.unsubscribeHistory = annotationHistory.subscribe(() => {
             this.requestUpdate();
         });
+        this.unsubscribeSelect = Selection.register(
+            () => this.requestUpdate(),
+            () => this.requestUpdate(),
+        );
     }
 
     disconnectedCallback(): void {
         if (this.unsubscribeHistory) {
             this.unsubscribeHistory();
             this.unsubscribeHistory = null;
+        }
+        if (this.unsubscribeSelect) {
+            this.unsubscribeSelect();
+            this.unsubscribeSelect = null;
         }
         super.disconnectedCallback();
     }
@@ -72,6 +89,30 @@ export class ChipEditElement extends LitElement {
         if (!this.canvas || !this.node || this.node.fixed) return;
         annotationHistory.resetChipPosition(this.canvas, this.node);
         this.canvas.getElement().focus({ preventScroll: true });
+        this.requestUpdate();
+    }
+
+    private selectMask(mask: DrawablePolyline): void {
+        if (!this.canvas || !this.node || !mask) return;
+        this.canvas.setActiveNode(this.node);
+        Selection.select(SelectType.POLYLINE, mask);
+        this.canvas.getElement().focus({ preventScroll: true });
+    }
+
+    private toggleMaskEnabled(mask: DrawablePolyline, enabled: boolean): void {
+        if (!this.canvas || !mask) return;
+        annotationHistory.mutateDrawables(this.canvas, [mask], "mask.enabled", items => {
+            for (const item of items as DrawablePolyline[]) {
+                item.maskEnabled = enabled;
+                syncMaskPolylineStyle(item);
+            }
+        });
+        this.requestUpdate();
+    }
+
+    private deleteMask(mask: DrawablePolyline): void {
+        if (!this.canvas || !mask) return;
+        annotationHistory.removeDrawables(this.canvas, [mask], "mask.delete");
         this.requestUpdate();
     }
 
@@ -145,6 +186,40 @@ export class ChipEditElement extends LitElement {
                         .onChange=${(state: "none" | "all") => this.toggleFixed(state === "all")}
                     ></tristate-checkbox>
                 </div>
+            </div>
+            <div class="chipMasksSection">
+                <div class="chipMasksHeader">
+                    <span>Masks (${this.node.masks.length})</span>
+                    <span class="chipMasksAddActions">
+                        <button class="chipMaskAddBtn" type="button" title="Add mask polygon (4)" aria-label="Add mask polygon"
+                            @click=${() => this.onCreateMaskPolyline?.(this.node)}>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 18 5-11 6 4 5-7"/></svg>
+                        </button>
+                        <button class="chipMaskAddBtn" type="button" title="Add mask rectangle (5)" aria-label="Add mask rectangle"
+                            @click=${() => this.onCreateMaskRect?.(this.node)}>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1"/></svg>
+                        </button>
+                    </span>
+                </div>
+                ${this.node.masks.length === 0 ? html`
+                    <div class="chipMasksEmpty">No masks (full chip visible)</div>
+                ` : html`
+                    <div class="chipMasksList">
+                        ${this.node.masks.map((mask, index) => html`
+                            <div class="chipMaskRow">
+                                <tristate-checkbox
+                                    .state=${mask.maskEnabled ? "all" : "none"}
+                                    .onChange=${(state: "none" | "all") => this.toggleMaskEnabled(mask, state === "all")}
+                                ></tristate-checkbox>
+                                <button class="chipMaskSelectBtn" type="button" @click=${() => this.selectMask(mask)}>
+                                    Mask ${index + 1} · ${mask.editor.pointCount()} pts
+                                </button>
+                                <button class="chipMaskDeleteBtn" type="button" title="Delete Mask" aria-label="Delete Mask"
+                                    @click=${() => this.deleteMask(mask)}>${deleteIcon}</button>
+                            </div>
+                        `)}
+                    </div>
+                `}
             </div>
         `;
     }

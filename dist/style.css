@@ -2639,6 +2639,23 @@ button.advanced-chip-row.selected {
     color: #8eb5ff;
 }
 
+.tool-button.mask-tool-button.active {
+    border-color: rgba(52, 211, 153, .72);
+    background: rgba(52, 211, 153, .16);
+    color: #6ee7b7;
+}
+
+.rail-sublabel {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+    text-align: center;
+    padding: 1px 0 3px;
+    user-select: none;
+}
+
 .tool-button:disabled {
     opacity: .32;
     cursor: default;
@@ -2817,13 +2834,257 @@ button.advanced-chip-row.selected {
     background: rgba(14, 25, 43, .68);
 }
 
-#container:not(:has(#panelSelected:not(:empty))) #propertyPanel {
+#container:not(:has(#panelSelected:not(:empty), #panelChipList:not([hidden]):not(:empty))) #propertyPanel {
     display: none;
+}
+
+.chipListSection {
+    padding: 8px 15px 10px;
+}
+
+.chipListHeader {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+}
+
+.chipListHint {
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--ink-muted);
+}
+
+.chipListItems {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 150px;
+    overflow-y: auto;
+}
+
+.chipListRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 5px 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: rgba(11, 15, 22, .45);
+    color: var(--ink);
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.chipListRow:hover {
+    border-color: var(--line-strong);
+    background: var(--panel-2);
+}
+
+.chipListRow.active {
+    border-color: rgba(34, 211, 238, .75);
+    background: rgba(34, 211, 238, .14);
+    color: #cffafe;
+}
+
+.chipListName {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+.chipListBadges {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+}
+
+.chipListBadge {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(148, 163, 184, .18);
+    color: var(--ink-muted);
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.chipListBadge.warn {
+    background: rgba(245, 158, 11, .2);
+    color: #fcd34d;
+}
+
+.chipMasksSection {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+}
+
+.chipMasksHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+}
+
+.chipMasksAddActions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.chipMaskAddBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: rgba(52, 211, 153, .12);
+    color: #6ee7b7;
+    cursor: pointer;
+}
+
+.chipMaskAddBtn:hover {
+    border-color: rgba(52, 211, 153, .7);
+    background: rgba(52, 211, 153, .22);
+}
+
+.chipMaskAddBtn svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.chipMasksEmpty {
+    font-size: 11px;
+    color: var(--ink-muted);
+}
+
+.chipMasksList {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 160px;
+    overflow-y: auto;
+}
+
+.chipMaskRow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: rgba(11, 15, 22, .38);
+}
+
+.chipMaskSelectBtn {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.chipMaskSelectBtn:hover {
+    color: #6ee7b7;
+}
+
+.chipMaskDeleteBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ink-muted);
+    cursor: pointer;
+}
+
+.chipMaskDeleteBtn:hover {
+    background: rgba(239, 68, 68, .18);
+    color: #fca5a5;
+}
+
+.chipMaskDeleteBtn svg {
+    width: 12px;
+    height: 12px;
+}
+
+.maskOwnerBreadcrumb {
+    display: block;
+    width: 100%;
+    margin-bottom: 8px;
+    padding: 5px 8px;
+    border: 1px solid rgba(34, 211, 238, .4);
+    border-radius: 6px;
+    background: rgba(34, 211, 238, .1);
+    color: #67e8f9;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.maskOwnerBreadcrumb:hover {
+    border-color: rgba(34, 211, 238, .75);
+    background: rgba(34, 211, 238, .18);
 }
 
 .property-panel-label {
     padding: 8px 15px 0;
     text-align: left;
+}
+
+#panelChipList:not([hidden]):not(:empty) + .property-panel-label {
+    border-top: 1px solid var(--line);
+}
+
+#propertyPanel:not(:has(#panelSelected:not(:empty))) .property-panel-label,
+#panelSelected:empty {
+    display: none;
 }
 
 #panelSelected {

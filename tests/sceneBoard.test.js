@@ -460,7 +460,43 @@ test('BoardViewport allows oversized camera bounds for pan and contain-fit while
     assertClose(viewport.getScale(), 50);
 });
 
-test('Chip translation preserves rotated/flipped world bounds', () => {
+test('BoardViewport.setFitBounds fits cropped region while keeping full chip pan bounds', () => {
+    const viewport = new BoardViewport();
+    viewport.attach({ getWidth: () => 1000, getHeight: () => 500 });
+
+    const chipBounds = new AABB(0, 0, 20, 10);
+    viewport.updateBounds([{
+        getWorldAABB: () => chipBounds,
+        getScaleMinForViewport: () => 25,
+        getScaleMaxForViewport: () => 500,
+    }]);
+
+    // Active mask crops fit view to [2..12, 1..6] (10 x 5 mm -> 100 px/mm)
+    viewport.setFitBounds(new AABB(2, 1, 12, 6));
+    viewport.fitAll();
+    viewport.sync();
+    assertClose(viewport.getFitScale(), 100);
+    assertClose(viewport.getScale(), 100);
+
+    const centerWorld = viewport.worldProjection.toLocal(500, 250);
+    assertClose(centerWorld.x, 7);
+    assertClose(centerWorld.y, 3.5);
+
+    // Full chip bounds remain pannable when editing masks
+    viewport.setCenterWorld(18, 9);
+    viewport.sync();
+    const pannedCenter = viewport.worldProjection.toLocal(500, 250);
+    assertClose(pannedCenter.x, 18);
+    assertClose(pannedCenter.y, 9);
+
+    // Clearing fitBounds restores full-chip fitAll
+    viewport.setFitBounds(null);
+    viewport.fitAll();
+    viewport.sync();
+    assertClose(viewport.getScale(), 50);
+});
+
+test('Chip translation preserves rotated/flipped world bounds and interacts with Mask fitBounds', () => {
     const viewport = new BoardViewport();
     viewport.attach({ getWidth: () => 1000, getHeight: () => 500 });
 
@@ -480,9 +516,10 @@ test('Chip translation preserves rotated/flipped world bounds', () => {
         getScaleMinForViewport: () => 10,
         getScaleMaxForViewport: () => 500,
     }]);
+    viewport.setFitBounds(new AABB(14, 10, 22, 14));
     viewport.fitAll();
     viewport.sync();
     const fitCenter = viewport.worldProjection.toLocal(500, 250);
-    assertClose(fitCenter.x, 17);
-    assertClose(fitCenter.y, 18);
+    assertClose(fitCenter.x, 18);
+    assertClose(fitCenter.y, 12);
 });

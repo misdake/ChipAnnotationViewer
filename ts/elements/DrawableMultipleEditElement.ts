@@ -5,6 +5,7 @@ import { annotationHistory, HistoryDrawable } from "../history/AnnotationHistory
 import { cloneIcon, deleteIcon, flipXIcon, flipYIcon, rotateCCWIcon, rotateCWIcon } from "../util/Icons";
 import { DeleteConfirmation } from "../util/DeleteConfirmation";
 import { AABB } from "../util/AABB";
+import { transformDrawablesScreenAligned } from "./DrawablePolylineEditElement";
 
 @customElement("multipleedit-element")
 export class MultipleEditElement extends LitElement {
@@ -33,12 +34,7 @@ export class MultipleEditElement extends LitElement {
         const centerX = aabb.centerX;
         const centerY = aabb.centerY;
         annotationHistory.mutateDrawables(this.canvas, this.drawables, `selection.${kind}`, items => {
-            for (const item of items) {
-                if (kind === "rotateCCW") item.rotateCCW(centerX, centerY);
-                else if (kind === "rotateCW") item.rotateCW(centerX, centerY);
-                else if (kind === "flipX") item.flipX(centerX);
-                else item.flipY(centerY);
-            }
+            transformDrawablesScreenAligned(this.canvas, items, kind, centerX, centerY);
         });
     }
 

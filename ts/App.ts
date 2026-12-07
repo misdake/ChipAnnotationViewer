@@ -12,6 +12,7 @@ import "./elements/DrawablePolylineEditElement";
 import "./elements/DrawableTextEditElement";
 import "./elements/DrawableMultipleEditElement";
 import "./elements/ChipEditElement";
+import "./elements/CameraEditElement";
 import {Selection, SelectType} from "./scene/Selection";
 import {DrawablePolyline, DrawablePolylinePack} from "./editable/DrawablePolyline";
 import {DrawableText, DrawableTextPack} from "./editable/DrawableText";
@@ -21,10 +22,12 @@ import {Drawable} from "./editable/Drawable";
 import {EditablePick} from "./editable/Editable";
 import {EditorCameraControl} from "./editors/EditorCameraControl";
 import {EditorSelect} from "./editors/EditorSelect";
+import {EditorChipSelect} from "./editors/EditorChipSelect";
+import {EditableRectStyle, EditableRectTarget, EditorRectEdit} from "./editors/EditorRectEdit";
 import packageJson from "../package.json";
 import {packRgba} from "./util/Color";
 import {upgradeAnnotationData} from "./data/AnnotationDataUpgrade";
-import {annotationHistory} from "./history/AnnotationHistory";
+import {annotationHistory, CameraHistoryTransaction} from "./history/AnnotationHistory";
 import {notifyToast, ToastDetail} from "./util/Toast";
 import {commentsPanel} from "./comments/CommentsPanel";
 
@@ -34,10 +37,20 @@ let isScratchEditing = false;
 let isSelectionEnabled = false;
 type WorkspaceMode = "annotate" | "chip";
 let workspaceMode: WorkspaceMode = "annotate";
-let hideAnnotationsInChipMode = false;
+let chipAnnotationOpacity = 35;
+let lastNonZeroChipAnnotationOpacity = 35;
 type PrimaryMouseTool = "select" | "pan";
 let primaryMouseTool: PrimaryMouseTool = "select";
 let primaryMouseToolSelectedByUser = false;
+let activeCameraTransaction: CameraHistoryTransaction = null;
+
+const CAMERA_RECT_STYLE: EditableRectStyle = {
+    strokeColor: "rgba(245, 158, 11, 0.95)",
+    fillColor: "rgba(245, 158, 11, 0.07)",
+    handleFillColor: "rgba(245, 158, 11, 1)",
+    handleStrokeColor: "rgba(15, 23, 42, 0.95)",
+    label: "Camera",
+};
 
 let canvas = new Canvas(document.getElementById("container"), 'canvas2d', {
     onDragStateChange: (dragging) => {
@@ -63,12 +76,67 @@ if (viewSettingsPanel) {
 }
 canvas.addEditors(...Editors.create(canvas));
 
+const cameraRectTarget: EditableRectTarget = {
+    getRect: () => canvas.getCameraRect(),
+    setRect: (rect) => canvas.setCameraRect(rect),
+    onInteractionStart: (kind) => {
+        const mappedKind = kind === "rect.create"
+            ? "camera.create"
+            : kind === "rect.move"
+                ? "camera.move"
+                : "camera.resize";
+        activeCameraTransaction = annotationHistory.beginCamera(canvas, mappedKind);
+    },
+    onInteractionCommit: () => {
+        if (activeCameraTransaction) {
+            annotationHistory.commitCamera(canvas, activeCameraTransaction);
+            activeCameraTransaction = null;
+        }
+    },
+    onInteractionCancel: () => {
+        if (activeCameraTransaction) {
+            annotationHistory.cancelCamera(canvas, activeCameraTransaction);
+            activeCameraTransaction = null;
+        }
+    },
+    onKeyboardMove: (dx, dy) => {
+        const current = canvas.getCameraRect();
+        if (!current) return;
+        annotationHistory.setCamera(canvas, {
+            x1: current.x1 + dx,
+            y1: current.y1 + dy,
+            x2: current.x2 + dx,
+            y2: current.y2 + dy,
+        }, "camera.move.keyboard", "camera.move.keyboard");
+    },
+    onDelete: () => {
+        annotationHistory.setCamera(canvas, null, "camera.clear");
+    },
+    onDeselect: () => {
+        Selection.deselect(SelectType.CAMERA);
+    },
+    getStyle: () => CAMERA_RECT_STYLE,
+};
+
+const chipSelectEditor = canvas.findEditor(EditorName.CHIP_SELECT) as EditorChipSelect;
+if (chipSelectEditor) {
+    chipSelectEditor.onSelectCamera = (startDrag?: { screenX: number; screenY: number }) => {
+        Selection.select(SelectType.CAMERA, cameraRectTarget);
+        if (startDrag) {
+            const rectEditor = canvas.findEditor(EditorName.RECT_EDIT) as EditorRectEdit;
+            rectEditor?.beginExternalMove(canvas.env, startDrag.screenX, startDrag.screenY);
+        }
+    };
+}
+annotationHistory.setCameraSelectionTarget(() => cameraRectTarget);
+
 function syncRenderOptionsForMode() {
     if (!canvas) return;
     if (isEditingEnabled && workspaceMode === "chip") {
+        const alpha = Math.max(0, Math.min(1, chipAnnotationOpacity / 100));
         canvas.setRenderOptions({
-            showAnnotations: !hideAnnotationsInChipMode,
-            annotationAlpha: 0.32,
+            showAnnotations: alpha > 0,
+            annotationAlpha: alpha,
         });
     } else {
         canvas.setRenderOptions({
@@ -111,16 +179,14 @@ function syncModeUi() {
     const historyControls = document.getElementById("historyControls");
     if (historyControls) historyControls.hidden = !isEditingEnabled;
 
-    const toggleAnnotationsButton = document.getElementById("buttonToggleAnnotations") as HTMLButtonElement;
-    if (toggleAnnotationsButton) {
-        toggleAnnotationsButton.classList.toggle("active", hideAnnotationsInChipMode);
-        toggleAnnotationsButton.setAttribute("aria-pressed", String(hideAnnotationsInChipMode));
-        toggleAnnotationsButton.title = hideAnnotationsInChipMode
-            ? "Show annotations while editing chip"
-            : "Hide annotations while editing chip";
-        const label = document.getElementById("toggleAnnotationsLabel");
-        if (label) label.textContent = hideAnnotationsInChipMode ? "Hidden" : "Shown";
+    const opacitySlider = document.getElementById("chipAnnotationOpacitySlider") as HTMLInputElement;
+    if (opacitySlider && Number(opacitySlider.value) !== chipAnnotationOpacity) {
+        opacitySlider.value = String(chipAnnotationOpacity);
     }
+    const opacityValue = document.getElementById("chipAnnotationOpacityValue");
+    if (opacityValue) opacityValue.textContent = `${chipAnnotationOpacity}%`;
+    const opacityControl = document.querySelector("#chipEditControls .rail-opacity-control");
+    if (opacityControl) opacityControl.classList.toggle("muted", chipAnnotationOpacity === 0);
 
     const selectButton = document.getElementById("buttonSelect") as HTMLButtonElement;
     if (selectButton) {
@@ -240,9 +306,30 @@ document.getElementById("buttonModeAnnotate").onclick = () => {
 document.getElementById("buttonModeChip").onclick = () => {
     if (isEditingEnabled) setWorkspaceMode("chip");
 };
+document.getElementById("buttonChipCamera").onclick = () => {
+    if (!isEditingEnabled || workspaceMode !== "chip") return;
+    if (Selection.getSelected().type === SelectType.CAMERA) {
+        Selection.deselect(SelectType.CAMERA);
+        return;
+    }
+    Selection.select(SelectType.CAMERA, cameraRectTarget);
+};
 document.getElementById("buttonToggleAnnotations").onclick = () => {
     if (!isEditingEnabled || workspaceMode !== "chip") return;
-    hideAnnotationsInChipMode = !hideAnnotationsInChipMode;
+    if (chipAnnotationOpacity > 0) {
+        lastNonZeroChipAnnotationOpacity = chipAnnotationOpacity;
+        chipAnnotationOpacity = 0;
+    } else {
+        chipAnnotationOpacity = lastNonZeroChipAnnotationOpacity > 0 ? lastNonZeroChipAnnotationOpacity : 35;
+    }
+    syncModeUi();
+    syncRenderOptionsForMode();
+};
+document.getElementById("chipAnnotationOpacitySlider").oninput = (event: Event) => {
+    const raw = Number((event.target as HTMLInputElement).value);
+    const clamped = Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : 35;
+    chipAnnotationOpacity = clamped;
+    if (clamped > 0) lastNonZeroChipAnnotationOpacity = clamped;
     syncModeUi();
     syncRenderOptionsForMode();
 };
@@ -326,6 +413,7 @@ class App {
     private allowNextDocumentDiscard: boolean = false;
     private promotedAnnotationData: Map<number, AnnotationData> = new Map();
     private pendingSharedFocus: SharedChipFocus = null;
+    private initialCameraAppliedAid: number = 0;
 
     private hasLoadedCurrentChip(): boolean {
         return !!this.chipContent && (!this.chip || this.chip.name === this.chipContent.name);
@@ -545,6 +633,25 @@ class App {
             enterBaseEditors();
             restorePrimaryToolHighlight();
         });
+
+        Selection.register(SelectType.CAMERA, (target) => {
+            if (isEditingEnabled && workspaceMode !== "chip") {
+                setWorkspaceMode("chip", { keepSelection: true });
+            }
+            render(html`${panelDivider}<cameraedit-element .canvas=${canvas}></cameraedit-element>`, document.getElementById("panelSelected"));
+            primaryMouseTool = "select";
+            EditorCameraControl.allowLeftMousePan = false;
+            const rectEditor = canvas.findEditor(EditorName.RECT_EDIT) as EditorRectEdit;
+            if (rectEditor) rectEditor.setTarget(target);
+            canvas.enterEditors(EditorName.CAMERA_CONTROL, EditorName.RECT_EDIT);
+            setActiveTool("buttonChipCamera");
+        }, () => {
+            const rectEditor = canvas.findEditor(EditorName.RECT_EDIT) as EditorRectEdit;
+            if (rectEditor) rectEditor.setTarget(null);
+            render(html``, document.getElementById("panelSelected"));
+            enterBaseEditors();
+            restorePrimaryToolHighlight();
+        });
     }
 
     private refresh() {
@@ -621,8 +728,8 @@ class App {
         this.annotation = null;
         this.annotationTitleDraft = '';
         this.pendingSharedFocus = null;
+        this.initialCameraAppliedAid = 0;
         workspaceMode = "annotate";
-        hideAnnotationsInChipMode = false;
         canvas.getElement().focus({preventScroll: true});
         annotationHistory.reset();
         this.markDocumentClean(false);
@@ -635,8 +742,8 @@ class App {
         this.chipContent = chipContent;
         this.annotationTitleDraft = '';
         this.pendingSharedFocus = sharedFocus || null;
+        this.initialCameraAppliedAid = 0;
         workspaceMode = "annotate";
-        hideAnnotationsInChipMode = false;
         this.refresh();
         canvas.loadChip(chipContent);
         canvas.loadData(AnnotationData.dummy());
@@ -650,28 +757,56 @@ class App {
 
     onSelectAnnotation(annotation: Annotation, data: AnnotationData, focus: boolean = false) {
         const previousAnnotationId = this.annotation ? this.annotation.aid : 0;
-        const promotedData = annotation && annotation.aid > 0
-            ? this.promotedAnnotationData.get(annotation.aid)
+        const nextAid = annotation ? annotation.aid : 0;
+        const switchingAid = nextAid !== previousAnnotationId;
+        const isRealAnnotation = nextAid > 0;
+        const promotedData = isRealAnnotation
+            ? this.promotedAnnotationData.get(nextAid)
             : null;
-        const sharedFocusToApply = annotation && annotation.aid > 0 ? this.pendingSharedFocus : null;
-        if (annotation && annotation.aid > 0) this.pendingSharedFocus = null;
+        const sharedFocusToApply = isRealAnnotation ? this.pendingSharedFocus : null;
+        if (isRealAnnotation) this.pendingSharedFocus = null;
         this.annotation = annotation;
         this.annotationTitleDraft = annotation ? (annotation.title || '') : '';
         workspaceMode = "annotate";
-        if (annotation && annotation.aid > 0 && annotation.aid !== previousAnnotationId && !this.ownsCurrentAnnotation()) {
+        if (isRealAnnotation && switchingAid && !this.ownsCurrentAnnotation()) {
             primaryMouseTool = "pan";
             primaryMouseToolSelectedByUser = false;
         }
 
-        const dataToLoad = annotation && annotation.aid > 0
+        const dataToLoad = isRealAnnotation
             ? (promotedData || data)
             : AnnotationData.dummy();
         if (promotedData) {
-            this.promotedAnnotationData.delete(annotation.aid);
+            this.promotedAnnotationData.delete(nextAid);
         }
         canvas.loadData(dataToLoad);
-        if (focus) canvas.focusData();
-        else if (sharedFocusToApply) canvas.focusAABB(sharedFocusToApply.bounds, sharedFocusToApply.padding);
+
+        const hasLoadedRealContent = isRealAnnotation
+            && !!(dataToLoad && ((dataToLoad.chips && dataToLoad.chips.length > 0) || dataToLoad.camera));
+        if (promotedData) {
+            this.initialCameraAppliedAid = nextAid;
+        } else if (focus) {
+            if (!canvas.focusData() && !canvas.focusCamera()) {
+                canvas.fitAll();
+            }
+            if (isRealAnnotation) this.initialCameraAppliedAid = nextAid;
+        } else if (sharedFocusToApply) {
+            canvas.focusAABB(sharedFocusToApply.bounds, sharedFocusToApply.padding);
+            this.initialCameraAppliedAid = nextAid;
+        } else if (switchingAid && !isRealAnnotation) {
+            this.initialCameraAppliedAid = 0;
+            if (!this.pendingSharedFocus) {
+                canvas.fitAll();
+            }
+        } else if (isRealAnnotation && (switchingAid || (hasLoadedRealContent && this.initialCameraAppliedAid !== nextAid))) {
+            if (!canvas.focusCamera()) {
+                canvas.fitAll();
+            }
+            if (hasLoadedRealContent) {
+                this.initialCameraAppliedAid = nextAid;
+            }
+        }
+
         annotationHistory.reset();
 
         Selection.deselectAny();
@@ -684,6 +819,7 @@ class App {
     onDetachDeletedAnnotation() {
         this.annotation = null;
         this.annotationTitleDraft = '';
+        this.initialCameraAppliedAid = 0;
         workspaceMode = "annotate";
         Selection.deselectAny();
         enterBaseEditors();
@@ -727,6 +863,7 @@ class App {
         if (!this.isScratchDocument() || !canvas) return false;
         const activeNode = canvas.getActiveNode();
         if (activeNode && (activeNode.transform.rotation !== 0 || activeNode.transform.flipX)) return true;
+        if (canvas.getCameraRect()) return true;
         const selected = Selection.getSelected();
         const pendingItem = (selected.type === SelectType.POLYLINE_CREATE || selected.type === SelectType.TEXT_CREATE)
             ? selected.item
@@ -820,6 +957,14 @@ function interceptKeys(evt: KeyboardEvent) {
 
     if (!ctrlDown && !evt.altKey) {
         const key = evt.key.toLowerCase();
+        if (key === "3" && isEditingEnabled && workspaceMode === "chip") {
+            const cameraBtn = document.getElementById("buttonChipCamera") as HTMLButtonElement;
+            if (cameraBtn && !cameraBtn.disabled) {
+                evt.preventDefault();
+                cameraBtn.click();
+                return false;
+            }
+        }
         const toolButtonByKey: Record<string, string> = {
             "1": "buttonSelect",
             "2": "buttonPan",
@@ -949,7 +1094,7 @@ function ctrlX() {
     console.log("ctrlX");
     if (!isEditingEnabled || workspaceMode !== "annotate") return true;
     let selected = Selection.getSelected();
-    if (!selected.type || selected.type === SelectType.CHIP) return false;
+    if (!selected.type || selected.type === SelectType.CHIP || selected.type === SelectType.CAMERA) return false;
     let obj = generateCopyData(selected as { item: Drawable | Drawable[]; type: SelectType });
     const items = Array.isArray(selected.item) ? selected.item as Drawable[] : [selected.item as Drawable];
     annotationHistory.removeDrawables(canvas, items, "selection.cut");
@@ -965,7 +1110,7 @@ function ctrlX() {
 function ctrlC() {
     console.log("ctrlC");
     let selected = Selection.getSelected();
-    if (!selected.type || selected.type === SelectType.CHIP) return false;
+    if (!selected.type || selected.type === SelectType.CHIP || selected.type === SelectType.CAMERA) return false;
     let obj = generateCopyData(selected as { item: Drawable | Drawable[]; type: SelectType });
     navigator.clipboard.writeText(JSON.stringify(obj)).then(() => {
         notifyToast("Copied", "copied");

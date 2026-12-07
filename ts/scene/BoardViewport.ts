@@ -22,6 +22,7 @@ export class BoardViewport {
     private scaleMax: number = 4;
     private readonly position: Position = new Position(0, 0);
     private contentBounds: AABB = null;
+    private extraBounds: AABB = null;
 
     public readonly worldProjection: AffineProjection2D = new AffineProjection2D();
 
@@ -66,6 +67,30 @@ export class BoardViewport {
         return this.contentBounds;
     }
 
+    public setExtraBounds(bounds: AABB | null): void {
+        if (!bounds || ![bounds.x1, bounds.y1, bounds.x2, bounds.y2].every(Number.isFinite)) {
+            this.extraBounds = null;
+            return;
+        }
+        this.extraBounds = new AABB(
+            Math.min(bounds.x1, bounds.x2),
+            Math.min(bounds.y1, bounds.y2),
+            Math.max(bounds.x1, bounds.x2),
+            Math.max(bounds.y1, bounds.y2),
+        );
+    }
+
+    public getExtraBounds(): AABB {
+        return this.extraBounds;
+    }
+
+    private getPanBounds(): AABB {
+        if (this.contentBounds && this.extraBounds) {
+            return AABB.combineAll([this.contentBounds, this.extraBounds]);
+        }
+        return this.contentBounds || this.extraBounds;
+    }
+
     public moveWorld(dx: number, dy: number): void {
         this.position.x += dx;
         this.position.y += dy;
@@ -83,9 +108,10 @@ export class BoardViewport {
     }
 
     private clampPosition(): void {
-        if (!this.contentBounds) return;
-        this.position.x = Math.min(Math.max(this.position.x, this.contentBounds.x1), this.contentBounds.x2);
-        this.position.y = Math.min(Math.max(this.position.y, this.contentBounds.y1), this.contentBounds.y2);
+        const bounds = this.getPanBounds();
+        if (!bounds) return;
+        this.position.x = Math.min(Math.max(this.position.x, bounds.x1), bounds.x2);
+        this.position.y = Math.min(Math.max(this.position.y, bounds.y1), bounds.y2);
     }
 
     public getZoom(): number {
@@ -105,7 +131,24 @@ export class BoardViewport {
     }
 
     public getScaleMin(): number {
-        return Math.min(this.scaleMin, this.getFitScale());
+        let min = Math.min(this.scaleMin, this.getFitScale());
+        if (this.surface && this.extraBounds) {
+            const bounds = this.getPanBounds();
+            if (bounds) {
+                const w = bounds.x2 - bounds.x1;
+                const h = bounds.y2 - bounds.y1;
+                if (w > 0 && h > 0) {
+                    const panFit = Math.min(
+                        this.surface.getWidth() / w,
+                        this.surface.getHeight() / h,
+                    );
+                    if (Number.isFinite(panFit) && panFit > 0) {
+                        min = Math.min(min, panFit * 0.5);
+                    }
+                }
+            }
+        }
+        return min;
     }
 
     public getScaleMax(): number {

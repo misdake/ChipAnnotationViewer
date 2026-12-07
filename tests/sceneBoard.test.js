@@ -418,3 +418,44 @@ test('ChipTransform and AffineProjection2D support all 8 D4 orientations (rotati
         }
     }
 });
+
+test('BoardViewport allows oversized camera bounds for pan and contain-fit while fitAll preserves chip fit', () => {
+    const viewport = new BoardViewport();
+    viewport.attach({ getWidth: () => 1000, getHeight: () => 500 });
+
+    const chipBounds = new AABB(0, 0, 20, 10);
+    viewport.updateBounds([{
+        getWorldAABB: () => chipBounds,
+        getScaleMinForViewport: () => 50,
+        getScaleMaxForViewport: () => 500,
+    }]);
+
+    // Chip fitScale = min(1000/20, 500/10) = 50 px/mm
+    viewport.fitAll();
+    viewport.sync();
+    assertClose(viewport.getFitScale(), 50);
+    assertClose(viewport.getScale(), 50);
+
+    // Camera extends beyond chip bounds: [-10, -5, 50, 25] (60 x 30 mm -> 16.6667 px/mm)
+    const oversizedCamera = new AABB(-10, -5, 50, 25);
+    viewport.setExtraBounds(oversizedCamera);
+    assert.equal(viewport.fitToWorldAABB(oversizedCamera, 0), true);
+    viewport.sync();
+    assertClose(viewport.getScale(), 500 / 30);
+
+    const centerWorld = viewport.worldProjection.toLocal(500, 250);
+    assertClose(centerWorld.x, 20);
+    assertClose(centerWorld.y, 10);
+
+    // Can pan outside chip bounds to the extended camera corner (-10, -5)
+    viewport.setCenterWorld(-10, -5);
+    viewport.sync();
+    const extendedCenter = viewport.worldProjection.toLocal(500, 250);
+    assertClose(extendedCenter.x, -10);
+    assertClose(extendedCenter.y, -5);
+
+    // fitAll still frames only the chip itself
+    viewport.fitAll();
+    viewport.sync();
+    assertClose(viewport.getScale(), 50);
+});

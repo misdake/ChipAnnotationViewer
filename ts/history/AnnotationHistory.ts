@@ -1,7 +1,10 @@
 import { Canvas } from "../Canvas";
+import { AnnotationCameraRect } from "../data/Annotation";
 import { Drawable } from "../editable/Drawable";
 import { DrawablePolyline, DrawablePolylinePack, Point } from "../editable/DrawablePolyline";
 import { DrawableText, DrawableTextPack } from "../editable/DrawableText";
+import { EditableRectTarget } from "../editors/EditorRectEdit";
+import { cloneWorldRect } from "../editors/RectGeometry";
 import { ChipTransformSnapshot } from "../scene/BoardScene";
 import { ChipNode } from "../scene/ChipNode";
 import { QuarterTurn } from "../scene/ChipTransform";
@@ -34,6 +37,7 @@ export interface SelectionSnapshot {
 export interface EntityChangeSet {
     entities: EntitySnapshot[];
     chips?: ChipTransformSnapshot[];
+    camera?: AnnotationCameraRect | null;
     selection: SelectionSnapshot;
 }
 
@@ -45,6 +49,13 @@ export interface HistoryTransaction {
     active: boolean;
 }
 
+export interface CameraHistoryTransaction {
+    readonly kind: string;
+    readonly mergeKey?: string;
+    readonly before: EntityChangeSet;
+    active: boolean;
+}
+
 type HistoryListener = () => void;
 
 const MERGE_WINDOW_MS = 600;
@@ -53,14 +64,22 @@ export class AnnotationHistory {
     private listeners: HistoryListener[] = [];
     private readonly timeline: HistoryTimeline<EntityChangeSet>;
     private activeTransaction: HistoryTransaction = null;
+    private activeCameraTransaction: CameraHistoryTransaction = null;
+    private cameraSelectionTargetProvider: () => EditableRectTarget = null;
 
     public constructor(limit: number = 100) {
         this.timeline = new HistoryTimeline(limit, MERGE_WINDOW_MS);
     }
 
+    public setCameraSelectionTarget(provider: (() => EditableRectTarget) | null): void {
+        this.cameraSelectionTargetProvider = provider;
+    }
+
     public reset(): void {
         if (this.activeTransaction) this.activeTransaction.active = false;
         this.activeTransaction = null;
+        if (this.activeCameraTransaction) this.activeCameraTransaction.active = false;
+        this.activeCameraTransaction = null;
         this.timeline.reset();
         this.notify();
     }
@@ -137,7 +156,9 @@ export class AnnotationHistory {
     }
 
     public commitActive(canvas: Canvas): boolean {
-        return this.activeTransaction ? this.commit(canvas, this.activeTransaction) : false;
+        const committedEntities = this.activeTransaction ? this.commit(canvas, this.activeTransaction) : false;
+        const committedCamera = this.activeCameraTransaction ? this.commitCamera(canvas, this.activeCameraTransaction) : false;
+        return committedEntities || committedCamera;
     }
 
     public isActive(transaction: HistoryTransaction): boolean {
@@ -259,9 +280,57 @@ export class AnnotationHistory {
         return this.record(kind, before, after);
     }
 
+    public setCamera(
+        canvas: Canvas,
+        nextRect: AnnotationCameraRect | null,
+        kind: string = "camera.set",
+        mergeKey?: string,
+    ): boolean {
+        this.commitActive(canvas);
+        const before = this.captureCameraState(canvas);
+        if (!canvas.setCameraRect(nextRect)) return false;
+        const after = this.captureCameraState(canvas);
+        return this.record(kind, before, after, mergeKey);
+    }
+
+    public beginCamera(canvas: Canvas, kind: string, mergeKey?: string): CameraHistoryTransaction {
+        this.commitActive(canvas);
+        const tx: CameraHistoryTransaction = {
+            kind,
+            mergeKey,
+            before: this.captureCameraState(canvas),
+            active: true,
+        };
+        this.activeCameraTransaction = tx;
+        return tx;
+    }
+
+    public commitCamera(canvas: Canvas, transaction: CameraHistoryTransaction): boolean {
+        if (!transaction || !transaction.active || this.activeCameraTransaction !== transaction) return false;
+        const after = this.captureCameraState(canvas);
+        transaction.active = false;
+        this.activeCameraTransaction = null;
+        return this.record(transaction.kind, transaction.before, after, transaction.mergeKey);
+    }
+
+    public cancelCamera(canvas: Canvas, transaction: CameraHistoryTransaction): void {
+        if (!transaction || !transaction.active || this.activeCameraTransaction !== transaction) return;
+        transaction.active = false;
+        this.activeCameraTransaction = null;
+        this.restore(canvas, transaction.before, []);
+    }
+
     public mergeKey(kind: string, drawables: Drawable[]): string {
         const ids = requireHistoryDrawables(drawables).map(drawableKey).sort().join(",");
         return `${kind}:${ids}`;
+    }
+
+    private captureCameraState(canvas: Canvas): EntityChangeSet {
+        return {
+            entities: [],
+            camera: cloneWorldRect(canvas.getCameraRect()),
+            selection: this.captureSelection(),
+        };
     }
 
     private captureChipState(node: ChipNode): EntityChangeSet {
@@ -301,6 +370,9 @@ export class AnnotationHistory {
                 }
             }
         }
+        if ("camera" in target) {
+            canvas.setCameraRect(target.camera ? cloneWorldRect(target.camera) : null);
+        }
         this.restoreSelection(canvas, target.selection);
         canvas.requestRender();
     }
@@ -308,6 +380,9 @@ export class AnnotationHistory {
     private captureSelection(): SelectionSnapshot {
         const selected = Selection.getSelected();
         if (!selected.type || !selected.item) return emptySelection();
+        if (selected.type === SelectType.CAMERA) {
+            return { type: SelectType.CAMERA, items: [] };
+        }
         if (selected.type === SelectType.CHIP) {
             return { type: SelectType.CHIP, items: [], chipId: (selected.item as ChipNode).id };
         }
@@ -324,6 +399,12 @@ export class AnnotationHistory {
     }
 
     private restoreSelection(canvas: Canvas, snapshot: SelectionSnapshot): void {
+        if (snapshot.type === SelectType.CAMERA) {
+            const target = this.cameraSelectionTargetProvider ? this.cameraSelectionTargetProvider() : null;
+            if (target) Selection.select(SelectType.CAMERA, target);
+            else Selection.deselectAny();
+            return;
+        }
         if (snapshot.type === SelectType.CHIP) {
             const node = (snapshot.chipId ? canvas.findNodeById(snapshot.chipId) : null) || canvas.getActiveNode();
             if (node) Selection.select(SelectType.CHIP, node);

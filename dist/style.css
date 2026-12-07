@@ -2650,48 +2650,53 @@ button.advanced-chip-row.selected {
     color: var(--ink-muted);
 }
 
-.rail-toggle-button {
+.rail-opacity-control {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    width: 100%;
-    height: auto;
+    gap: 4px;
     padding: 5px 4px;
     border: 1px solid var(--line);
     border-radius: 6px;
-    background: var(--panel-2);
-    color: var(--ink-muted);
-    font: inherit;
-    cursor: pointer;
+    background: rgba(11, 15, 22, .45);
     box-sizing: border-box;
 }
 
-.rail-toggle-title {
-    font-size: 9px;
-    font-weight: 500;
+.rail-opacity-header {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--ink-muted);
+    font: inherit;
     line-height: 1.1;
-    letter-spacing: .02em;
-    opacity: .82;
-    white-space: nowrap;
+    cursor: pointer;
 }
 
-.rail-toggle-state {
+.rail-opacity-header:hover {
+    color: var(--ink);
+}
+
+.rail-opacity-title {
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: .01em;
+}
+
+.rail-opacity-state {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 3px;
     font-size: 10px;
-    font-weight: 600;
-    line-height: 1.1;
-    white-space: nowrap;
 }
 
-.rail-toggle-button svg {
-    width: 12px;
-    height: 12px;
-    flex: 0 0 auto;
+.rail-opacity-header svg {
+    width: 11px;
+    height: 11px;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.8;
@@ -2699,23 +2704,56 @@ button.advanced-chip-row.selected {
     stroke-linejoin: round;
 }
 
-.rail-toggle-button.active .icon-visible {
+.rail-opacity-control.muted .icon-visible {
     display: none;
 }
 
-.rail-toggle-button:not(.active) .icon-hidden {
+.rail-opacity-control:not(.muted) .icon-hidden {
     display: none;
 }
 
-.rail-toggle-button:hover {
-    border-color: var(--line-strong);
-    color: var(--ink);
+.rail-opacity-value {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    color: #67e8f9;
 }
 
-.rail-toggle-button.active {
-    border-color: rgba(245, 158, 11, .75);
-    background: rgba(245, 158, 11, .16);
+.rail-opacity-control.muted .rail-opacity-value {
     color: #fcd34d;
+}
+
+.rail-opacity-slider {
+    width: 100%;
+    height: 12px;
+    margin: 0;
+    accent-color: #22d3ee;
+    cursor: pointer;
+}
+
+.cameraActionRow {
+    gap: 4px;
+}
+
+#propertyPanel .cameraActionButton {
+    height: 32px;
+    margin: 2px;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+#propertyPanel .cameraActionButton:disabled {
+    opacity: .42;
+    cursor: not-allowed;
+}
+
+.cameraEmptyHint {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+    color: var(--ink-muted);
+    font-size: 12px;
+    line-height: 1.45;
 }
 
 .rail-separator {

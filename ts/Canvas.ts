@@ -5,7 +5,7 @@ import {BoardViewport} from "./scene/BoardViewport";
 import {ChipNode} from "./scene/ChipNode";
 import {ChipTransform, QuarterTurn} from "./scene/ChipTransform";
 import {Projection2D} from "./scene/Projection2D";
-import {AnnotationData} from "./data/Annotation";
+import {AnnotationCameraRect, AnnotationData} from "./data/Annotation";
 import {Ui} from "./util/Ui";
 import "hammerjs";
 import {Editor, UsageType} from "./editors/Editor";
@@ -562,6 +562,31 @@ export class Canvas {
             return true;
         }
         return false;
+    }
+
+    public getCameraRect(): AnnotationCameraRect | null {
+        return this.scene.getCameraRect();
+    }
+
+    public setCameraRect(rect: AnnotationCameraRect | null): boolean {
+        if (this.scene.setCameraRect(rect)) {
+            this.requestRender();
+            return true;
+        }
+        return false;
+    }
+
+    public focusCamera(): boolean {
+        if (this.scene.focusCamera()) {
+            this.requestRender();
+            return true;
+        }
+        return false;
+    }
+
+    public fitAll(): void {
+        this.scene.fitAll();
+        this.requestRender();
     }
 
     public loadData(data: AnnotationData): void {

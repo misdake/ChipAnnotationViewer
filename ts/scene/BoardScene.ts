@@ -1,8 +1,15 @@
-import { AnnotationChipInstance, AnnotationData } from "../data/Annotation";
+import { AnnotationCameraRect, AnnotationChipInstance, AnnotationData } from "../data/Annotation";
 import { ChipContent } from "../data/Chip";
 import { Drawable } from "../editable/Drawable";
 import { DrawablePolyline, Point } from "../editable/DrawablePolyline";
 import { DrawableText } from "../editable/DrawableText";
+import {
+    cloneWorldRect,
+    isValidWorldRect,
+    normalizeWorldRect,
+    worldRectsEqual,
+    worldRectToAABB,
+} from "../editors/RectGeometry";
 import { DEFAULT_RENDER_OPTIONS, Renderer, RenderOptions } from "../Renderer";
 import { AABB } from "../util/AABB";
 import { BoardViewport } from "./BoardViewport";
@@ -29,6 +36,7 @@ export class BoardScene {
     private nodes: ChipNode[] = [];
     private activeNode: ChipNode = null;
     public data: AnnotationData = null;
+    public camera: AnnotationCameraRect = null;
     public polylines: DrawablePolyline[] = [];
     public texts: DrawableText[] = [];
     private renderOptions: RenderOptions = { ...DEFAULT_RENDER_OPTIONS };
@@ -91,6 +99,8 @@ export class BoardScene {
         node.ensureTileMap(this.onTileLoaded);
         this.nodes = [node];
         this.activeNode = node;
+        this.camera = null;
+        this.viewport.setExtraBounds(null);
         this.viewport.updateBounds(this.nodes);
         this.viewport.fitAll();
         return true;
@@ -228,6 +238,28 @@ export class BoardScene {
         return true;
     }
 
+    public getCameraRect(): AnnotationCameraRect | null {
+        return cloneWorldRect(this.camera);
+    }
+
+    public setCameraRect(rect: AnnotationCameraRect | null): boolean {
+        const normalized = rect && isValidWorldRect(rect) ? normalizeWorldRect(rect) : null;
+        if (worldRectsEqual(this.camera, normalized)) return false;
+        this.camera = normalized;
+        this.viewport.setExtraBounds(normalized ? worldRectToAABB(normalized) : null);
+        this.viewport.sync();
+        return true;
+    }
+
+    public focusCamera(): boolean {
+        if (!this.camera) return false;
+        return this.viewport.fitToWorldAABB(worldRectToAABB(this.camera), 0);
+    }
+
+    public fitAll(): void {
+        this.viewport.fitAll();
+    }
+
     public loadActiveData(data: AnnotationData): boolean {
         if (!this.activeNode || this.data === data) return false;
         this.data = data;
@@ -245,9 +277,10 @@ export class BoardScene {
             }
         }
 
+        this.camera = data && isValidWorldRect(data.camera) ? normalizeWorldRect(data.camera) : null;
+        this.viewport.setExtraBounds(this.camera ? worldRectToAABB(this.camera) : null);
+
         if (this.nodes.length === 1 && this.activeNode) {
-            const prevRotation = this.activeNode.transform.rotation;
-            const prevFlipX = this.activeNode.transform.flipX;
             const chips = data && Array.isArray(data.chips) ? data.chips : [];
             const chipEntry = chips.find(entry => entry && entry.chip === this.activeNode.chip.name) || chips[0];
             const targetRotation = chipEntry ? normalizeQuarterTurns(chipEntry.rotation) : 0;
@@ -256,9 +289,6 @@ export class BoardScene {
             this.activeNode.transform.setFlipX(targetFlipX);
             this.activeNode.transform.alignLocalAABBTopLeftTo(this.activeNode.getLocalAABB(), 0, 0);
             this.viewport.updateBounds(this.nodes);
-            if (prevRotation !== targetRotation || prevFlipX !== targetFlipX) {
-                this.viewport.fitAll();
-            }
         }
         return true;
     }
@@ -277,6 +307,9 @@ export class BoardScene {
             return instance;
         });
         const data = AnnotationData.dummy(chips);
+        if (this.camera) {
+            data.camera = { ...this.camera };
+        }
         for (const polyline of this.polylines) {
             data.polylines.push(polyline.pack());
         }
@@ -361,8 +394,10 @@ export class BoardScene {
         this.nodes = [];
         this.activeNode = null;
         this.data = null;
+        this.camera = null;
         this.polylines = [];
         this.texts = [];
+        this.viewport.setExtraBounds(null);
         this.viewport.updateBounds([]);
     }
 }

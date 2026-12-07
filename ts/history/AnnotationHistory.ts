@@ -56,6 +56,14 @@ export interface CameraHistoryTransaction {
     active: boolean;
 }
 
+export interface ChipHistoryTransaction {
+    readonly kind: string;
+    readonly mergeKey?: string;
+    readonly node: ChipNode;
+    readonly before: EntityChangeSet;
+    active: boolean;
+}
+
 type HistoryListener = () => void;
 
 const MERGE_WINDOW_MS = 600;
@@ -65,6 +73,7 @@ export class AnnotationHistory {
     private readonly timeline: HistoryTimeline<EntityChangeSet>;
     private activeTransaction: HistoryTransaction = null;
     private activeCameraTransaction: CameraHistoryTransaction = null;
+    private activeChipTransaction: ChipHistoryTransaction = null;
     private cameraSelectionTargetProvider: () => EditableRectTarget = null;
 
     public constructor(limit: number = 100) {
@@ -80,6 +89,8 @@ export class AnnotationHistory {
         this.activeTransaction = null;
         if (this.activeCameraTransaction) this.activeCameraTransaction.active = false;
         this.activeCameraTransaction = null;
+        if (this.activeChipTransaction) this.activeChipTransaction.active = false;
+        this.activeChipTransaction = null;
         this.timeline.reset();
         this.notify();
     }
@@ -158,7 +169,8 @@ export class AnnotationHistory {
     public commitActive(canvas: Canvas): boolean {
         const committedEntities = this.activeTransaction ? this.commit(canvas, this.activeTransaction) : false;
         const committedCamera = this.activeCameraTransaction ? this.commitCamera(canvas, this.activeCameraTransaction) : false;
-        return committedEntities || committedCamera;
+        const committedChip = this.activeChipTransaction ? this.commitChipMove(canvas, this.activeChipTransaction) : false;
+        return committedEntities || committedCamera || committedChip;
     }
 
     public isActive(transaction: HistoryTransaction): boolean {
@@ -271,13 +283,61 @@ export class AnnotationHistory {
         return this.mutateChipOrientation(canvas, node, kind, () => canvas.setChipRotation(node, targetRotation));
     }
 
-    private mutateChipOrientation(canvas: Canvas, node: ChipNode, kind: string, mutate: () => boolean): boolean {
+    public resetChipPosition(canvas: Canvas, node: ChipNode, kind: string = "chip.position.reset"): boolean {
+        return this.mutateChipOrientation(canvas, node, kind, () => canvas.resetChipPosition(node));
+    }
+
+    public setChipFixed(canvas: Canvas, node: ChipNode, fixed: boolean, kind: string = "chip.fixed"): boolean {
+        return this.mutateChipOrientation(canvas, node, kind, () => canvas.setChipFixed(node, fixed));
+    }
+
+    public moveChipKeyboard(canvas: Canvas, node: ChipNode, dx: number, dy: number): boolean {
+        if (!node || node.fixed) return false;
+        return this.mutateChipOrientation(
+            canvas,
+            node,
+            "chip.move.keyboard",
+            () => canvas.moveChipNode(node, dx, dy, true),
+            `chip.move.keyboard:${node.id}`,
+        );
+    }
+
+    public beginChipMove(canvas: Canvas, node: ChipNode, kind: string = "chip.move", mergeKey?: string): ChipHistoryTransaction {
+        if (!node || node.fixed) return null;
+        this.commitActive(canvas);
+        const tx: ChipHistoryTransaction = {
+            kind,
+            mergeKey,
+            node,
+            before: this.captureChipState(node),
+            active: true,
+        };
+        this.activeChipTransaction = tx;
+        return tx;
+    }
+
+    public commitChipMove(canvas: Canvas, transaction: ChipHistoryTransaction): boolean {
+        if (!transaction || !transaction.active || this.activeChipTransaction !== transaction) return false;
+        const after = this.captureChipState(transaction.node);
+        transaction.active = false;
+        this.activeChipTransaction = null;
+        return this.record(transaction.kind, transaction.before, after, transaction.mergeKey);
+    }
+
+    public cancelChipMove(canvas: Canvas, transaction: ChipHistoryTransaction): void {
+        if (!transaction || !transaction.active || this.activeChipTransaction !== transaction) return;
+        transaction.active = false;
+        this.activeChipTransaction = null;
+        this.restore(canvas, transaction.before, []);
+    }
+
+    private mutateChipOrientation(canvas: Canvas, node: ChipNode, kind: string, mutate: () => boolean, mergeKey?: string): boolean {
         if (!node) return false;
         this.commitActive(canvas);
         const before = this.captureChipState(node);
         if (!mutate()) return false;
         const after = this.captureChipState(node);
-        return this.record(kind, before, after);
+        return this.record(kind, before, after, mergeKey);
     }
 
     public setCamera(
@@ -466,6 +526,7 @@ function captureChip(node: ChipNode): ChipTransformSnapshot {
         scale: node.transform.scale,
         rotation: node.transform.rotation,
         flipX: node.transform.flipX,
+        fixed: !!node.fixed,
     };
 }
 

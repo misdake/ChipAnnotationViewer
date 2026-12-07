@@ -459,3 +459,30 @@ test('BoardViewport allows oversized camera bounds for pan and contain-fit while
     viewport.sync();
     assertClose(viewport.getScale(), 50);
 });
+
+test('Chip translation preserves rotated/flipped world bounds', () => {
+    const viewport = new BoardViewport();
+    viewport.attach({ getWidth: () => 1000, getHeight: () => 500 });
+
+    const localChip = new AABB(0, 0, 20, 10);
+    const chipTransform = new ChipTransform(0, 0, 1, 1, true);
+    chipTransform.alignLocalAABBTopLeftTo(localChip, 0, 0);
+    // Translate chip top-left from (0, 0) to (12, 8): world AABB becomes [12..22, 8..28]
+    chipTransform.alignLocalAABBTopLeftTo(localChip, 12, 8);
+    const worldBox = chipTransform.localAABBToWorld(localChip);
+    assertClose(worldBox.x1, 12);
+    assertClose(worldBox.y1, 8);
+    assertClose(worldBox.x2, 22);
+    assertClose(worldBox.y2, 28);
+
+    viewport.updateBounds([{
+        getWorldAABB: () => worldBox,
+        getScaleMinForViewport: () => 10,
+        getScaleMaxForViewport: () => 500,
+    }]);
+    viewport.fitAll();
+    viewport.sync();
+    const fitCenter = viewport.worldProjection.toLocal(500, 250);
+    assertClose(fitCenter.x, 17);
+    assertClose(fitCenter.y, 18);
+});

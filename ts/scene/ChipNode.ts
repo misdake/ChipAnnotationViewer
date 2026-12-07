@@ -13,6 +13,7 @@ export class ChipNode implements ViewportBoundsItem {
     public readonly chip: ChipContent;
     public readonly chipScale: ChipScale;
     public readonly transform: ChipTransform;
+    public fixed: boolean = false;
     public readonly projection: AffineProjection2D = new AffineProjection2D();
     public readonly tileProjection: AffineProjection2D = new AffineProjection2D();
     private readonly pixelToMmTransform: ChipTransform;

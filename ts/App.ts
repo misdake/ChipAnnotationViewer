@@ -862,7 +862,16 @@ class App {
     private hasScratchData(): boolean {
         if (!this.isScratchDocument() || !canvas) return false;
         const activeNode = canvas.getActiveNode();
-        if (activeNode && (activeNode.transform.rotation !== 0 || activeNode.transform.flipX)) return true;
+        if (activeNode) {
+            const box = activeNode.getWorldAABB();
+            if (activeNode.transform.rotation !== 0
+                || activeNode.transform.flipX
+                || activeNode.fixed
+                || Math.abs(box.x1) > 1e-6
+                || Math.abs(box.y1) > 1e-6) {
+                return true;
+            }
+        }
         if (canvas.getCameraRect()) return true;
         const selected = Selection.getSelected();
         const pendingItem = (selected.type === SelectType.POLYLINE_CREATE || selected.type === SelectType.TEXT_CREATE)

@@ -125,6 +125,7 @@ function normalizeChipEntry(entry: unknown): AnnotationChipInstance | null {
         rotation,
     };
     if (flipX) instance.flipX = true;
+    if (obj.fixed) instance.fixed = true;
     if (typeof obj.w === "number" && Number.isFinite(obj.w) && obj.w > 0) instance.w = obj.w;
     if (typeof obj.h === "number" && Number.isFinite(obj.h) && obj.h > 0) instance.h = obj.h;
     return instance;

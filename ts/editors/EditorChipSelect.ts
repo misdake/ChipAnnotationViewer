@@ -1,11 +1,14 @@
 import { Editor, Usage, UsageType } from "./Editor";
 import { MouseIn, MouseListener } from "../MouseListener";
+import { KeyboardIn, KeyboardListener } from "../KeyboardListener";
 import { EditorName } from "./Editors";
 import { Canvas } from "../Canvas";
 import { Env } from "../Env";
 import { Renderer } from "../Renderer";
 import { ChipNode } from "../scene/ChipNode";
 import { Selection, SelectType } from "../scene/Selection";
+import { Ui } from "../util/Ui";
+import { annotationHistory, ChipHistoryTransaction } from "../history/AnnotationHistory";
 import { hitTestRectBorder } from "./RectGeometry";
 
 export class EditorChipSelect extends Editor {
@@ -23,14 +26,26 @@ export class EditorChipSelect extends Editor {
     private rightStartScreenY = 0;
     private rightMoved = false;
 
+    private draggingChip = false;
+    private dragChipNode: ChipNode = null;
+    private dragMoved = false;
+    private dragStartScreenX = 0;
+    private dragStartScreenY = 0;
+    private dragStartWorldX = 0;
+    private dragStartWorldY = 0;
+    private dragStartChipX = 0;
+    private dragStartChipY = 0;
+    private dragTx: ChipHistoryTransaction = null;
+
     public constructor(canvas: Canvas) {
         super(EditorName.CHIP_SELECT, canvas);
     }
 
     public usages(): Usage[] {
         return [
-            Editor.usage("left click a chip to select and orient it", UsageType.MOUSE),
+            Editor.usage("left click a chip to select, drag to move (when unlocked)", UsageType.MOUSE),
             Editor.usage("click or drag the camera border (or press 3) to edit camera frame", UsageType.MOUSE),
+            Editor.usage("WSAD / arrows to move selected chip", UsageType.KEYBOARD),
             Editor.usage("drag the right button to pan", UsageType.MOUSE),
             Editor.usage("right click to clear the selection", UsageType.MOUSE),
         ];
@@ -40,6 +55,10 @@ export class EditorChipSelect extends Editor {
         this.leftDown = false;
         this.leftMoved = false;
         this.rightMoved = false;
+        this.draggingChip = false;
+        this.dragChipNode = null;
+        this.dragMoved = false;
+        this.dragTx = null;
     }
 
     private isPointOnCameraBorder(env: Env, screenX: number, screenY: number): boolean {
@@ -72,13 +91,103 @@ export class EditorChipSelect extends Editor {
         return null;
     }
 
+    public tryBeginCameraDrag(env: Env, event: MouseIn): boolean {
+        if (this.isPointOnCameraBorder(env, event.offsetX, event.offsetY) && this.onSelectCamera) {
+            this.onSelectCamera({ screenX: event.offsetX, screenY: event.offsetY });
+            return true;
+        }
+        return false;
+    }
+
+    public handleEmptyClick(env: Env, event: MouseIn): void {
+        const hit = this.pickTopChipAtScreen(env, event.offsetX, event.offsetY);
+        if (hit) {
+            Selection.select(SelectType.CHIP, hit);
+        } else {
+            Selection.deselect(SelectType.CHIP);
+        }
+        this.canvas.getElement().style.cursor = hit ? "pointer" : "";
+        this.canvas.requestOverlayRender();
+    }
+
+    public tryBeginSelectedChipDrag(env: Env, event: MouseIn): boolean {
+        const selected = Selection.getSelected();
+        if (selected.type !== SelectType.CHIP || !selected.item) return false;
+        const node = selected.item as ChipNode;
+        if (node.fixed) return false;
+        const worldPos = env.viewport.worldProjection.toLocal(event.offsetX, event.offsetY);
+        if (!node.hitTestWorld(worldPos.x, worldPos.y)) return false;
+
+        this.draggingChip = true;
+        this.dragChipNode = node;
+        this.dragMoved = false;
+        this.dragStartScreenX = event.offsetX;
+        this.dragStartScreenY = event.offsetY;
+        this.dragStartWorldX = worldPos.x;
+        this.dragStartWorldY = worldPos.y;
+        this.dragStartChipX = node.transform.x;
+        this.dragStartChipY = node.transform.y;
+        this.dragTx = annotationHistory.beginChipMove(this.canvas, node, "chip.move");
+        this.canvas.getElement().style.cursor = "grabbing";
+        return true;
+    }
+
+    public handleChipDragMove(env: Env, event: MouseIn): boolean {
+        if (!this.draggingChip || !this.dragChipNode) return false;
+        if (!(event.buttons & 1)) {
+            return this.handleChipDragUp(env, event);
+        }
+        const threshold = Renderer.cssPx(EditorChipSelect.CLICK_DRAG_THRESHOLD_PX);
+        if (!this.dragMoved) {
+            if (Math.hypot(event.offsetX - this.dragStartScreenX, event.offsetY - this.dragStartScreenY) <= threshold) {
+                return true;
+            }
+            this.dragMoved = true;
+        }
+        const worldPos = env.viewport.worldProjection.toLocal(event.offsetX, event.offsetY);
+        const dx = worldPos.x - this.dragStartWorldX;
+        const dy = worldPos.y - this.dragStartWorldY;
+        this.canvas.setChipPosition(this.dragChipNode, this.dragStartChipX + dx, this.dragStartChipY + dy, false);
+        return true;
+    }
+
+    public handleChipDragUp(env: Env, event: MouseIn): boolean {
+        if (!this.draggingChip) return false;
+        const moved = this.dragMoved;
+        const tx = this.dragTx;
+        this.draggingChip = false;
+        this.dragChipNode = null;
+        this.dragMoved = false;
+        this.dragTx = null;
+        this.canvas.finishChipDrag();
+        if (tx) {
+            if (moved) annotationHistory.commitChipMove(this.canvas, tx);
+            else annotationHistory.cancelChipMove(this.canvas, tx);
+        }
+        this.canvas.getElement().style.cursor = this.getHoverCursor(env, event);
+        return true;
+    }
+
+    public getHoverCursor(env: Env, event: MouseIn): string {
+        if (this.isPointOnCameraBorder(env, event.offsetX, event.offsetY)) return "move";
+        const hit = this.pickTopChipAtScreen(env, event.offsetX, event.offsetY);
+        if (!hit) return "";
+        const selected = Selection.getSelected();
+        if (selected.type === SelectType.CHIP && selected.item === hit && !hit.fixed) {
+            return "grab";
+        }
+        return "pointer";
+    }
+
     public enter(env: Env): void {
         const self = this;
         this._mouseListener = new class extends MouseListener {
             onmousedown(event: MouseIn): boolean {
                 if (event.button === 0) {
-                    if (self.isPointOnCameraBorder(env, event.offsetX, event.offsetY) && self.onSelectCamera) {
-                        self.onSelectCamera({ screenX: event.offsetX, screenY: event.offsetY });
+                    if (self.tryBeginCameraDrag(env, event)) {
+                        return true;
+                    }
+                    if (self.tryBeginSelectedChipDrag(env, event)) {
                         return true;
                     }
                     self.leftDown = true;
@@ -97,6 +206,9 @@ export class EditorChipSelect extends Editor {
             }
 
             onmousemove(event: MouseIn): boolean {
+                if (self.handleChipDragMove(env, event)) {
+                    return true;
+                }
                 const threshold = Renderer.cssPx(EditorChipSelect.CLICK_DRAG_THRESHOLD_PX);
                 if (self.leftDown && (event.buttons & 1)) {
                     if (Math.hypot(event.offsetX - self.leftStartScreenX, event.offsetY - self.leftStartScreenY) > threshold) {
@@ -110,26 +222,20 @@ export class EditorChipSelect extends Editor {
                     }
                     return false;
                 }
-                const hitCamera = self.isPointOnCameraBorder(env, event.offsetX, event.offsetY);
-                const hitChip = hitCamera ? null : self.pickTopChipAtScreen(env, event.offsetX, event.offsetY);
-                self.canvas.getElement().style.cursor = hitCamera ? "move" : hitChip ? "pointer" : "";
+                self.canvas.getElement().style.cursor = self.getHoverCursor(env, event);
                 return false;
             }
 
             onmouseup(event: MouseIn): boolean {
+                if (event.button === 0 && self.handleChipDragUp(env, event)) {
+                    return true;
+                }
                 if (event.button === 0 && self.leftDown) {
                     const wasClick = !self.leftMoved;
                     self.leftDown = false;
                     self.leftMoved = false;
                     if (wasClick) {
-                        const hit = self.pickTopChipAtScreen(env, event.offsetX, event.offsetY);
-                        if (hit) {
-                            Selection.select(SelectType.CHIP, hit);
-                        } else {
-                            Selection.deselect(SelectType.CHIP);
-                        }
-                        self.canvas.getElement().style.cursor = hit ? "pointer" : "";
-                        self.canvas.requestOverlayRender();
+                        self.handleEmptyClick(env, event);
                     }
                     return true;
                 }
@@ -149,9 +255,36 @@ export class EditorChipSelect extends Editor {
                 return false;
             }
         };
+
+        this._keyboardListener = new class extends KeyboardListener {
+            onkeydown(event: KeyboardIn): boolean {
+                const selected = Selection.getSelected();
+                if (selected.type !== SelectType.CHIP || !selected.item) return false;
+                const node = selected.item as ChipNode;
+                if (node.fixed) return false;
+                const screenMove = Ui.getMove(event, Renderer.cssPx(1));
+                if (screenMove.dx === 0 && screenMove.dy === 0) return false;
+                const delta = env.viewport.worldProjection.screenDeltaToLocal(screenMove.dx, screenMove.dy);
+                annotationHistory.moveChipKeyboard(self.canvas, node, delta.x, delta.y);
+                return true;
+            }
+        };
     }
 
     public exit(_env: Env): void {
+        if (this.draggingChip) {
+            const moved = this.dragMoved;
+            const tx = this.dragTx;
+            this.draggingChip = false;
+            this.dragChipNode = null;
+            this.dragMoved = false;
+            this.dragTx = null;
+            this.canvas.finishChipDrag();
+            if (tx) {
+                if (moved) annotationHistory.commitChipMove(this.canvas, tx);
+                else annotationHistory.cancelChipMove(this.canvas, tx);
+            }
+        }
         this.resetRuntimeState();
         this.canvas.getElement().style.cursor = "";
     }
@@ -169,27 +302,43 @@ export class EditorChipSelect extends Editor {
             const maxX = Math.max(p1.x, p2.x);
             const maxY = Math.max(p1.y, p2.y);
 
-            renderer.setColor("rgba(34, 211, 238, 0.06)");
-            renderer.drawRect(minX, minY, maxX, maxY, true, false);
+            if (node.fixed) {
+                renderer.setColor("rgba(148, 163, 184, 0.06)");
+                renderer.drawRect(minX, minY, maxX, maxY, true, false);
 
-            renderer.setColor("rgba(0, 0, 0, 0.55)");
-            renderer.drawRect(minX, minY, maxX, maxY, false, true, Renderer.cssPx(4));
+                renderer.setColor("rgba(0, 0, 0, 0.55)");
+                renderer.drawRect(minX, minY, maxX, maxY, false, true, Renderer.cssPx(4));
 
-            renderer.setColor("rgba(34, 211, 238, 0.95)");
-            renderer.drawRect(minX, minY, maxX, maxY, false, true, Renderer.cssPx(2));
+                renderer.setColor("rgba(148, 163, 184, 0.9)");
+                renderer.drawRect(minX, minY, maxX, maxY, false, true, Renderer.cssPx(2));
 
-            const handleHalf = Renderer.cssPx(3);
-            const corners: [number, number][] = [
-                [minX, minY],
-                [maxX, minY],
-                [maxX, maxY],
-                [minX, maxY],
-            ];
-            for (const [cx, cy] of corners) {
-                renderer.setColor("rgba(34, 211, 238, 1)");
-                renderer.drawRect(cx - handleHalf, cy - handleHalf, cx + handleHalf, cy + handleHalf, true, false);
-                renderer.setColor("rgba(15, 23, 42, 0.95)");
-                renderer.drawRect(cx - handleHalf, cy - handleHalf, cx + handleHalf, cy + handleHalf, false, true, Renderer.cssLineWidth());
+                const labelSize = Renderer.cssPx(11);
+                const labelY = minY >= Renderer.cssPx(18) ? minY - Renderer.cssPx(9) : minY + Renderer.cssPx(11);
+                renderer.setColor("rgba(148, 163, 184, 0.95)");
+                renderer.drawText("Fixed", labelSize, minX + Renderer.cssPx(4), labelY, "left", "middle", 1);
+            } else {
+                renderer.setColor("rgba(34, 211, 238, 0.06)");
+                renderer.drawRect(minX, minY, maxX, maxY, true, false);
+
+                renderer.setColor("rgba(0, 0, 0, 0.55)");
+                renderer.drawRect(minX, minY, maxX, maxY, false, true, Renderer.cssPx(4));
+
+                renderer.setColor("rgba(34, 211, 238, 0.95)");
+                renderer.drawRect(minX, minY, maxX, maxY, false, true, Renderer.cssPx(2));
+
+                const handleHalf = Renderer.cssPx(3);
+                const corners: [number, number][] = [
+                    [minX, minY],
+                    [maxX, minY],
+                    [maxX, maxY],
+                    [minX, maxY],
+                ];
+                for (const [cx, cy] of corners) {
+                    renderer.setColor("rgba(34, 211, 238, 1)");
+                    renderer.drawRect(cx - handleHalf, cy - handleHalf, cx + handleHalf, cy + handleHalf, true, false);
+                    renderer.setColor("rgba(15, 23, 42, 0.95)");
+                    renderer.drawRect(cx - handleHalf, cy - handleHalf, cx + handleHalf, cy + handleHalf, false, true, Renderer.cssLineWidth());
+                }
             }
         }
 

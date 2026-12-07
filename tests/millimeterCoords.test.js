@@ -108,19 +108,19 @@ test('upgradeAnnotationData upgrades v1, v2, and v3 annotations to v4 with chips
     // Upgrading v2 without chipScale fails explicitly
     assert.throws(() => upgradeAnnotationData({ version: 2, polylines: [], texts: [] }), /chipScale/);
 
-    // v3 -> v4 preserves flipX and normalizes flipY into canonical (rotation, flipX)
+    // v3 -> v4 preserves flipX and normalizes flipY into canonical (rotation, flipX), plus fixed lock
     const mirroredUpgrade = upgradeAnnotationData({
         version: 3,
         chips: [
-            { chip: 'A', x: 0, y: 0, rotation: 1, flipX: true },
-            { chip: 'B', x: 0, y: 0, rotation: 0, flipY: true },
+            { chip: 'A', x: 0, y: 0, rotation: 1, flipX: true, fixed: true },
+            { chip: 'B', x: 2.5, y: -1.5, rotation: 0, flipY: true, fixed: false },
         ],
         polylines: [],
         texts: [],
     });
     assert.deepEqual(mirroredUpgrade.chips, [
-        { chip: 'A', x: 0, y: 0, rotation: 1, flipX: true },
-        { chip: 'B', x: 0, y: 0, rotation: 2, flipX: true },
+        { chip: 'A', x: 0, y: 0, rotation: 1, flipX: true, fixed: true },
+        { chip: 'B', x: 2.5, y: -1.5, rotation: 2, flipX: true },
     ]);
 });
 

@@ -564,6 +564,43 @@ export class Canvas {
         return false;
     }
 
+    public setChipPosition(node: ChipNode, x: number, y: number, updateViewportBounds: boolean = true): boolean {
+        if (this.scene.setChipPosition(node, x, y, updateViewportBounds)) {
+            this.requestRender();
+            return true;
+        }
+        return false;
+    }
+
+    public moveChipNode(node: ChipNode, dx: number, dy: number, updateViewportBounds: boolean = true): boolean {
+        if (this.scene.moveChipNode(node, dx, dy, updateViewportBounds)) {
+            this.requestRender();
+            return true;
+        }
+        return false;
+    }
+
+    public resetChipPosition(node: ChipNode): boolean {
+        if (this.scene.resetChipPosition(node)) {
+            this.requestRender();
+            return true;
+        }
+        return false;
+    }
+
+    public setChipFixed(node: ChipNode, fixed: boolean): boolean {
+        if (this.scene.setChipFixed(node, fixed)) {
+            this.requestRender();
+            return true;
+        }
+        return false;
+    }
+
+    public finishChipDrag(): void {
+        this.scene.finishChipDrag();
+        this.requestRender();
+    }
+
     public getCameraRect(): AnnotationCameraRect | null {
         return this.scene.getCameraRect();
     }

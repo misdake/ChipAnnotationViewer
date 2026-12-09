@@ -41,6 +41,8 @@ type WorkspaceMode = "annotate" | "chip";
 let workspaceMode: WorkspaceMode = "annotate";
 let chipAnnotationOpacity = 35;
 let lastNonZeroChipAnnotationOpacity = 35;
+let chipMaskOutsideOpacity = 35;
+let lastNonZeroChipMaskOutsideOpacity = 35;
 type PrimaryMouseTool = "select" | "pan";
 let primaryMouseTool: PrimaryMouseTool = "select";
 let primaryMouseToolSelectedByUser = false;
@@ -174,12 +176,12 @@ function configureSelectEditorForMode(inMaskMode: boolean) {
         selectEditor.targetMode = "masks";
         selectEditor.onBeforeUnselectedMouseDown = (env, event) =>
             chipSelectEditor ? chipSelectEditor.tryBeginCameraDrag(env, event) : false;
-        selectEditor.onTryBeginChipDrag = (env, event) =>
-            chipSelectEditor ? chipSelectEditor.tryBeginSelectedChipDrag(env, event) : false;
+        selectEditor.onTryBeginChipDrag = (env, event, allowOnMask) =>
+            chipSelectEditor ? chipSelectEditor.tryBeginSelectedChipDrag(env, event, allowOnMask) : false;
         selectEditor.onChipDragMove = (env, event) =>
             chipSelectEditor ? chipSelectEditor.handleChipDragMove(env, event) : false;
         selectEditor.onChipDragUp = (env, event) =>
-            chipSelectEditor ? chipSelectEditor.handleChipDragUp(env, event) : false;
+            chipSelectEditor ? chipSelectEditor.finishChipDragUp(env, event) : false;
         selectEditor.onEmptyClick = (env, event) =>
             chipSelectEditor?.handleEmptyClick(env, event);
         selectEditor.onHoverEmpty = (env, event) =>
@@ -210,6 +212,7 @@ function syncRenderOptionsForMode(focusedIdOverride?: string | null) {
             annotationAlpha: alpha,
             maskDisplayMode: "edit",
             focusedMaskNodeId: focusedId,
+            maskOutsideAlpha: Math.max(0, Math.min(1, chipMaskOutsideOpacity / 100)),
         });
     } else {
         canvas.setRenderOptions({
@@ -217,6 +220,7 @@ function syncRenderOptionsForMode(focusedIdOverride?: string | null) {
             annotationAlpha: 1,
             maskDisplayMode: "clip",
             focusedMaskNodeId: null,
+            maskOutsideAlpha: 0,
         });
     }
 }
@@ -299,8 +303,17 @@ function syncModeUi() {
     }
     const opacityValue = document.getElementById("chipAnnotationOpacityValue");
     if (opacityValue) opacityValue.textContent = `${chipAnnotationOpacity}%`;
-    const opacityControl = document.querySelector("#chipEditControls .rail-opacity-control");
+    const opacityControl = document.getElementById("annotationOpacityControl");
     if (opacityControl) opacityControl.classList.toggle("muted", chipAnnotationOpacity === 0);
+
+    const maskOpacitySlider = document.getElementById("chipMaskOutsideOpacitySlider") as HTMLInputElement;
+    if (maskOpacitySlider && Number(maskOpacitySlider.value) !== chipMaskOutsideOpacity) {
+        maskOpacitySlider.value = String(chipMaskOutsideOpacity);
+    }
+    const maskOpacityValue = document.getElementById("chipMaskOutsideOpacityValue");
+    if (maskOpacityValue) maskOpacityValue.textContent = `${chipMaskOutsideOpacity}%`;
+    const maskOpacityControl = document.getElementById("maskOutsideOpacityControl");
+    if (maskOpacityControl) maskOpacityControl.classList.toggle("muted", chipMaskOutsideOpacity === 0);
 
     const selectButton = document.getElementById("buttonSelect") as HTMLButtonElement;
     if (selectButton) {
@@ -455,6 +468,25 @@ document.getElementById("buttonCreateMaskPolyline").onclick = () => {
 };
 document.getElementById("buttonCreateMaskRect").onclick = () => {
     startCreateMask("rect", undefined, "buttonCreateMaskRect");
+};
+document.getElementById("buttonToggleMaskOutside").onclick = () => {
+    if (!isEditingEnabled || workspaceMode !== "chip") return;
+    if (chipMaskOutsideOpacity > 0) {
+        lastNonZeroChipMaskOutsideOpacity = chipMaskOutsideOpacity;
+        chipMaskOutsideOpacity = 0;
+    } else {
+        chipMaskOutsideOpacity = lastNonZeroChipMaskOutsideOpacity > 0 ? lastNonZeroChipMaskOutsideOpacity : 35;
+    }
+    syncModeUi();
+    syncRenderOptionsForMode();
+};
+document.getElementById("chipMaskOutsideOpacitySlider").oninput = (event: Event) => {
+    const raw = Number((event.target as HTMLInputElement).value);
+    const clamped = Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : 35;
+    chipMaskOutsideOpacity = clamped;
+    if (clamped > 0) lastNonZeroChipMaskOutsideOpacity = clamped;
+    syncModeUi();
+    syncRenderOptionsForMode();
 };
 document.getElementById("buttonToggleAnnotations").onclick = () => {
     if (!isEditingEnabled || workspaceMode !== "chip") return;

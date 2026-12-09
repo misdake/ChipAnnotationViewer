@@ -24,6 +24,7 @@ export class BoardViewport {
     private contentBounds: AABB = null;
     private extraBounds: AABB = null;
     private fitBounds: AABB = null;
+    private panBounds: AABB = null;
 
     public readonly worldProjection: AffineProjection2D = new AffineProjection2D();
 
@@ -102,11 +103,25 @@ export class BoardViewport {
         return this.fitBounds;
     }
 
-    private getPanBounds(): AABB {
-        if (this.contentBounds && this.extraBounds) {
-            return AABB.combineAll([this.contentBounds, this.extraBounds]);
+    public setPanBounds(bounds: AABB | null): void {
+        if (!bounds || ![bounds.x1, bounds.y1, bounds.x2, bounds.y2].every(Number.isFinite)) {
+            this.panBounds = null;
+            return;
         }
-        return this.contentBounds || this.extraBounds;
+        this.panBounds = new AABB(
+            Math.min(bounds.x1, bounds.x2),
+            Math.min(bounds.y1, bounds.y2),
+            Math.max(bounds.x1, bounds.x2),
+            Math.max(bounds.y1, bounds.y2),
+        );
+    }
+
+    public getPanBounds(): AABB {
+        const base = this.panBounds || this.contentBounds;
+        if (base && this.extraBounds) {
+            return AABB.combineAll([base, this.extraBounds]);
+        }
+        return base || this.extraBounds;
     }
 
     public moveWorld(dx: number, dy: number): void {
@@ -149,22 +164,35 @@ export class BoardViewport {
     }
 
     public getScaleMin(): number {
-        let min = Math.min(this.scaleMin, this.getFitScale());
-        if (this.surface && this.extraBounds) {
+        let panFit = 0;
+        if (this.surface) {
             const bounds = this.getPanBounds();
             if (bounds) {
                 const w = bounds.x2 - bounds.x1;
                 const h = bounds.y2 - bounds.y1;
                 if (w > 0 && h > 0) {
-                    const panFit = Math.min(
+                    const candidate = Math.min(
                         this.surface.getWidth() / w,
                         this.surface.getHeight() / h,
                     );
-                    if (Number.isFinite(panFit) && panFit > 0) {
-                        min = Math.min(min, panFit * 0.5);
+                    if (Number.isFinite(candidate) && candidate > 0) {
+                        panFit = candidate;
                     }
                 }
             }
+        }
+        if (this.panBounds) {
+            const fitScale = this.getFitScale();
+            const targetFit = panFit > 0 ? Math.min(fitScale, panFit) : fitScale;
+            let min = Math.min(targetFit, Math.max(this.scaleMin, targetFit * 0.5));
+            if (this.extraBounds && panFit > 0) {
+                min = Math.min(min, panFit * 0.5);
+            }
+            return min;
+        }
+        let min = Math.min(this.scaleMin, this.getFitScale());
+        if (this.surface && this.extraBounds && panFit > 0) {
+            min = Math.min(min, panFit * 0.5);
         }
         return min;
     }

@@ -17,9 +17,9 @@ export class EditorSelect extends Editor {
     public measurementOnly = false;
     public targetMode: "annotations" | "masks" = "annotations";
     public onBeforeUnselectedMouseDown?: (env: Env, event: MouseIn) => boolean;
-    public onTryBeginChipDrag?: (env: Env, event: MouseIn) => boolean;
+    public onTryBeginChipDrag?: (env: Env, event: MouseIn, allowOnMask?: boolean) => boolean;
     public onChipDragMove?: (env: Env, event: MouseIn) => boolean;
-    public onChipDragUp?: (env: Env, event: MouseIn) => boolean;
+    public onChipDragUp?: (env: Env, event: MouseIn) => "dragged" | "clicked" | false;
     public onEmptyClick?: (env: Env, event: MouseIn) => void;
     public onHoverEmpty?: (env: Env, event: MouseIn) => string;
 
@@ -148,8 +148,9 @@ export class EditorSelect extends Editor {
                         if (self.onBeforeUnselectedMouseDown && self.onBeforeUnselectedMouseDown(env, event)) {
                             return true;
                         }
-                        if (self.targetMode === "masks" && self.onTryBeginChipDrag && self.pickAll(x, y, env).length === 0) {
-                            if (self.onTryBeginChipDrag(env, event)) {
+                        if (self.targetMode === "masks" && self.onTryBeginChipDrag && !event.ctrlKey) {
+                            const hitMask = self.pickAll(x, y, env).length > 0;
+                            if (self.onTryBeginChipDrag(env, event, hitMask)) {
                                 return true;
                             }
                         }
@@ -173,8 +174,24 @@ export class EditorSelect extends Editor {
                 return false;
             }
             onmouseup(event: MouseIn): boolean {
-                if (event.button === 0 && self.onChipDragUp && self.onChipDragUp(env, event)) {
-                    return true;
+                if (event.button === 0 && self.onChipDragUp) {
+                    const chipDragResult = self.onChipDragUp(env, event);
+                    if (chipDragResult === "dragged") {
+                        return true;
+                    }
+                    if (chipDragResult === "clicked") {
+                        const canvasXY = self.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
+                        if (self.pickAll(canvasXY.x, canvasXY.y, env).length > 0) {
+                            self.selectAtPoint(canvasXY.x, canvasXY.y, env, event.ctrlKey);
+                            self.canvas.requestOverlayRender();
+                        }
+                        if (!self.measurementOnly && self.getSelectedDrawables().length > 0 && self.isPointOnSelectedDrawable(canvasXY.x, canvasXY.y)) {
+                            self.canvas.getElement().style.cursor = "grab";
+                        } else if (self.onHoverEmpty) {
+                            self.canvas.getElement().style.cursor = self.onHoverEmpty(env, event);
+                        }
+                        return true;
+                    }
                 }
                 if (event.button === 2) {
                     if (!self.isRightClickDragging && Selection.getSelected().type) {

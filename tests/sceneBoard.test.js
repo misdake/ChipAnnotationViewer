@@ -523,3 +523,49 @@ test('Chip translation preserves rotated/flipped world bounds and interacts with
     assertClose(fitCenter.x, 18);
     assertClose(fitCenter.y, 12);
 });
+
+test('BoardViewport.setPanBounds clamps panning and zoom-out to masked area when exterior is hidden', () => {
+    const viewport = new BoardViewport();
+    viewport.attach({ getWidth: () => 1000, getHeight: () => 500 });
+
+    const chipBounds = new AABB(0, 0, 20, 10);
+    viewport.updateBounds([{
+        getWorldAABB: () => chipBounds,
+        getScaleMinForViewport: () => 5,
+        getScaleMaxForViewport: () => 500,
+    }]);
+
+    const maskedBounds = new AABB(2, 1, 12, 6);
+    viewport.setFitBounds(maskedBounds);
+    viewport.setPanBounds(maskedBounds);
+    viewport.fitAll();
+    viewport.sync();
+
+    assertClose(viewport.getFitScale(), 100);
+    assertClose(viewport.getScaleMin(), 50);
+
+    // Panning toward masked-out exterior clamps inside maskedBounds [2..12, 1..6]
+    viewport.setCenterWorld(18, 9);
+    viewport.sync();
+    const clampedCenter = viewport.worldProjection.toLocal(500, 250);
+    assertClose(clampedCenter.x, 12);
+    assertClose(clampedCenter.y, 6);
+
+    // Initial View (extraBounds) extending outside panBounds remains reachable
+    viewport.setExtraBounds(new AABB(10, 4, 24, 12));
+    viewport.setCenterWorld(20, 10);
+    viewport.sync();
+    const extendedCenter = viewport.worldProjection.toLocal(500, 250);
+    assertClose(extendedCenter.x, 20);
+    assertClose(extendedCenter.y, 10);
+
+    // Clearing panBounds (e.g. focused chip edit in Chip mode) restores full-chip pan and zoom floor
+    viewport.setExtraBounds(null);
+    viewport.setPanBounds(null);
+    assertClose(viewport.getScaleMin(), 5);
+    viewport.setCenterWorld(18, 9);
+    viewport.sync();
+    const restoredCenter = viewport.worldProjection.toLocal(500, 250);
+    assertClose(restoredCenter.x, 18);
+    assertClose(restoredCenter.y, 9);
+});

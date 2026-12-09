@@ -34,6 +34,7 @@ export interface RenderOptions {
     readonly showAnnotations: boolean;
     readonly maskDisplayMode: 'clip' | 'edit';
     readonly focusedMaskNodeId: string | null;
+    readonly maskOutsideAlpha: number;
 }
 
 export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
@@ -41,6 +42,7 @@ export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
     showAnnotations: true,
     maskDisplayMode: 'clip',
     focusedMaskNodeId: null,
+    maskOutsideAlpha: 0.35,
 };
 
 export type RendererBackendPreference = RendererPreference | RendererPreference[];

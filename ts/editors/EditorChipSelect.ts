@@ -116,13 +116,13 @@ export class EditorChipSelect extends Editor {
         this.canvas.requestOverlayRender();
     }
 
-    public tryBeginSelectedChipDrag(env: Env, event: MouseIn): boolean {
+    public tryBeginSelectedChipDrag(env: Env, event: MouseIn, allowOnMask: boolean = false): boolean {
         const selected = Selection.getSelected();
         if (selected.type !== SelectType.CHIP || !selected.item) return false;
         const node = selected.item as ChipNode;
         if (node.fixed) return false;
         const worldPos = env.viewport.worldProjection.toLocal(event.offsetX, event.offsetY);
-        if (!node.hitTestWorld(worldPos.x, worldPos.y)) return false;
+        if (!allowOnMask && !node.hitTestWorld(worldPos.x, worldPos.y, false)) return false;
 
         this.draggingChip = true;
         this.dragChipNode = node;
@@ -157,7 +157,7 @@ export class EditorChipSelect extends Editor {
         return true;
     }
 
-    public handleChipDragUp(env: Env, event: MouseIn): boolean {
+    public finishChipDragUp(env: Env, event: MouseIn): "dragged" | "clicked" | false {
         if (!this.draggingChip) return false;
         const moved = this.dragMoved;
         const tx = this.dragTx;
@@ -171,7 +171,11 @@ export class EditorChipSelect extends Editor {
             else annotationHistory.cancelChipMove(this.canvas, tx);
         }
         this.canvas.getElement().style.cursor = this.getHoverCursor(env, event);
-        return true;
+        return moved ? "dragged" : "clicked";
+    }
+
+    public handleChipDragUp(env: Env, event: MouseIn): boolean {
+        return this.finishChipDragUp(env, event) !== false;
     }
 
     public getHoverCursor(env: Env, event: MouseIn): string {

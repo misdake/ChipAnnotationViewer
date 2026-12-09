@@ -15,7 +15,7 @@ import { AABB } from "../util/AABB";
 import { BoardViewport } from "./BoardViewport";
 import { ChipNode } from "./ChipNode";
 import { ChipTransform, normalizeQuarterTurns, QuarterTurn } from "./ChipTransform";
-import { computeEffectiveMaskBounds, prepareMaskPolygons } from "./MaskGeometry";
+import { prepareMaskPolygons } from "./MaskGeometry";
 import { Projection2D } from "./Projection2D";
 
 export interface ChipTransformSnapshot {
@@ -130,14 +130,24 @@ export class BoardScene {
             focusedMaskNodeId: patch.focusedMaskNodeId !== undefined
                 ? patch.focusedMaskNodeId
                 : this.renderOptions.focusedMaskNodeId,
+            maskOutsideAlpha: patch.maskOutsideAlpha !== undefined
+                ? Math.max(0, Math.min(1, patch.maskOutsideAlpha))
+                : this.renderOptions.maskOutsideAlpha,
         };
         if (next.annotationAlpha === this.renderOptions.annotationAlpha
             && next.showAnnotations === this.renderOptions.showAnnotations
             && next.maskDisplayMode === this.renderOptions.maskDisplayMode
-            && next.focusedMaskNodeId === this.renderOptions.focusedMaskNodeId) {
+            && next.focusedMaskNodeId === this.renderOptions.focusedMaskNodeId
+            && next.maskOutsideAlpha === this.renderOptions.maskOutsideAlpha) {
             return false;
         }
+        const maskBoundsChanged = next.maskDisplayMode !== this.renderOptions.maskDisplayMode
+            || next.focusedMaskNodeId !== this.renderOptions.focusedMaskNodeId;
         this.renderOptions = next;
+        if (maskBoundsChanged) {
+            this.syncMaskFitBounds();
+            this.viewport.sync();
+        }
         return true;
     }
 
@@ -153,6 +163,7 @@ export class BoardScene {
         this.camera = null;
         this.viewport.setExtraBounds(null);
         this.viewport.setFitBounds(null);
+        this.viewport.setPanBounds(null);
         this.viewport.updateBounds(this.nodes);
         this.viewport.fitAll();
         return true;
@@ -202,7 +213,14 @@ export class BoardScene {
 
     public computeNextChipPosition(): { x: number; y: number } {
         if (this.nodes.length === 0) return { x: 0, y: 0 };
-        const union = AABB.combineAll(this.nodes.map(node => node.getWorldAABB()));
+        const effectiveBoxes = this.nodes
+            .map(node => node.getEffectiveWorldAABB())
+            .filter((box): box is AABB => !!box);
+        const union = AABB.combineAll(
+            effectiveBoxes.length > 0
+                ? effectiveBoxes
+                : this.nodes.map(node => node.getWorldAABB()),
+        );
         const unionWidth = union.x2 - union.x1;
         const gap = Math.round(Math.max(0.5, Math.min(2, unionWidth * 0.05)) * 100) / 100;
         return {
@@ -434,23 +452,35 @@ export class BoardScene {
     public syncMaskFitBounds(): void {
         if (this.nodes.length === 0) {
             this.viewport.setFitBounds(null);
+            this.viewport.setPanBounds(null);
             return;
         }
         let anyHasEnabledMask = false;
-        const worldBoxes: AABB[] = [];
+        let anyPanCropped = false;
+        const fitBoxes: AABB[] = [];
+        const panBoxes: AABB[] = [];
         for (const node of this.nodes) {
-            const prepared = prepareMaskPolygons(node.getEnabledMaskPolygons());
-            if (prepared.length > 0) {
+            const hasMask = prepareMaskPolygons(node.getEnabledMaskPolygons()).length > 0;
+            if (hasMask) {
                 anyHasEnabledMask = true;
-                const localBounds = computeEffectiveMaskBounds(node.getLocalAABB(), prepared);
-                if (localBounds) {
-                    worldBoxes.push(node.transform.localAABBToWorld(localBounds));
+            }
+            const effectiveBox = node.getEffectiveWorldAABB();
+            if (effectiveBox) {
+                fitBoxes.push(effectiveBox);
+            }
+            const showExterior = this.renderOptions.maskDisplayMode === "edit"
+                && node.id === this.renderOptions.focusedMaskNodeId;
+            if (showExterior) {
+                panBoxes.push(node.getWorldAABB());
+            } else if (effectiveBox) {
+                panBoxes.push(effectiveBox);
+                if (hasMask) {
+                    anyPanCropped = true;
                 }
-            } else {
-                worldBoxes.push(node.getWorldAABB());
             }
         }
-        this.viewport.setFitBounds(anyHasEnabledMask && worldBoxes.length > 0 ? AABB.combineAll(worldBoxes) : null);
+        this.viewport.setFitBounds(anyHasEnabledMask && fitBoxes.length > 0 ? AABB.combineAll(fitBoxes) : null);
+        this.viewport.setPanBounds(anyPanCropped && panBoxes.length > 0 ? AABB.combineAll(panBoxes) : null);
     }
 
     private applyChipEntryToNode(
@@ -752,6 +782,7 @@ export class BoardScene {
         this.texts = [];
         this.viewport.setExtraBounds(null);
         this.viewport.setFitBounds(null);
+        this.viewport.setPanBounds(null);
         this.viewport.updateBounds([]);
     }
 }

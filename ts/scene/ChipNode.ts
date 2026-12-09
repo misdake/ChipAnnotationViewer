@@ -76,6 +76,13 @@ export class ChipNode implements ViewportBoundsItem {
         return this.transform.localAABBToWorld(this.getLocalAABB());
     }
 
+    public getEffectiveWorldAABB(): AABB | null {
+        const prepared = prepareMaskPolygons(this.getEnabledMaskPolygons());
+        if (prepared.length === 0) return this.getWorldAABB();
+        const localBounds = computeEffectiveMaskBounds(this.getLocalAABB(), prepared);
+        return localBounds ? this.transform.localAABBToWorld(localBounds) : null;
+    }
+
     public getEnabledMaskPolygons(): MaskPolygon[] {
         const result: MaskPolygon[] = [];
         for (const mask of this.masks) {

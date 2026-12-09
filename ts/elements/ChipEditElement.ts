@@ -74,7 +74,7 @@ export class ChipEditElement extends LitElement {
 
     private focusChip(): void {
         if (!this.canvas || !this.node) return;
-        this.canvas.focusWorldAABB(this.node.getWorldAABB());
+        this.canvas.focusWorldAABB(this.node.getEffectiveWorldAABB() || this.node.getWorldAABB());
         this.canvas.getElement().focus({ preventScroll: true });
     }
 

@@ -10,7 +10,6 @@ import {
     prepareMaskPolygons,
 } from '../scene/MaskGeometry';
 import type { TileRenderOptions } from '../tile/ChipTileMap';
-import { computeChipScreenRect } from '../tile/TileGeometry';
 import { Rgba, unpackRgba } from '../util/Color';
 import { Size } from '../util/Size';
 import { PixiLayerPool } from './PixiLayerPool';
@@ -152,6 +151,7 @@ class ChipNodeView {
         renderer: Renderer,
         backend: SceneRenderBackend,
         showEditMask: boolean,
+        maskOutsideAlpha: number,
     ): void {
         const preparedLocalMasks = prepareMaskPolygons(node.getEnabledMaskPolygons());
         const hasActiveMasks = preparedLocalMasks.length > 0;
@@ -194,7 +194,7 @@ class ChipNodeView {
 
         const effectiveLocalBounds = computeEffectiveMaskBounds(node.getLocalAABB(), preparedLocalMasks);
 
-        if (!showEditMask) {
+        if (!showEditMask || maskOutsideAlpha <= 0) {
             this.baseTileLayer.root.mask = mg;
             this.baseTileLayer.root.alpha = 1;
             this.veilGraphics.visible = false;
@@ -220,13 +220,13 @@ class ChipNodeView {
             return;
         }
 
-        // Edit mode (focused chip): dimmed full chip beneath + bright masked interior on top.
+        // Edit mode (focused chip): translucent outside region beneath + full-brightness masked interior on top.
         this.baseTileLayer.root.mask = null;
-        this.baseTileLayer.root.alpha = 0.9;
+        this.baseTileLayer.root.alpha = maskOutsideAlpha;
+        this.veilGraphics.visible = false;
         const visible = worldProjection.localAABBInScreen(node.getWorldAABB());
         this.root.visible = visible;
         if (!visible) {
-            this.veilGraphics.visible = false;
             this.maskedTileLayer.root.visible = false;
             this.maskedTileLayer.root.mask = null;
             tileMap?.cancelPendingLoads();
@@ -236,17 +236,6 @@ class ChipNodeView {
         if (tileMap) {
             backend.setActiveLayer(this.baseTileLayer);
             tileMap.render(renderer, node.tileProjection, { manageLoading: true });
-        }
-
-        const chipRect = computeChipScreenRect(node.tileProjection, node.chip.width, node.chip.height);
-        const veil = this.veilGraphics;
-        veil.clear();
-        if (chipRect.width > 0 && chipRect.height > 0) {
-            veil.rect(chipRect.left, chipRect.top, chipRect.width, chipRect.height);
-            veil.fill({ color: 0x000000, alpha: 0.62 });
-            veil.visible = true;
-        } else {
-            veil.visible = false;
         }
 
         this.maskedTileLayer.root.visible = true;
@@ -321,8 +310,11 @@ export class RetainedScenePresenter {
         const isMaskEditMode = !!options && options.maskDisplayMode === 'edit';
         const focusedId = isMaskEditMode ? options.focusedMaskNodeId : null;
         const focusedNode = focusedId ? (nodes.find(n => n.id === focusedId) || null) : null;
+        const maskOutsideAlpha = options && typeof options.maskOutsideAlpha === 'number'
+            ? Math.max(0, Math.min(1, options.maskOutsideAlpha))
+            : 0.35;
 
-        // Bring the focused chip (including its dimmed outer area) temporarily to the front.
+        // Bring the focused chip (including its masked-out outer area) temporarily to the front.
         const orderedNodes = focusedNode
             ? [...nodes.filter(n => n !== focusedNode), focusedNode]
             : nodes;
@@ -330,7 +322,7 @@ export class RetainedScenePresenter {
         for (let i = 0; i < orderedNodes.length; i++) {
             const node = orderedNodes[i];
             const view = this.getOrCreateNodeView(this.nodeViews, node, this.chipsContainer, i, epoch);
-            view.sync(node, worldProjection, renderer, backend, node === focusedNode);
+            view.sync(node, worldProjection, renderer, backend, node === focusedNode, maskOutsideAlpha);
         }
 
         this.pruneStaleNodeViews(this.nodeViews, nodes.length, epoch);

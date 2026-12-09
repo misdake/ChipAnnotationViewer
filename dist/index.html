@@ -70,7 +70,19 @@
                         </button>
                     </div>
                     <div class="rail-separator"></div>
-                    <div class="rail-opacity-control">
+                    <div id="maskOutsideOpacityControl" class="rail-opacity-control">
+                        <button id="buttonToggleMaskOutside" class="rail-opacity-header" type="button" title="Click to toggle 0% / last masked-out opacity">
+                            <span class="rail-opacity-title">Masked</span>
+                            <span class="rail-opacity-state">
+                                <svg class="icon-visible" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                                <svg class="icon-hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6 0 10 7 10 7a16.8 16.8 0 0 1-3.4 4.3"/><path d="M6.6 6.6A17.6 17.6 0 0 0 2 12s4 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/></svg>
+                                <span id="chipMaskOutsideOpacityValue" class="rail-opacity-value">35%</span>
+                            </span>
+                        </button>
+                        <input id="chipMaskOutsideOpacitySlider" class="rail-opacity-slider" type="range" min="0" max="100" step="1" value="35" aria-label="Masked-out chip opacity in Chip mode">
+                    </div>
+                    <div class="rail-separator"></div>
+                    <div id="annotationOpacityControl" class="rail-opacity-control">
                         <button id="buttonToggleAnnotations" class="rail-opacity-header" type="button" title="Click to toggle 0% / last opacity">
                             <span class="rail-opacity-title">Annotations</span>
                             <span class="rail-opacity-state">

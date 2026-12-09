@@ -202,6 +202,12 @@ export class SelectElement extends LitElement {
     private advancedSortDirection: 'asc' | 'desc' = 'asc';
     @property()
     private advancedSelectedChip: Chip = null;
+    private advancedCurrentChip: Chip = null;
+    private advancedBrowserTitle = 'Open Chip';
+    private advancedBrowserSubtitle = 'Filter the complete chip catalog, then click a row to open it.';
+    private advancedBrowserOnSelect: ((chip: Chip) => void) | null = null;
+    private static readonly chipDetailCache = new Map<string, Promise<ChipContent>>();
+    private static readonly resolvedChipContentCache = new Map<string, ChipContent>();
     private historyIndex = 0;
     private restoringHistory = false;
 
@@ -651,21 +657,68 @@ export class SelectElement extends LitElement {
         }
     }
 
-    private openAdvancedBrowser() {
+    public findChipByName(name: string): Chip | null {
+        if (!name || !Array.isArray(this.chiplist_array)) return null;
+        return this.chiplist_array.find(item => !!item && item.name === name) || null;
+    }
+
+    public getCachedChipContent(name: string): ChipContent | null {
+        if (!name) return null;
+        if (this.chip_content_current && this.chip_content_current.name === name) {
+            return this.chip_content_current;
+        }
+        return SelectElement.resolvedChipContentCache.get(name) || null;
+    }
+
+    public fetchChipContentByName(name: string): Promise<ChipContent | null> {
+        const cached = this.getCachedChipContent(name);
+        if (cached) return Promise.resolve(cached);
+        const chip = this.findChipByName(name);
+        if (!chip) return Promise.resolve(null);
+        return SelectElement.fetchChipDetail(chip);
+    }
+
+    public openChipBrowser(options?: {
+        title?: string;
+        subtitle?: string;
+        onSelect?: (chip: Chip) => void;
+    }): void {
+        this.chipPickerOpen = false;
+        this.annotationPickerOpen = false;
         this.advancedName = '';
         this.advancedVendor = '';
         this.advancedType = '';
         this.advancedFamily = '';
-        this.advancedSelectedChip = this.chip_current;
+        this.advancedBrowserTitle = options?.title || 'Open Chip';
+        this.advancedBrowserSubtitle = options?.subtitle || 'Filter the complete chip catalog, then click a row to open it.';
+        this.advancedBrowserOnSelect = options?.onSelect || null;
+        const activeChipName = this.canvas?.getActiveNode()?.chip?.name;
+        const currentChip = (activeChipName ? this.findChipByName(activeChipName) : null) || this.chip_current || null;
+        this.advancedCurrentChip = currentChip;
+        this.advancedSelectedChip = currentChip;
         this.advancedBrowserOpen = true;
+    }
+
+    private openAdvancedBrowser() {
+        this.openChipBrowser();
     }
 
     private closeAdvancedBrowser() {
         this.advancedBrowserOpen = false;
+        this.advancedBrowserOnSelect = null;
+        this.advancedCurrentChip = null;
     }
 
     private confirmAdvancedChip() {
-        if (this.advancedSelectedChip && this.navigateFromUser(this.advancedSelectedChip.name, 0)) {
+        if (!this.advancedSelectedChip) return;
+        const picked = this.advancedSelectedChip;
+        const onSelect = this.advancedBrowserOnSelect;
+        if (onSelect) {
+            this.closeAdvancedBrowser();
+            onSelect(picked);
+            return;
+        }
+        if (this.navigateFromUser(picked.name, 0)) {
             this.closeAdvancedBrowser();
         }
     }
@@ -707,6 +760,9 @@ export class SelectElement extends LitElement {
     protected updated(changedProperties: Map<PropertyKey, unknown>): void {
         const root = document.getElementById('advancedChipModalRoot');
         if (root) renderTemplate(this.renderAdvancedBrowser(), root);
+        if (this.advancedBrowserOpen && changedProperties.has('advancedBrowserOpen')) {
+            this.scrollAdvancedCurrentItemIntoView();
+        }
         if (changedProperties.has('annotation_current') || changedProperties.has('editMode')) {
             this.editingTitle = false;
         }
@@ -1245,8 +1301,11 @@ export class SelectElement extends LitElement {
         });
     }
 
-    private static fetchChipDetail(chip: Chip): Promise<ChipContent> {
-        return new Promise<ChipContent>((resolve, reject) => {
+    public static fetchChipDetail(chip: Chip): Promise<ChipContent> {
+        const cacheKey = chip.url || chip.name;
+        const existing = cacheKey ? SelectElement.chipDetailCache.get(cacheKey) : undefined;
+        if (existing) return existing;
+        const request = new Promise<ChipContent>((resolve, reject) => {
             NetUtil.get(chip.url + '/content.json', json => {
                 try {
                     let chipContent: ChipContent = JSON.parse(json) as ChipContent;
@@ -1254,12 +1313,20 @@ export class SelectElement extends LitElement {
                     if (!chipContent.vendor) chipContent.vendor = chip.vendor;
                     if (!chipContent.type) chipContent.type = chip.type;
                     if (!chipContent.family) chipContent.family = chip.family;
+                    if (chip.name) SelectElement.resolvedChipContentCache.set(chip.name, chipContent);
+                    if (chipContent.name) SelectElement.resolvedChipContentCache.set(chipContent.name, chipContent);
                     resolve(chipContent);
                 } catch (error) {
+                    if (cacheKey) SelectElement.chipDetailCache.delete(cacheKey);
                     reject(error);
                 }
-            }, undefined, false, reject);
+            }, undefined, false, error => {
+                if (cacheKey) SelectElement.chipDetailCache.delete(cacheKey);
+                reject(error);
+            });
         });
+        if (cacheKey) SelectElement.chipDetailCache.set(cacheKey, request);
+        return request;
     }
 
     private static warnNetwork(message: string, error: unknown) {
@@ -1527,6 +1594,21 @@ export class SelectElement extends LitElement {
         list.scrollTop += currentRect.top - listRect.top - (list.clientHeight - currentRect.height) / 2;
     }
 
+    private scrollAdvancedCurrentItemIntoView() {
+        const root = document.getElementById('advancedChipModalRoot');
+        if (!root) return;
+        const list = root.querySelector('.advanced-chip-results') as HTMLElement | null;
+        if (!list) return;
+        const current = list.querySelector('.advanced-chip-row[data-current="true"]') as HTMLElement | null;
+        if (!current) return;
+        const head = list.querySelector('.advanced-chip-head') as HTMLElement | null;
+        const headHeight = head ? head.getBoundingClientRect().height : 0;
+        const listRect = list.getBoundingClientRect();
+        const currentRect = current.getBoundingClientRect();
+        const visibleHeight = Math.max(0, list.clientHeight - headHeight);
+        list.scrollTop += currentRect.top - (listRect.top + headHeight) - (visibleHeight - currentRect.height) / 2;
+    }
+
     private onChipSearchFocus(ev: FocusEvent) {
         this.annotationPickerOpen = false;
         this.chipPickerOpen = true;
@@ -1734,7 +1816,7 @@ export class SelectElement extends LitElement {
                     <button class="advanced-chip-backdrop" type="button" aria-label="Close advanced chip browser" @click=${() => this.closeAdvancedBrowser()}></button>
                     <section class="advanced-chip-modal" role="dialog" aria-modal="true" aria-labelledby="advanced-chip-title">
                         <header>
-                            <div><h2 id="advanced-chip-title">Open Chip</h2><p>Filter the complete chip catalog, then click a row to open it.</p></div>
+                            <div><h2 id="advanced-chip-title">${this.advancedBrowserTitle}</h2><p>${this.advancedBrowserSubtitle}</p></div>
                             <button class="advanced-chip-close" type="button" aria-label="Close" @click=${() => this.closeAdvancedBrowser()}>×</button>
                         </header>
                         <div class="advanced-chip-filters">
@@ -1749,7 +1831,8 @@ export class SelectElement extends LitElement {
                                 <button type="button" @click=${() => this.toggleAdvancedSort('classification')}>Vendor / Type / Family${sortIndicator('classification')}</button>
                             </div>
                             ${groupedAdvancedChips.map(({item, tone}) => html`
-                                <button type="button" role="row" class="advanced-chip-row chip-group-${tone} ${this.advancedSelectedChip === item ? 'selected' : ''}"
+                                <button type="button" role="row" data-current=${this.advancedCurrentChip === item ? 'true' : 'false'}
+                                    class="advanced-chip-row chip-group-${tone} ${this.advancedSelectedChip === item ? 'selected' : ''}"
                                     @click=${() => { this.advancedSelectedChip = item; this.confirmAdvancedChip(); }}>
                                     <strong>${item.listname || item.name}</strong><span>${this.advancedClassification(item) || '—'}</span>
                                 </button>`)}

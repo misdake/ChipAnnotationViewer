@@ -72,8 +72,13 @@ export class Env {
         return this.scene ? this.scene.getRenderOptions() : DEFAULT_RENDER_OPTIONS;
     }
 
-    loadData(data: AnnotationData) {
-        if (this.scene) this.scene.loadActiveData(data);
+    loadData(
+        data: AnnotationData,
+        chipContents?: ReadonlyMap<string, ChipContent>,
+        preferredChipName?: string,
+        forceReload: boolean = false,
+    ) {
+        if (this.scene) this.scene.loadActiveData(data, chipContents, preferredChipName, forceReload);
     }
 
     addPolyline(polyline: DrawablePolyline, index?: number): void {

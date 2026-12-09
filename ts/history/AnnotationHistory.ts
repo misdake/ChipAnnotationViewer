@@ -5,9 +5,10 @@ import { createMaskPolyline, DrawablePolyline, DrawablePolylinePack, Point, sync
 import { DrawableText, DrawableTextPack } from "../editable/DrawableText";
 import { EditableRectTarget } from "../editors/EditorRectEdit";
 import { cloneWorldRect } from "../editors/RectGeometry";
-import { ChipTransformSnapshot } from "../scene/BoardScene";
+import { ChipContent } from "../data/Chip";
+import { ChipNodeSnapshot, ChipTransformSnapshot } from "../scene/BoardScene";
 import { ChipNode } from "../scene/ChipNode";
-import { QuarterTurn } from "../scene/ChipTransform";
+import { ChipTransform, QuarterTurn } from "../scene/ChipTransform";
 import { Selection, SelectType } from "../scene/Selection";
 import { Size } from "../util/Size";
 import { HistoryTimeline } from "./HistoryTimeline";
@@ -38,6 +39,7 @@ export interface SelectionSnapshot {
 export interface EntityChangeSet {
     entities: EntitySnapshot[];
     chips?: ChipTransformSnapshot[];
+    chipMembership?: ChipNodeSnapshot[];
     camera?: AnnotationCameraRect | null;
     selection: SelectionSnapshot;
 }
@@ -184,7 +186,7 @@ export class AnnotationHistory {
         this.commitActive(canvas);
         const entry = this.timeline.peekUndo();
         if (!entry) return;
-        this.restore(canvas, entry.before, changedKeys(entry.before, entry.after));
+        this.restore(canvas, entry.before, changedKeys(entry.before, entry.after), changedChipNodeIds(entry.before, entry.after));
         this.timeline.completeUndo(entry);
         this.notify();
     }
@@ -193,7 +195,7 @@ export class AnnotationHistory {
         this.commitActive(canvas);
         const entry = this.timeline.peekRedo();
         if (!entry) return;
-        this.restore(canvas, entry.after, changedKeys(entry.before, entry.after));
+        this.restore(canvas, entry.after, changedKeys(entry.before, entry.after), changedChipNodeIds(entry.before, entry.after));
         this.timeline.completeRedo(entry);
         this.notify();
     }
@@ -279,6 +281,25 @@ export class AnnotationHistory {
         const after = this.capture(canvas, drawables);
         canvas.env.scene?.syncMaskFitBounds();
         this.record(kind, before, after);
+    }
+
+    public addChipNode(canvas: Canvas, chip: ChipContent, transform: ChipTransform): ChipNode {
+        this.commitActive(canvas);
+        const before: EntityChangeSet = {
+            entities: [],
+            chipMembership: [],
+            selection: this.captureSelection(),
+        };
+        const node = canvas.addChipNode(chip, transform);
+        canvas.setActiveNode(node);
+        Selection.select(SelectType.CHIP, node);
+        const after: EntityChangeSet = {
+            entities: [],
+            chipMembership: [captureChipNode(canvas, node)],
+            selection: this.captureSelection(),
+        };
+        this.record("chip.add", before, after);
+        return node;
     }
 
     public rotateChip(canvas: Canvas, node: ChipNode, deltaQuarterTurns: number, kind: string = "chip.rotate"): boolean {
@@ -435,7 +456,22 @@ export class AnnotationHistory {
         return { entities, selection };
     }
 
-    private restore(canvas: Canvas, target: EntityChangeSet, keys: string[]): void {
+    private restore(canvas: Canvas, target: EntityChangeSet, keys: string[], changedChipIds: string[] = []): void {
+        if (changedChipIds.length > 0 && target.chipMembership) {
+            const targetMap = new Map(target.chipMembership.map(snap => [snap.id, snap]));
+            for (const chipId of changedChipIds) {
+                if (!targetMap.has(chipId)) {
+                    const liveNode = canvas.findNodeById(chipId);
+                    if (liveNode) canvas.removeChipNode(liveNode);
+                }
+            }
+            const sorted = target.chipMembership.slice().sort((a, b) => a.index - b.index);
+            for (const snap of sorted) {
+                if (changedChipIds.indexOf(snap.id) >= 0 && !canvas.findNodeById(snap.id)) {
+                    canvas.restoreChipNode(snap);
+                }
+            }
+        }
         restoreKind(canvas.env.polylines, target.entities, "polyline", keys, snapshot =>
             new DrawablePolyline(clonePolylinePack(snapshot.value as DrawablePolylinePack), snapshot.id));
         restoreKind(canvas.env.texts, target.entities, "text", keys, snapshot =>
@@ -573,6 +609,22 @@ function captureChip(node: ChipNode): ChipTransformSnapshot {
     };
 }
 
+function captureChipNode(canvas: Canvas, node: ChipNode): ChipNodeSnapshot {
+    return {
+        id: node.id,
+        index: canvas.getNodes().indexOf(node),
+        chip: node.chip,
+        x: node.transform.x,
+        y: node.transform.y,
+        scale: node.transform.scale,
+        rotation: node.transform.rotation,
+        flipX: node.transform.flipX,
+        fixed: !!node.fixed,
+        listed: node.listed !== false,
+        masks: node.masks.map(cloneMaskSnapshot),
+    };
+}
+
 function cloneMaskSnapshot(mask: DrawablePolyline): AnnotationMask {
     return {
         points: mask.getPoints().map(pt => ({ x: pt.x, y: pt.y })),
@@ -641,6 +693,13 @@ function restoreKind<T extends HistoryDrawable>(
 
 function changedKeys(before: EntityChangeSet, after: EntityChangeSet): string[] {
     return Array.from(new Set([...before.entities.map(entityKey), ...after.entities.map(entityKey)]));
+}
+
+function changedChipNodeIds(before: EntityChangeSet, after: EntityChangeSet): string[] {
+    const ids = new Set<string>();
+    for (const snap of before.chipMembership || []) ids.add(snap.id);
+    for (const snap of after.chipMembership || []) ids.add(snap.id);
+    return Array.from(ids);
 }
 
 function emptySelection(): SelectionSnapshot {

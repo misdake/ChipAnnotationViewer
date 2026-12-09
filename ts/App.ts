@@ -2,8 +2,7 @@ import {Canvas} from "./Canvas";
 import {Chip, ChipContent} from "./data/Chip";
 import { ANNOTATION_DATA_VERSION, Annotation, AnnotationContent, AnnotationData, AnnotationMask } from './data/Annotation';
 import {html, render} from "lit-html";
-import "./elements/SelectElement";
-import type {SharedChipFocus} from "./elements/SelectElement";
+import {SelectElement, SharedChipFocus} from "./elements/SelectElement";
 import "./elements/TitleElement";
 import "./elements/ZoomElement";
 import "./elements/ScaleBarElement";
@@ -15,6 +14,7 @@ import "./elements/ChipEditElement";
 import "./elements/ChipListElement";
 import "./elements/CameraEditElement";
 import type {ChipNode} from "./scene/ChipNode";
+import {ChipTransform} from "./scene/ChipTransform";
 import {Selection, SelectType} from "./scene/Selection";
 import {createMaskPolyline, DrawablePolyline, DrawablePolylinePack, Point} from "./editable/DrawablePolyline";
 import {DrawableText, DrawableTextPack} from "./editable/DrawableText";
@@ -556,6 +556,7 @@ class App {
     private promotedAnnotationData: Map<number, AnnotationData> = new Map();
     private pendingSharedFocus: SharedChipFocus = null;
     private initialCameraAppliedAid: number = 0;
+    private documentEpoch: number = 0;
 
     private hasLoadedCurrentChip(): boolean {
         return !!this.chipContent && (!this.chip || this.chip.name === this.chipContent.name);
@@ -659,7 +660,16 @@ class App {
         `, document.getElementById("selectPanel"));
         this.refresh();
         editorLayoutMedia.addEventListener("change", () => this.refresh());
-        annotationHistory.subscribe(() => this.updateDocumentDirtyState());
+        annotationHistory.subscribe(() => {
+            this.updateDocumentDirtyState();
+            if (isEditingEnabled && workspaceMode === "chip") {
+                renderChipListPanel();
+            }
+        });
+        const addChipButton = document.getElementById("buttonAddChip");
+        if (addChipButton) {
+            addChipButton.onclick = () => this.openAddChipBrowser();
+        }
         Selection.register(
             () => this.updateDocumentDirtyState(),
             () => this.updateDocumentDirtyState(),
@@ -892,6 +902,7 @@ class App {
     }
 
     onSelectChip(chip: Chip) {
+        this.documentEpoch++;
         this.chip = chip;
         this.chipContent = null;
         this.annotation = null;
@@ -908,6 +919,7 @@ class App {
     }
 
     onSelectChipContent(chipContent: ChipContent, sharedFocus?: SharedChipFocus) {
+        this.documentEpoch++;
         this.chipContent = chipContent;
         this.annotationTitleDraft = '';
         this.pendingSharedFocus = sharedFocus || null;
@@ -924,7 +936,42 @@ class App {
         canvas.requestRender();
     }
 
+    private openAddChipBrowser() {
+        if (!isEditingEnabled || workspaceMode !== "chip") return;
+        const selectElement = document.querySelector("select-element") as SelectElement | null;
+        if (!selectElement) return;
+        selectElement.openChipBrowser({
+            title: "Add Chip",
+            subtitle: "Filter the complete chip catalog, then click a row to add it to the canvas.",
+            onSelect: chip => {
+                void this.addChipFromBrowser(chip);
+            },
+        });
+    }
+
+    private async addChipFromBrowser(chip: Chip): Promise<void> {
+        if (!chip) return;
+        const epoch = this.documentEpoch;
+        try {
+            const chipContent = await SelectElement.fetchChipDetail(chip);
+            if (epoch !== this.documentEpoch || !isEditingEnabled || workspaceMode !== "chip") return;
+            const pos = canvas.computeNextChipPosition();
+            const node = annotationHistory.addChipNode(canvas, chipContent, new ChipTransform(pos.x, pos.y));
+            if (!canvas.getViewport().worldProjection.localAABBInScreen(node.getWorldAABB())) {
+                canvas.fitAll();
+            }
+            syncChipFocusState();
+            this.updateDocumentDirtyState();
+            canvas.requestRender();
+            notifyToast(`Added ${chip.listname || chip.name}`, "success");
+        } catch (error) {
+            console.warn(`Could not load chip data for ${chip.name}`, error);
+            notifyToast(`Could not load chip data for ${chip.name}`, "warning");
+        }
+    }
+
     onSelectAnnotation(annotation: Annotation, data: AnnotationData, focus: boolean = false) {
+        const epoch = ++this.documentEpoch;
         const previousAnnotationId = this.annotation ? this.annotation.aid : 0;
         const nextAid = annotation ? annotation.aid : 0;
         const switchingAid = nextAid !== previousAnnotationId;
@@ -948,47 +995,86 @@ class App {
         if (promotedData) {
             this.promotedAnnotationData.delete(nextAid);
         }
-        canvas.loadData(dataToLoad);
 
-        const hasLoadedRealContent = isRealAnnotation
-            && !!(dataToLoad && (
-                (dataToLoad.chips && dataToLoad.chips.length > 0)
-                || dataToLoad.camera
-            ));
-        if (promotedData) {
-            this.initialCameraAppliedAid = nextAid;
-        } else if (focus) {
-            if (!canvas.focusData() && !canvas.focusCamera()) {
-                canvas.fitAll();
-            }
-            if (isRealAnnotation) this.initialCameraAppliedAid = nextAid;
-        } else if (sharedFocusToApply) {
-            canvas.focusAABB(sharedFocusToApply.bounds, sharedFocusToApply.padding);
-            this.initialCameraAppliedAid = nextAid;
-        } else if (switchingAid && !isRealAnnotation) {
-            this.initialCameraAppliedAid = 0;
-            if (!this.pendingSharedFocus) {
-                canvas.fitAll();
-            }
-        } else if (isRealAnnotation && (switchingAid || (hasLoadedRealContent && this.initialCameraAppliedAid !== nextAid))) {
-            if (!canvas.focusCamera()) {
-                canvas.fitAll();
-            }
-            if (hasLoadedRealContent) {
-                this.initialCameraAppliedAid = nextAid;
-            }
+        const selectElement = document.querySelector("select-element") as SelectElement | null;
+        const chipMap = new Map<string, ChipContent>();
+        if (this.chipContent) chipMap.set(this.chipContent.name, this.chipContent);
+        const missingChipNames: string[] = [];
+        const seenNames = new Set<string>();
+        for (const entry of (dataToLoad?.chips || [])) {
+            const name = entry?.chip;
+            if (!name || seenNames.has(name)) continue;
+            seenNames.add(name);
+            if (chipMap.has(name)) continue;
+            const cached = selectElement?.getCachedChipContent(name);
+            if (cached) chipMap.set(name, cached);
+            else missingChipNames.push(name);
         }
 
-        annotationHistory.reset();
+        const applyCameraAndFinish = () => {
+            const hasLoadedRealContent = isRealAnnotation
+                && !!(dataToLoad && (
+                    (dataToLoad.chips && dataToLoad.chips.length > 0)
+                    || dataToLoad.camera
+                ));
+            if (promotedData) {
+                this.initialCameraAppliedAid = nextAid;
+            } else if (focus) {
+                if (!canvas.focusData() && !canvas.focusCamera()) {
+                    canvas.fitAll();
+                }
+                if (isRealAnnotation) this.initialCameraAppliedAid = nextAid;
+            } else if (sharedFocusToApply) {
+                canvas.focusAABB(sharedFocusToApply.bounds, sharedFocusToApply.padding);
+                this.initialCameraAppliedAid = nextAid;
+            } else if (switchingAid && !isRealAnnotation) {
+                this.initialCameraAppliedAid = 0;
+                if (!this.pendingSharedFocus) {
+                    canvas.fitAll();
+                }
+            } else if (isRealAnnotation && (switchingAid || (hasLoadedRealContent && this.initialCameraAppliedAid !== nextAid))) {
+                if (!canvas.focusCamera()) {
+                    canvas.fitAll();
+                }
+                if (hasLoadedRealContent) {
+                    this.initialCameraAppliedAid = nextAid;
+                }
+            }
 
-        Selection.deselectAny();
-        enterBaseEditors();
-        canvas.requestRender();
-        this.refresh();
-        this.markDocumentClean();
+            annotationHistory.reset();
+
+            Selection.deselectAny();
+            enterBaseEditors();
+            canvas.requestRender();
+            this.refresh();
+            this.markDocumentClean();
+        };
+
+        canvas.loadData(dataToLoad, chipMap, this.chipContent?.name, true);
+        applyCameraAndFinish();
+
+        if (missingChipNames.length > 0 && selectElement) {
+            void Promise.all(missingChipNames.map(async name => ({
+                name,
+                content: await selectElement.fetchChipContentByName(name).catch((): ChipContent | null => null),
+            }))).then(results => {
+                if (epoch !== this.documentEpoch) return;
+                let loadedAny = false;
+                for (const { name, content } of results) {
+                    if (content) {
+                        chipMap.set(name, content);
+                        loadedAny = true;
+                    }
+                }
+                if (!loadedAny) return;
+                canvas.loadData(dataToLoad, chipMap, this.chipContent?.name, true);
+                applyCameraAndFinish();
+            });
+        }
     }
 
     onDetachDeletedAnnotation() {
+        this.documentEpoch++;
         this.annotation = null;
         this.annotationTitleDraft = '';
         this.initialCameraAppliedAid = 0;
@@ -1033,6 +1119,7 @@ class App {
 
     private hasScratchData(): boolean {
         if (!this.isScratchDocument() || !canvas) return false;
+        if (canvas.getNodes().length > 1) return true;
         const activeNode = canvas.getActiveNode();
         if (activeNode) {
             const box = activeNode.getWorldAABB();

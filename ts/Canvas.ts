@@ -1,6 +1,6 @@
 import {ChipContent} from "./data/Chip";
 import {Renderer, RendererBackendPreference, RenderOptions} from "./Renderer";
-import {BoardScene, ChipTransformSnapshot} from "./scene/BoardScene";
+import {BoardScene, ChipNodeSnapshot, ChipTransformSnapshot} from "./scene/BoardScene";
 import {BoardViewport} from "./scene/BoardViewport";
 import {ChipNode} from "./scene/ChipNode";
 import {ChipTransform, QuarterTurn} from "./scene/ChipTransform";
@@ -501,10 +501,25 @@ export class Canvas {
         }
     }
 
-    public addChipNode(chip: ChipContent, transform: ChipTransform = new ChipTransform()): ChipNode {
-        const node = this.scene.addChipNode(chip, transform);
+    public addChipNode(
+        chip: ChipContent,
+        transform: ChipTransform = new ChipTransform(),
+        index?: number,
+        id?: string,
+    ): ChipNode {
+        const node = this.scene.addChipNode(chip, transform, index, id);
         this.requestRender();
         return node;
+    }
+
+    public restoreChipNode(snapshot: ChipNodeSnapshot): ChipNode {
+        const node = this.scene.restoreChipNode(snapshot);
+        this.requestRender();
+        return node;
+    }
+
+    public computeNextChipPosition(): { x: number; y: number } {
+        return this.scene.computeNextChipPosition();
     }
 
     public removeChipNode(node: ChipNode): boolean {
@@ -644,8 +659,13 @@ export class Canvas {
         this.requestRender();
     }
 
-    public loadData(data: AnnotationData): void {
-        if (this.scene.loadActiveData(data)) {
+    public loadData(
+        data: AnnotationData,
+        chipContents?: ReadonlyMap<string, ChipContent>,
+        preferredChipName?: string,
+        forceReload: boolean = false,
+    ): void {
+        if (this.scene.loadActiveData(data, chipContents, preferredChipName, forceReload)) {
             this.requestRender();
         }
     }

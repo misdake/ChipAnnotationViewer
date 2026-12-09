@@ -160,6 +160,35 @@ test('upgradeAnnotationData upgrades v1, v2, and v3 annotations to v4 with chips
     const roundTripped = legacyTopMaskV4.chips[0].masks[0].points.map(pt => localTx.localToWorld(pt.x, pt.y));
     assert.ok(Math.abs(roundTripped[0].x - 5) < 1e-9 && Math.abs(roundTripped[0].y - 5) < 1e-9);
     assert.ok(Math.abs(roundTripped[2].x - 10) < 1e-9 && Math.abs(roundTripped[2].y - 10) < 1e-9);
+
+    // listed flag: omits listed: true, preserves listed: false alongside another listed chip, and enforces at least one listed chip
+    const listedV4 = upgradeAnnotationData({
+        version: 4,
+        chips: [
+            { chip: 'A', x: 0, y: 0, rotation: 0, listed: true },
+            { chip: 'B', x: 1, y: 0, rotation: 0, listed: false },
+        ],
+        polylines: [],
+        texts: [],
+    });
+    assert.deepEqual(listedV4.chips, [
+        { chip: 'A', x: 0, y: 0, rotation: 0 },
+        { chip: 'B', x: 1, y: 0, rotation: 0, listed: false },
+    ]);
+
+    const allUnlistedV4 = upgradeAnnotationData({
+        version: 4,
+        chips: [
+            { chip: 'A', x: 0, y: 0, rotation: 0, listed: false },
+            { chip: 'B', x: 1, y: 0, rotation: 0, listed: false },
+        ],
+        polylines: [],
+        texts: [],
+    });
+    assert.deepEqual(allUnlistedV4.chips, [
+        { chip: 'A', x: 0, y: 0, rotation: 0 },
+        { chip: 'B', x: 1, y: 0, rotation: 0, listed: false },
+    ]);
 });
 
 test('dual annotationProjection and tileProjection align chip pixels and mm bounds across all quarter-turn rotations', () => {

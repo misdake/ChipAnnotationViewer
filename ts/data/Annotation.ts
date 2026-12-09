@@ -12,6 +12,7 @@ export interface AnnotationChipInstance {
     rotation: QuarterTurn;
     flipX?: boolean;
     fixed?: boolean;
+    listed?: boolean;
     masks?: AnnotationMask[];
     w?: number;
     h?: number;

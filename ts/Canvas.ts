@@ -602,6 +602,18 @@ export class Canvas {
         return false;
     }
 
+    public canSetChipListed(node: ChipNode, listed: boolean): boolean {
+        return this.scene.canSetChipListed(node, listed);
+    }
+
+    public setChipListed(node: ChipNode, listed: boolean): boolean {
+        if (this.scene.setChipListed(node, listed)) {
+            this.requestRender();
+            return true;
+        }
+        return false;
+    }
+
     public finishChipDrag(): void {
         this.scene.finishChipDrag();
         this.requestRender();

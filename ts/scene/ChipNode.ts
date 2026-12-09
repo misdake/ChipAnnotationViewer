@@ -16,6 +16,7 @@ export class ChipNode implements ViewportBoundsItem {
     public readonly chipScale: ChipScale;
     public readonly transform: ChipTransform;
     public fixed: boolean = false;
+    public listed: boolean = true;
     public masks: DrawablePolyline[] = [];
     public readonly projection: AffineProjection2D = new AffineProjection2D();
     public readonly tileProjection: AffineProjection2D = new AffineProjection2D();

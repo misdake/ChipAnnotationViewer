@@ -305,6 +305,10 @@ export class AnnotationHistory {
         return this.mutateChipOrientation(canvas, node, kind, () => canvas.setChipFixed(node, fixed));
     }
 
+    public setChipListed(canvas: Canvas, node: ChipNode, listed: boolean, kind: string = "chip.listed"): boolean {
+        return this.mutateChipOrientation(canvas, node, kind, () => canvas.setChipListed(node, listed));
+    }
+
     public moveChipKeyboard(canvas: Canvas, node: ChipNode, dx: number, dy: number): boolean {
         if (!node || node.fixed) return false;
         return this.mutateChipOrientation(
@@ -565,6 +569,7 @@ function captureChip(node: ChipNode): ChipTransformSnapshot {
         rotation: node.transform.rotation,
         flipX: node.transform.flipX,
         fixed: !!node.fixed,
+        listed: node.listed !== false,
     };
 }
 

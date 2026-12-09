@@ -12,6 +12,9 @@ export class TriStateCheckboxElement extends LitElement {
     @property()
     onChange: (state: 'none' | 'all') => void;
 
+    @property({ type: Boolean })
+    disabled: boolean = false;
+
     static override styles = css`
         :host {
             display: inline-flex;
@@ -57,9 +60,19 @@ export class TriStateCheckboxElement extends LitElement {
             line-height: 16px;
             font-weight: 400;
         }
+
+        :host([disabled]) {
+            cursor: not-allowed;
+        }
+
+        .tsc-disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
     `;
 
     private toggle() {
+        if (this.disabled) return;
         const nextState: 'none' | 'all' = this.state === 'all' ? 'none' : 'all';
         if (this.onChange) {
             this.onChange(nextState);
@@ -87,11 +100,14 @@ export class TriStateCheckboxElement extends LitElement {
     }
 
     render() {
+        const disabledClass = this.disabled ? 'tsc-disabled' : '';
         return html`
-            <span class="tsc-box ${this.state !== 'none' ? 'tsc-checked' : ''}" @click=${() => this.toggle()}>
+            <span class="tsc-box ${this.state !== 'none' ? 'tsc-checked' : ''} ${disabledClass}"
+                aria-disabled=${this.disabled ? 'true' : 'false'}
+                @click=${() => this.toggle()}>
                 ${this.getSvg()}
             </span>
-            ${this.label ? html`<span class="tsc-label" @click=${() => this.toggle()}>${this.label}</span>` : ''}
+            ${this.label ? html`<span class="tsc-label ${disabledClass}" @click=${() => this.toggle()}>${this.label}</span>` : ''}
         `;
     }
 

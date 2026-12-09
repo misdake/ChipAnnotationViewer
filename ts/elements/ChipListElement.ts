@@ -66,6 +66,7 @@ export class ChipListElement extends LitElement {
                                 @click=${() => this.selectChip(node)}>
                                 <span class="chipListName">${label}</span>
                                 <span class="chipListBadges">
+                                    ${!node.listed ? html`<span class="chipListBadge" title="Excluded from this chip's annotation list">Unlisted</span>` : html``}
                                     ${node.masks.length > 0 ? html`<span class="chipListBadge">${node.masks.length} ${node.masks.length === 1 ? "Mask" : "Masks"}</span>` : html``}
                                     ${node.fixed ? html`<span class="chipListBadge">Fixed</span>` : html``}
                                     ${hiddenByMask ? html`<span class="chipListBadge warn" title="Enabled masks lie outside this chip">Hidden</span>` : html``}

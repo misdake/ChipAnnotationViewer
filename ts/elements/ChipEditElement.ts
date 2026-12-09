@@ -85,6 +85,13 @@ export class ChipEditElement extends LitElement {
         this.requestUpdate();
     }
 
+    private toggleListed(listed: boolean): void {
+        if (!this.canvas || !this.node) return;
+        annotationHistory.setChipListed(this.canvas, this.node, listed);
+        this.canvas.getElement().focus({ preventScroll: true });
+        this.requestUpdate();
+    }
+
     private resetPosition(): void {
         if (!this.canvas || !this.node || this.node.fixed) return;
         annotationHistory.resetChipPosition(this.canvas, this.node);
@@ -121,6 +128,9 @@ export class ChipEditElement extends LitElement {
 
         const { chip, chipScale, transform } = this.node;
         const locked = !!this.node.fixed;
+        const listed = this.node.listed !== false;
+        const canUnlist = this.canvas ? this.canvas.canSetChipListed(this.node, false) : false;
+        const listedDisabled = listed && !canUnlist;
         const rot = transform.rotation;
         const mirrored = transform.flipX;
         const swapped = (rot & 1) === 1;
@@ -184,6 +194,14 @@ export class ChipEditElement extends LitElement {
                     <tristate-checkbox
                         .state=${locked ? "all" : "none"}
                         .onChange=${(state: "none" | "all") => this.toggleFixed(state === "all")}
+                    ></tristate-checkbox>
+                </div>
+                <div class="chipEditRow" title=${listedDisabled ? "At least one chip must remain listed" : "Include this annotation in this chip's list"}>
+                    <span class="chipEditLabel">Listed</span>
+                    <tristate-checkbox
+                        .state=${listed ? "all" : "none"}
+                        .disabled=${listedDisabled}
+                        .onChange=${(state: "none" | "all") => this.toggleListed(state === "all")}
                     ></tristate-checkbox>
                 </div>
             </div>

@@ -26,6 +26,7 @@ export interface ChipTransformSnapshot {
     readonly rotation: QuarterTurn;
     readonly flipX: boolean;
     readonly fixed: boolean;
+    readonly listed: boolean;
 }
 
 /**
@@ -160,6 +161,9 @@ export class BoardScene {
         if (this.activeNode === node) {
             this.activeNode = this.nodes[0] || null;
         }
+        if (this.nodes.length > 0 && !this.nodes.some(n => n.listed)) {
+            this.nodes[0].listed = true;
+        }
         this.viewport.updateBounds(this.nodes);
         return true;
     }
@@ -264,6 +268,21 @@ export class BoardScene {
         return true;
     }
 
+    public canSetChipListed(node: ChipNode, listed: boolean): boolean {
+        if (!node) return false;
+        if (listed) return true;
+        return this.nodes.some(other => other !== node && other.listed);
+    }
+
+    public setChipListed(node: ChipNode, listed: boolean): boolean {
+        if (!node) return false;
+        const next = !!listed;
+        if (node.listed === next) return false;
+        if (!next && !this.canSetChipListed(node, false)) return false;
+        node.listed = next;
+        return true;
+    }
+
     public finishChipDrag(): void {
         this.viewport.updateBounds(this.nodes);
         this.syncMaskFitBounds();
@@ -317,6 +336,10 @@ export class BoardScene {
         node.transform.setScale(snapshot.scale);
         node.transform.setPosition(snapshot.x, snapshot.y);
         node.fixed = !!snapshot.fixed;
+        node.listed = snapshot.listed !== false;
+        if (this.nodes.length > 0 && !this.nodes.some(n => n.listed)) {
+            node.listed = true;
+        }
         this.viewport.updateBounds(this.nodes);
         this.syncMaskFitBounds();
         if (wasFit) {
@@ -406,6 +429,10 @@ export class BoardScene {
                 && chipEntry.x === 0 && chipEntry.y === 0
                 && (targetRotation !== 0 || targetFlipX);
             this.activeNode.fixed = !!(chipEntry && chipEntry.fixed);
+            this.activeNode.listed = chipEntry ? chipEntry.listed !== false : true;
+            if (this.nodes.length > 0 && !this.nodes.some(n => n.listed)) {
+                this.nodes[0].listed = true;
+            }
             this.activeNode.transform.setRotation(targetRotation);
             this.activeNode.transform.setFlipX(targetFlipX);
             if (!hasStoredPos || isLegacyZeroOrigin) {
@@ -427,7 +454,8 @@ export class BoardScene {
     }
 
     public saveActiveData(): AnnotationData {
-        const chips: AnnotationChipInstance[] = this.nodes.map(node => {
+        const hasListed = this.nodes.some(node => node.listed !== false);
+        const chips: AnnotationChipInstance[] = this.nodes.map((node, index) => {
             const instance: AnnotationChipInstance = {
                 chip: node.chip.name,
                 x: node.transform.x === 0 ? 0 : node.transform.x,
@@ -438,6 +466,8 @@ export class BoardScene {
             };
             if (node.transform.flipX) instance.flipX = true;
             if (node.fixed) instance.fixed = true;
+            const effectiveListed = node.listed !== false || (!hasListed && index === 0);
+            if (!effectiveListed) instance.listed = false;
             if (node.masks.length > 0) {
                 instance.masks = node.masks.map(mask => {
                     const entry: AnnotationMask = {

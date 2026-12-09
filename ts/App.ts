@@ -1039,6 +1039,8 @@ class App {
             if (activeNode.transform.rotation !== 0
                 || activeNode.transform.flipX
                 || activeNode.fixed
+                || !activeNode.listed
+                || canvas.getNodes().some(n => !n.listed)
                 || Math.abs(box.x1) > 1e-6
                 || Math.abs(box.y1) > 1e-6) {
                 return true;

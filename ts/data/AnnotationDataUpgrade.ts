@@ -127,6 +127,7 @@ function normalizeChipEntry(entry: unknown): AnnotationChipInstance | null {
     };
     if (flipX) instance.flipX = true;
     if (obj.fixed) instance.fixed = true;
+    if (obj.listed === false) instance.listed = false;
     const masks = normalizeMaskList(obj.masks);
     if (masks) instance.masks = masks;
     if (typeof obj.w === "number" && Number.isFinite(obj.w) && obj.w > 0) instance.w = obj.w;
@@ -191,6 +192,12 @@ function normalizeMaskList(masks: unknown): AnnotationMask[] | undefined {
     return result.length > 0 ? result : undefined;
 }
 
+function ensureAtLeastOneListedChip(chips: AnnotationChipInstance[]): void {
+    if (chips.length > 0 && chips.every(chip => chip.listed === false)) {
+        delete chips[0].listed;
+    }
+}
+
 const upgradeV3ToV4: Upgrade = (data, { chipScale, chipName }) => {
     let chips: AnnotationChipInstance[] = [];
     if (Array.isArray(data.chips)) {
@@ -221,6 +228,7 @@ const upgradeV3ToV4: Upgrade = (data, { chipScale, chipName }) => {
         upgraded.camera = data.camera;
     }
     migrateTopLevelMasks(chips, data.masks, chipScale);
+    ensureAtLeastOneListedChip(chips);
     return upgraded;
 };
 
@@ -275,6 +283,7 @@ export function upgradeAnnotationData(
             if (copy.masks !== undefined) {
                 migrateTopLevelMasks(normalizedChips, copy.masks, context.chipScale);
             }
+            ensureAtLeastOneListedChip(normalizedChips);
         }
         delete copy.masks;
         data = copy;

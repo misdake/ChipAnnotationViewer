@@ -173,7 +173,7 @@ export class PolylineEdit extends LitElement {
         return getUnifiedValue(this.polylines, p => p.style.onScreen);
     }
     private getOnCanvas(): number | undefined {
-        return getUnifiedValue(this.polylines, p => p.style.onCanvas);
+        return getUnifiedValue(this.polylines, p => p.style.onCanvas, (a, b) => Math.abs(a - b) <= 1e-6);
     }
 
     private onStyleCheck = (options: { fill?: boolean; stroke?: boolean; closed?: boolean }) => {

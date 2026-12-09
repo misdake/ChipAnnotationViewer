@@ -94,22 +94,22 @@ export class CameraEditElement extends LitElement {
                 <button
                     class="configButton cameraActionButton"
                     type="button"
-                    title="Set camera frame to current viewport"
+                    title="Set initial view to current viewport"
                     @click=${() => this.setFromCurrentView()}
                 >Use View</button>
                 <button
                     class="configButton cameraActionButton"
                     type="button"
                     ?disabled=${!hasCam}
-                    title="Preview initial camera framing"
+                    title="Preview initial view"
                     @click=${() => this.previewCamera()}
                 >Preview</button>
                 <button
                     class="iconButton deleteIconButton"
                     type="button"
                     ?disabled=${!hasCam}
-                    title="Clear camera frame"
-                    aria-label="Clear camera frame"
+                    title="Clear initial view"
+                    aria-label="Clear initial view"
                     @click=${() => this.clearCamera()}
                 >${deleteIcon}</button>
             </div>
@@ -129,7 +129,7 @@ export class CameraEditElement extends LitElement {
                     </div>
                 </div>
             ` : html`
-                <div class="cameraEmptyHint">Drag on the canvas to draw a camera frame, or click Use View.</div>
+                <div class="cameraEmptyHint">Drag on the canvas to draw an initial view frame, or click Use View.</div>
             `}
         `;
     }

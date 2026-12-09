@@ -1,6 +1,7 @@
 import { customElement, html, LitElement, property } from 'lit-element';
 import { Canvas } from '../Canvas';
 import './ColorAlphaElement';
+import './NumberInputElement';
 import {
     areCanvasViewSettingsEqual,
     BACKGROUND_COLOR_PRESETS,
@@ -13,6 +14,15 @@ import {
     GridStyle,
 } from '../render/CanvasViewSettings';
 import { hexToRgb, rgbToHex } from '../util/Color';
+import {
+    formatCleanNumber,
+    formatUnitLabel,
+    loadPreferredLengthUnit,
+    mmToDisplayUnit,
+    PhysicalLengthUnit,
+    savePreferredLengthUnit,
+    subscribeLengthUnit,
+} from '../util/PhysicalUnit';
 
 const BACKGROUND_RGB_PRESETS = BACKGROUND_COLOR_PRESETS.map(hexToRgb);
 const GRID_RGB_PRESETS = GRID_COLOR_PRESETS.map(hexToRgb);
@@ -35,6 +45,8 @@ export class CanvasViewSettingsElement extends LitElement {
     @property({ type: Boolean })
     private activeChipPhysical: boolean = true;
     private savedFeedbackTimer: number = null;
+    private lengthUnit: PhysicalLengthUnit = loadPreferredLengthUnit();
+    private unsubscribeUnit: (() => void) | null = null;
 
     private readonly onOutsidePointerDown = (event: PointerEvent) => {
         if (!this.open || this.contains(event.target as Node)) return;
@@ -49,11 +61,22 @@ export class CanvasViewSettingsElement extends LitElement {
 
     connectedCallback(): void {
         super.connectedCallback();
+        this.lengthUnit = loadPreferredLengthUnit();
+        this.unsubscribeUnit = subscribeLengthUnit(unit => {
+            if (this.lengthUnit !== unit) {
+                this.lengthUnit = unit;
+                this.requestUpdate();
+            }
+        });
         document.addEventListener('pointerdown', this.onOutsidePointerDown);
         window.addEventListener('keydown', this.onWindowKeyDown);
     }
 
     disconnectedCallback(): void {
+        if (this.unsubscribeUnit) {
+            this.unsubscribeUnit();
+            this.unsubscribeUnit = null;
+        }
         document.removeEventListener('pointerdown', this.onOutsidePointerDown);
         window.removeEventListener('keydown', this.onWindowKeyDown);
         if (this.savedFeedbackTimer !== null) {
@@ -61,6 +84,13 @@ export class CanvasViewSettingsElement extends LitElement {
             this.savedFeedbackTimer = null;
         }
         super.disconnectedCallback();
+    }
+
+    private toggleLengthUnit(): void {
+        const next: PhysicalLengthUnit = this.lengthUnit === 'mm' ? 'um' : 'mm';
+        savePreferredLengthUnit(next);
+        this.lengthUnit = next;
+        this.requestUpdate();
     }
 
     protected firstUpdated(_changedProperties: Map<PropertyKey, unknown>): void {
@@ -233,23 +263,30 @@ export class CanvasViewSettingsElement extends LitElement {
                                                         type="button"
                                                         class="viewSettingsStepChip ${Math.abs(g.fixedSpacingMm - step) < 1e-9 ? 'active' : ''}"
                                                         @click=${() => this.updateGrid({ fixedSpacingMm: step })}
-                                                    >${step}</button>
+                                                    >${formatCleanNumber(mmToDisplayUnit(step, this.lengthUnit), 4)}</button>
                                                 `)}
                                             </div>
                                             <div class="viewSettingsFixedInputRow">
-                                                <input
-                                                    type="number"
-                                                    min="0.001"
-                                                    max="10000"
-                                                    step="any"
-                                                    .value=${String(g.fixedSpacingMm)}
-                                                    aria-label="Grid spacing in millimeters"
-                                                    @change=${(e: Event) => {
-                                                        const v = Number((e.target as HTMLInputElement).value);
+                                                <number-input
+                                                    .value=${g.fixedSpacingMm}
+                                                    .physicalUnit=${this.lengthUnit}
+                                                    .min=${0.001}
+                                                    .max=${10000}
+                                                    .emptyFallback=${'revert'}
+                                                    .compact=${true}
+                                                    .inputWidth=${84}
+                                                    .ariaLabelText=${`Grid spacing in ${formatUnitLabel(this.lengthUnit)}`}
+                                                    .onChange=${(v: number) => {
                                                         if (Number.isFinite(v) && v > 0) this.updateGrid({ fixedSpacingMm: v });
                                                     }}
-                                                />
-                                                <span>mm</span>
+                                                ></number-input>
+                                                <button
+                                                    type="button"
+                                                    class="viewSettingsUnitToggle"
+                                                    title="Click to switch mm / μm (or type e.g. 500um / 0.5mm directly)"
+                                                    aria-label="Toggle grid spacing unit between mm and μm"
+                                                    @click=${() => this.toggleLengthUnit()}
+                                                >${formatUnitLabel(this.lengthUnit)}</button>
                                             </div>
                                         </div>
                                     ` : html``}

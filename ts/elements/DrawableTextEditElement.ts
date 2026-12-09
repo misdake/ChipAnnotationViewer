@@ -69,7 +69,7 @@ export class TextEdit extends LitElement {
         return getUnifiedValue(this.texts, t => t.onScreen);
     }
     private getOnCanvas(): number | undefined {
-        return getUnifiedValue(this.texts, t => t.onCanvas);
+        return getUnifiedValue(this.texts, t => t.onCanvas, (a, b) => Math.abs(a - b) <= 1e-6);
     }
 
     //the link markup (@chip[...] / @annotation[...](id) / @comment[...](id)) lives in the text but is never shown in the text box

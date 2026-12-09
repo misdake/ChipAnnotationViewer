@@ -53,7 +53,7 @@ const CAMERA_RECT_STYLE: EditableRectStyle = {
     fillColor: "rgba(245, 158, 11, 0.07)",
     handleFillColor: "rgba(245, 158, 11, 1)",
     handleStrokeColor: "rgba(15, 23, 42, 0.95)",
-    label: "Camera",
+    label: "Initial View",
 };
 
 let canvas = new Canvas(document.getElementById("container"), 'canvas2d', {
@@ -525,7 +525,7 @@ document.getElementById("buttonCreatePolyline").onclick = () => {
     if (!prepareCreateTool("buttonCreatePolyline", SelectType.POLYLINE_CREATE)) return;
     polylineCreateMode = "polyline";
     let polyline = new DrawablePolyline(new DrawablePolylinePack(
-        [], true, new Size(2),
+        [], true, new Size(0, 0.02),
         true, packRgba(255, 255, 255, 64),
         true, packRgba(255, 255, 255, 191),
     ));
@@ -538,7 +538,7 @@ document.getElementById("buttonCreateRect").onclick = () => {
     if (!prepareCreateTool("buttonCreateRect", SelectType.POLYLINE_CREATE)) return;
     polylineCreateMode = "rect";
     let polyline = new DrawablePolyline(new DrawablePolylinePack(
-        [], true, new Size(2),
+        [], true, new Size(0, 0.02),
         true, packRgba(255, 255, 255, 64),
         true, packRgba(255, 255, 255, 191),
     ));
@@ -552,7 +552,7 @@ document.getElementById("buttonCreateText").onclick = () => {
     if (!prepareCreateTool("buttonCreateText", SelectType.TEXT_CREATE)) return;
     let text = new DrawableText(new DrawableTextPack(
         "text",
-        packRgba(255, 255, 255, 255), new Size(20),
+        packRgba(255, 255, 255, 255), new Size(0, 0.5),
         0, 0, false
     ));
     canvas.env.addText(text);

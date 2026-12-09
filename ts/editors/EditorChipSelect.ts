@@ -44,7 +44,7 @@ export class EditorChipSelect extends Editor {
     public usages(): Usage[] {
         return [
             Editor.usage("left click a chip to select, drag to move (when unlocked)", UsageType.MOUSE),
-            Editor.usage("click or drag the camera border (or press 3) to edit camera frame", UsageType.MOUSE),
+            Editor.usage("click or drag the initial view border (or press 3) to edit initial view", UsageType.MOUSE),
             Editor.usage("WSAD / arrows to move selected chip", UsageType.KEYBOARD),
             Editor.usage("drag the right button to pan", UsageType.MOUSE),
             Editor.usage("right click to clear the selection", UsageType.MOUSE),
@@ -69,14 +69,14 @@ export class EditorChipSelect extends Editor {
         const borderRadius = proj.sizeToLocal(Renderer.cssPx(EditorChipSelect.CAMERA_BORDER_HIT_PX));
         if (hitTestRectBorder(camera, worldPos.x, worldPos.y, borderRadius)) return true;
 
-        // Also allow clicking the top-left "Camera" pill area
+        // Also allow clicking the top-left "Initial View" pill area
         const p1 = proj.toScreen(camera.x1, camera.y1);
         const p2 = proj.toScreen(camera.x2, camera.y2);
         const minX = Math.min(p1.x, p2.x);
         const minY = Math.min(p1.y, p2.y);
         const labelCenterY = minY >= Renderer.cssPx(18) ? minY - Renderer.cssPx(9) : minY + Renderer.cssPx(11);
         return screenX >= minX
-            && screenX <= minX + Renderer.cssPx(64)
+            && screenX <= minX + Renderer.cssPx(84)
             && Math.abs(screenY - labelCenterY) <= Renderer.cssPx(14);
     }
 
@@ -371,7 +371,7 @@ export class EditorChipSelect extends Editor {
             const labelSize = Renderer.cssPx(11);
             const labelY = minY >= Renderer.cssPx(18) ? minY - Renderer.cssPx(9) : minY + Renderer.cssPx(11);
             renderer.setColor("rgba(245, 158, 11, 0.95)");
-            renderer.drawText("Camera", labelSize, minX + Renderer.cssPx(4), labelY, "left", "middle", 1);
+            renderer.drawText("Initial View", labelSize, minX + Renderer.cssPx(4), labelY, "left", "middle", 1);
         }
     }
 }

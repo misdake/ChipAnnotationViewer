@@ -3749,9 +3749,28 @@ body.comments-panel-visible #toast {
     font-size: 12px;
 }
 
-.viewSettingsFixedInputRow span {
+.viewSettingsFixedInputRow span,
+.viewSettingsUnitToggle {
     font-size: 11px;
     color: var(--ink-muted);
+}
+
+.viewSettingsUnitToggle {
+    padding: 2px 6px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--panel-2);
+    font: inherit;
+    font-size: 11px;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.viewSettingsUnitToggle:hover {
+    border-color: var(--accent-color);
+    background: rgba(34, 211, 238, .14);
+    color: var(--ink);
 }
 
 .viewSettingsHint {

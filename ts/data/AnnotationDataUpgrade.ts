@@ -3,6 +3,7 @@ import { ANNOTATION_DATA_VERSION } from "./AnnotationVersion";
 import type { ChipScale } from "../scene/ChipScale";
 import { ChipTransform, QuarterTurn } from "../scene/ChipTransform";
 import { AABB } from "../util/AABB";
+import { roundSignificant } from "../util/PhysicalUnit";
 
 type JsonObject = { [key: string]: any };
 
@@ -87,7 +88,7 @@ const upgradeV2ToV3: Upgrade = (data, { chipScale }) => {
             })),
             lineWidth: {
                 onScreen: polyline.lineWidth ? polyline.lineWidth.onScreen || 0 : 0,
-                onCanvas: polyline.lineWidth ? (polyline.lineWidth.onCanvas || 0) * scale : 0,
+                onCanvas: polyline.lineWidth ? roundSignificant((polyline.lineWidth.onCanvas || 0) * scale, 4) : 0,
             },
         })),
         texts: (data.texts || []).map((text: JsonObject) => ({
@@ -96,7 +97,7 @@ const upgradeV2ToV3: Upgrade = (data, { chipScale }) => {
             y: (text.y || 0) * scale,
             fontSize: {
                 onScreen: text.fontSize ? text.fontSize.onScreen || 0 : 0,
-                onCanvas: text.fontSize ? (text.fontSize.onCanvas || 0) * scale : 0,
+                onCanvas: text.fontSize ? roundSignificant((text.fontSize.onCanvas || 0) * scale, 4) : 0,
             },
         })),
     };

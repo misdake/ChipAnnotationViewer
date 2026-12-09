@@ -254,3 +254,42 @@ test('snapNearPowerOfTwo snaps near-exact scales and prevents half-integer tile 
         assert.equal(out[i + 1] - out[i], 512);
     }
 });
+
+test('upgradeAnnotationData rounds upgraded lineWidth and fontSize onCanvas to 4 significant digits while keeping full point precision', () => {
+    const scale = computeChipScale({
+        width: 19200,
+        height: 14000,
+        widthMillimeter: 23.7,
+        heightMillimeter: 17.3,
+    });
+    const rawLineWidth = 3 * scale.mmPerPixel;
+    const rawFontSize = 17 * scale.mmPerPixel;
+    const rawPtX = 1234 * scale.mmPerPixel;
+    assert.ok(String(rawLineWidth).length > 10);
+
+    const upgraded = upgradeAnnotationData({
+        version: 2,
+        polylines: [{
+            points: [{ x: 1234, y: 567 }],
+            closed: false,
+            lineWidth: { onScreen: 2, onCanvas: 3 },
+            fill: false,
+            fillColor: 0,
+            stroke: true,
+            strokeColor: 0xffffffff,
+        }],
+        texts: [{
+            text: 'CPU',
+            color: 0xffffffff,
+            fontSize: { onScreen: 0, onCanvas: 17 },
+            x: 1234,
+            y: 567,
+            multiline: false,
+        }],
+    }, { chipScale: scale, chipName: 'TestDie' });
+
+    assert.equal(upgraded.polylines[0].lineWidth.onCanvas, Number(rawLineWidth.toPrecision(4)));
+    assert.equal(upgraded.texts[0].fontSize.onCanvas, Number(rawFontSize.toPrecision(4)));
+    assert.equal(upgraded.polylines[0].points[0].x, rawPtX);
+    assert.equal(upgraded.texts[0].x, rawPtX);
+});

@@ -2,6 +2,7 @@ import { customElement, html, LitElement, property } from 'lit-element';
 import { Canvas } from '../Canvas';
 import { Renderer } from '../Renderer';
 import { BoardViewport } from '../scene/BoardViewport';
+import { createScaleHelper } from '../scene/ScaleHelper';
 import { computeScaleBar } from '../render/CanvasViewSettings';
 
 @customElement('scale-bar-element')
@@ -29,8 +30,8 @@ export class ScaleBarElement extends LitElement {
     public refreshState(): void {
         if (!this.canvas || !this.viewport) return;
         const settings = this.canvas.getViewSettings();
-        const activeNode = this.canvas.getActiveNode();
-        if (!settings.scaleBar.enabled || !activeNode || !activeNode.chipScale.isPhysical) {
+        const nodes = this.canvas.getNodes();
+        if (!settings.scaleBar.enabled || nodes.length === 0 || !createScaleHelper(nodes).hasPhysicalScale()) {
             if (this.visible) {
                 this.visible = false;
                 this.label = '';

@@ -14,6 +14,7 @@ import {
     GridStyle,
 } from '../render/CanvasViewSettings';
 import { hexToRgb, rgbToHex } from '../util/Color';
+import { createScaleHelper } from '../scene/ScaleHelper';
 import {
     formatCleanNumber,
     formatUnitLabel,
@@ -105,9 +106,9 @@ export class CanvasViewSettingsElement extends LitElement {
 
     private syncChipPhysicalState(): void {
         if (!this.canvas) return;
-        const node = this.canvas.getActiveNode();
-        const nextHasChip = !!node;
-        const nextPhysical = node ? node.chipScale.isPhysical : true;
+        const nodes = this.canvas.getNodes();
+        const nextHasChip = nodes.length > 0;
+        const nextPhysical = nodes.length === 0 ? true : createScaleHelper(nodes).hasPhysicalScale();
         if (this.hasActiveChip !== nextHasChip) this.hasActiveChip = nextHasChip;
         if (this.activeChipPhysical !== nextPhysical) this.activeChipPhysical = nextPhysical;
     }

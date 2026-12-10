@@ -4,6 +4,7 @@ import { EditorName } from "./Editors";
 import { Canvas } from "../Canvas";
 import { Env } from "../Env";
 import { BoardViewport } from "../scene/BoardViewport";
+import { createScaleHelper } from "../scene/ScaleHelper";
 import { AABB } from "../util/AABB";
 import { Renderer } from "../Renderer";
 
@@ -47,9 +48,10 @@ export class EditorCameraControl extends Editor {
             private lastPinchCenterX = 0;
             private lastPinchCenterY = 0;
             onwheel(event: WheelIn): boolean {
-                let viewport = self.viewport;
-                let ratio = Math.pow(BoardViewport.ZOOM_STEP, -event.deltaY / 100);
-                viewport.changeScaleAroundScreenPoint(ratio, event.offsetX, event.offsetY);
+                const viewport = self.viewport;
+                const helper = createScaleHelper(self.canvas.getNodes());
+                const targetScale = helper.getWheelTargetScale(viewport.getScale(), event, BoardViewport.ZOOM_STEP);
+                viewport.setScaleAroundScreenPoint(targetScale, event.offsetX, event.offsetY);
                 self.canvas.requestRender();
                 return true;
             }

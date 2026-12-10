@@ -17,6 +17,7 @@ export class WheelIn {
     offsetY: number;
     deltaX: number;
     deltaY: number;
+    deltaMode?: number;
     movementX: number;
     movementY: number;
 

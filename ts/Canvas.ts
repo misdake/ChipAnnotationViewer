@@ -273,6 +273,7 @@ export class Canvas {
                 shiftKey: event.shiftKey,
                 deltaX: event.deltaX,
                 deltaY: event.deltaY,
+                deltaMode: event.deltaMode,
             }
         };
 

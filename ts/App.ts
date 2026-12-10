@@ -19,7 +19,6 @@ import {Selection, SelectType} from "./scene/Selection";
 import {createMaskPolyline, DrawablePolyline, DrawablePolylinePack, Point} from "./editable/DrawablePolyline";
 import {DrawableText, DrawableTextPack} from "./editable/DrawableText";
 import {EditorName, Editors} from "./editors/Editors";
-import {Size} from "./util/Size";
 import {Drawable} from "./editable/Drawable";
 import {EditablePick} from "./editable/Editable";
 import {EditorCameraControl} from "./editors/EditorCameraControl";
@@ -527,7 +526,7 @@ document.getElementById("buttonCreatePolyline").onclick = () => {
     if (!prepareCreateTool("buttonCreatePolyline", SelectType.POLYLINE_CREATE)) return;
     polylineCreateMode = "polyline";
     let polyline = new DrawablePolyline(new DrawablePolylinePack(
-        [], true, new Size(0, 0.02),
+        [], true, 2,
         true, packRgba(255, 255, 255, 64),
         true, packRgba(255, 255, 255, 191),
     ));
@@ -540,7 +539,7 @@ document.getElementById("buttonCreateRect").onclick = () => {
     if (!prepareCreateTool("buttonCreateRect", SelectType.POLYLINE_CREATE)) return;
     polylineCreateMode = "rect";
     let polyline = new DrawablePolyline(new DrawablePolylinePack(
-        [], true, new Size(0, 0.02),
+        [], true, 2,
         true, packRgba(255, 255, 255, 64),
         true, packRgba(255, 255, 255, 191),
     ));
@@ -554,7 +553,7 @@ document.getElementById("buttonCreateText").onclick = () => {
     if (!prepareCreateTool("buttonCreateText", SelectType.TEXT_CREATE)) return;
     let text = new DrawableText(new DrawableTextPack(
         "text",
-        packRgba(255, 255, 255, 255), new Size(0, 0.5),
+        packRgba(255, 255, 255, 255), 0.5,
         0, 0, false
     ));
     canvas.env.addText(text);

@@ -11,16 +11,16 @@ import "./NumberInputElement";
 @customElement("size-input")
 export class SizeInputElement extends LitElement {
     @property()
-    screen: number | undefined;
+    value: number | undefined;
 
     @property()
-    image: number | undefined;
+    label: string = "";
 
     @property()
-    setScreen: (value: number) => void;
+    mode: 'physical' | 'px' = 'physical';
 
     @property()
-    setImage: (value: number) => void;
+    onChange: (value: number) => void;
 
     private unit: PhysicalLengthUnit = loadPreferredLengthUnit();
     private unsubscribeUnit: (() => void) | null = null;
@@ -60,7 +60,7 @@ export class SizeInputElement extends LitElement {
             display: flex;
             align-items: center;
             flex-wrap: nowrap;
-            gap: 4px;
+            gap: 6px;
             margin: 6px 0 0 0;
         }
 
@@ -70,16 +70,8 @@ export class SizeInputElement extends LitElement {
             white-space: nowrap;
         }
 
-        .separator {
-            width: 1px;
-            height: 18px;
-            margin: 0 1px;
-            background: #475569;
-            flex: 0 0 auto;
-        }
-
         .unitToggleButton {
-            padding: 2px 5px;
+            padding: 2px 6px;
             border: 1px solid #334155;
             border-radius: 4px;
             background: #1e293b;
@@ -105,38 +97,45 @@ export class SizeInputElement extends LitElement {
     `;
 
     render() {
+        if (this.mode === 'px') {
+            const ariaLabel = this.label ? `${this.label} in pixels` : 'Size in pixels';
+            return html`
+                <div class="sizeRow">
+                    ${this.label ? html`<label>${this.label}</label>` : html``}
+                    <number-input
+                        .value=${this.value}
+                        .min=${0}
+                        .stepUnit=${'px'}
+                        .compact=${true}
+                        .inputWidth=${64}
+                        .emptyFallback=${'min'}
+                        .ariaLabelText=${ariaLabel}
+                        .onChange=${(value: number) => this.onChange?.(value)}
+                    ></number-input>
+                    <label>px</label>
+                </div>
+            `;
+        }
         const unitLabel = formatUnitLabel(this.unit);
+        const ariaLabel = this.label ? `${this.label} in ${unitLabel}` : `Size in ${unitLabel}`;
         return html`
             <div class="sizeRow">
-                <label>Screen</label>
+                ${this.label ? html`<label>${this.label}</label>` : html``}
                 <number-input
-                    .value=${this.screen}
-                    .min=${0}
-                    .stepUnit=${'px'}
-                    .compact=${true}
-                    .inputWidth=${46}
-                    .emptyFallback=${'min'}
-                    .ariaLabelText=${'Screen size in pixels'}
-                    .onChange=${(value: number) => this.setScreen(value)}
-                ></number-input>
-                <label>px</label>
-                <span class="separator"></span>
-                <label>Canvas</label>
-                <number-input
-                    .value=${this.image}
+                    .value=${this.value}
                     .min=${0}
                     .physicalUnit=${this.unit}
                     .compact=${true}
-                    .inputWidth=${60}
+                    .inputWidth=${76}
                     .emptyFallback=${'min'}
-                    .ariaLabelText=${`Canvas size in ${unitLabel}`}
-                    .onChange=${(value: number) => this.setImage(value)}
+                    .ariaLabelText=${ariaLabel}
+                    .onChange=${(value: number) => this.onChange?.(value)}
                 ></number-input>
                 <button
                     class="unitToggleButton"
                     type="button"
                     title="Click to switch mm / μm (or type e.g. 50um / 0.5mm directly)"
-                    aria-label="Toggle canvas size unit between mm and μm"
+                    aria-label="Toggle size unit between mm and μm"
                     @click=${this.toggleUnit}
                 >${unitLabel}</button>
             </div>

@@ -47,3 +47,9 @@ export function needsStrokeRebuild(
     if (builtWidth <= 0 || nextWidth <= 0) return true;
     return Math.abs(nextWidth - builtWidth) / Math.max(1e-6, builtWidth) > tolerance;
 }
+
+export function computeTextStrokeWidth(fontSizePx: number, dpr: number = 1): number {
+    if (!Number.isFinite(fontSizePx) || fontSizePx <= 0) return 0;
+    const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+    return Math.min(2.2 * safeDpr, fontSizePx * 0.10);
+}

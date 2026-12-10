@@ -2,7 +2,6 @@ import {Drawable} from "./Drawable";
 import {Canvas} from "../Canvas";
 import {Renderer, RenderOptions} from "../Renderer";
 import {Projection2D} from "../scene/Projection2D";
-import {Size} from "../util/Size";
 import {packRgba, Rgba, rgbaToCss, withAlpha, withRgb} from "../util/Color";
 import {AABB} from "../util/AABB";
 import {html, TemplateResult} from "lit-html";
@@ -34,8 +33,21 @@ class PointSegmentResult {
     distance: number;
 }
 
+function coerceScreenLineWidth(value: unknown): number {
+    if (typeof value === "number" && Number.isFinite(value)) {
+        return Math.max(0, value);
+    }
+    if (value && typeof value === "object") {
+        const raw = (value as { onScreen?: unknown }).onScreen;
+        if (typeof raw === "number" && Number.isFinite(raw)) {
+            return Math.max(0, raw);
+        }
+    }
+    return 0;
+}
+
 export class DrawablePolylinePack implements PrimitivePack {
-    public constructor(points: Point[], closed: boolean, lineWidth: Size,
+    public constructor(points: Point[], closed: boolean, lineWidth: number,
                        fill: boolean, fillColor: Rgba,
                        stroke: boolean, strokeColor: Rgba) {
         this.points = points;
@@ -51,7 +63,7 @@ export class DrawablePolylinePack implements PrimitivePack {
 
     points: Point[];
     closed: boolean;
-    lineWidth: Size;
+    lineWidth: number;
 
     fill: boolean;
     fillColor: Rgba;
@@ -422,7 +434,7 @@ export class DrawablePolylineCalculator {
 export class DrawablePolylineStyle {
     public constructor(pack: DrawablePolylinePack) {
         this._closed = pack.closed;
-        this._lineWidth = new Size(pack.lineWidth.onScreen, pack.lineWidth.onCanvas);
+        this._lineWidth = coerceScreenLineWidth(pack.lineWidth);
 
         this._fill = pack.fill;
         this._fillColor = pack.fillColor;
@@ -434,7 +446,7 @@ export class DrawablePolylineStyle {
         this.normalizeRenderableState();
     }
     protected _closed: boolean;
-    protected _lineWidth: Size;
+    protected _lineWidth: number;
 
     protected _fill: boolean;
     protected _fillColor: Rgba;
@@ -447,7 +459,7 @@ export class DrawablePolylineStyle {
     get closed(): boolean {
         return this._closed;
     }
-    get lineWidth(): Size {
+    get lineWidth(): number {
         return this._lineWidth;
     }
 
@@ -471,18 +483,11 @@ export class DrawablePolylineStyle {
         return this._strokeString;
     }
 
-    get onScreen(): number {
-        return this._lineWidth.onScreen;
-    }
-    get onCanvas(): number {
-        return this._lineWidth.onCanvas;
-    }
-
     public pack(): DrawablePolylinePack {
         return new DrawablePolylinePack(
             null,
             this._closed,
-            this._lineWidth.clone(),
+            this._lineWidth,
 
             this._fill,
             this._fillColor,
@@ -494,7 +499,7 @@ export class DrawablePolylineStyle {
 
     public applyPack(pack: DrawablePolylinePack): void {
         this._closed = pack.closed;
-        this._lineWidth = new Size(pack.lineWidth.onScreen, pack.lineWidth.onCanvas);
+        this._lineWidth = coerceScreenLineWidth(pack.lineWidth);
 
         this._fill = pack.fill;
         this._fillColor = pack.fillColor;
@@ -518,11 +523,8 @@ export class DrawablePolylineStyle {
         if (!value && !this._fill) this._fill = true;
     }
 
-    set onScreen(onScreen: number) {
-        this._lineWidth.onScreen = onScreen;
-    }
-    set onCanvas(onCanvas: number) {
-        this._lineWidth.onCanvas = onCanvas;
+    set lineWidth(value: number) {
+        this._lineWidth = coerceScreenLineWidth(value);
     }
 
     public setFillColor(rgb?: number, alpha?: number) {
@@ -712,7 +714,7 @@ export function createMaskPolyline(
     const polyline = new DrawablePolyline(new DrawablePolylinePack(
         points,
         true,
-        new Size(2),
+        2,
         true,
         MASK_FILL,
         true,

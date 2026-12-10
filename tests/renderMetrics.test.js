@@ -8,6 +8,7 @@ const {
     selectTextFontBucket,
     quantizeStrokeAlpha,
     needsStrokeRebuild,
+    computeTextStrokeWidth,
 } = require('../.test-dist/render/RenderMetrics.js');
 
 test('quantizeFontSize clamps minimum size and assigns power-of-2 buckets starting at 16px', () => {
@@ -59,4 +60,19 @@ test('quarterTurnToRadians and splitTextLines normalize inputs consistently', ()
     assert.equal(quarterTurnToRadians(2), Math.PI);
     assert.equal(quarterTurnToRadians(-1), -Math.PI / 2);
     assert.deepEqual(splitTextLines('A^^B\r\nC\nD'), ['A', 'B', 'C', 'D']);
+});
+
+test('computeTextStrokeWidth keeps CSS stroke width identical across DPR values and tapers for small fonts', () => {
+    assert.equal(computeTextStrokeWidth(0, 1), 0);
+    assert.equal(computeTextStrokeWidth(-4, 2), 0);
+    for (const cssFontSize of [6, 12, 16, 24, 64]) {
+        const expectedCssStroke = Math.min(2.2, cssFontSize * 0.10);
+        for (const dpr of [1, 1.5, 2]) {
+            const devStroke = computeTextStrokeWidth(cssFontSize * dpr, dpr);
+            assert.ok(
+                Math.abs(devStroke / dpr - expectedCssStroke) < 1e-9,
+                `font=${cssFontSize}px dpr=${dpr}: got ${devStroke / dpr}, expected ${expectedCssStroke}`,
+            );
+        }
+    }
 });

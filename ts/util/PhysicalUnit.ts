@@ -180,3 +180,16 @@ export function computeAdaptiveStep(
     const fixed = Number(rawNext.toFixed(decimals));
     return Object.is(fixed, -0) ? 0 : fixed;
 }
+
+export function coercePhysicalSize(value: unknown): number {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+        return Math.max(0, value);
+    }
+    if (value && typeof value === 'object') {
+        const raw = (value as { onCanvas?: unknown }).onCanvas;
+        if (typeof raw === 'number' && Number.isFinite(raw)) {
+            return Math.max(0, raw);
+        }
+    }
+    return 0;
+}

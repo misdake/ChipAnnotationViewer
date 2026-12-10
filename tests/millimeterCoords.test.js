@@ -79,12 +79,12 @@ test('upgradeAnnotationData upgrades v1, v2, and v3 annotations to v4 with chips
         h: scale.heightMm,
     }]);
     assert.deepEqual(upgraded.polylines[0].points, [{ x: 1, y: 2 }, { x: 5, y: 2 }]);
-    assert.equal(upgraded.polylines[0].lineWidth.onScreen, 2);
-    assert.ok(Math.abs(upgraded.polylines[0].lineWidth.onCanvas - 0.04) < 1e-12);
+    // 20x10mm chip fitted into 1600x900 gives refPxPerMm = min(1600/20, 900/10) = 80
+    // lineWidth (px): 2 + 0.04*80 = 5.2 px; fontSize (mm): 10*0.01 + 14/80 = 0.275 mm
+    assert.equal(upgraded.polylines[0].lineWidth, 5.2);
     assert.equal(upgraded.texts[0].x, 3);
     assert.equal(upgraded.texts[0].y, 4);
-    assert.equal(upgraded.texts[0].fontSize.onScreen, 14);
-    assert.ok(Math.abs(upgraded.texts[0].fontSize.onCanvas - 0.1) < 1e-12);
+    assert.equal(upgraded.texts[0].fontSize, 0.275);
 
     // v3 -> v4 preserves camera, consumes v3 w/h into chips[0], and drops top-level w/h
     const v3Upgraded = upgradeAnnotationData({
@@ -107,6 +107,35 @@ test('upgradeAnnotationData upgrades v1, v2, and v3 annotations to v4 with chips
 
     // Upgrading v2 without chipScale fails explicitly
     assert.throws(() => upgradeAnnotationData({ version: 2, polylines: [], texts: [] }), /chipScale/);
+
+    // Early v4 payload with camera + legacy { onScreen, onCanvas } converts using camera fitted to 1600x900
+    const earlyV4 = upgradeAnnotationData({
+        version: 4,
+        chips: [{ chip: 'Fiji', x: 0, y: 0, rotation: 0, w: 26.5, h: 22.5 }],
+        camera: { x1: 6, y1: 3, x2: 14, y2: 12 }, // 8x9 mm -> refPxPerMm = min(1600/8, 900/9) = 100
+        polylines: [{
+            points: [{ x: 7, y: 4 }, { x: 9, y: 4 }],
+            closed: false,
+            lineWidth: { onScreen: 4, onCanvas: 0 },
+            fill: false,
+            fillColor: 0,
+            stroke: true,
+            strokeColor: 0xffffffff,
+        }],
+        texts: [{
+            text: 'CU',
+            color: 0xffffffff,
+            fontSize: { onScreen: 10, onCanvas: 0.6 },
+            x: 8,
+            y: 5,
+            multiline: false,
+        }],
+    });
+    assert.equal(earlyV4.polylines[0].lineWidth, 4);
+    assert.equal(earlyV4.texts[0].fontSize, 0.7);
+    const earlyV4Repeat = upgradeAnnotationData(earlyV4);
+    assert.equal(earlyV4Repeat.polylines[0].lineWidth, 4);
+    assert.equal(earlyV4Repeat.texts[0].fontSize, 0.7);
 
     // v3 -> v4 preserves flipX and normalizes flipY into canonical (rotation, flipX), plus fixed lock
     const mirroredUpgrade = upgradeAnnotationData({
@@ -254,14 +283,15 @@ test('snapNearPowerOfTwo snaps near-exact scales and prevents half-integer tile 
     }
 });
 
-test('upgradeAnnotationData rounds upgraded lineWidth and fontSize onCanvas to 4 significant digits while keeping full point precision', () => {
+test('upgradeAnnotationData converts upgraded lineWidth and fontSize to 4 significant digits while keeping full point precision', () => {
     const scale = computeChipScale({
         width: 19200,
         height: 14000,
         widthMillimeter: 23.7,
         heightMillimeter: 17.3,
     });
-    const rawLineWidth = 3 * scale.mmPerPixel;
+    const refPxPerMm = Math.min(1600 / scale.widthMm, 900 / scale.heightMm);
+    const rawLineWidth = 2 + 3 * scale.mmPerPixel * refPxPerMm;
     const rawFontSize = 17 * scale.mmPerPixel;
     const rawPtX = 1234 * scale.mmPerPixel;
     assert.ok(String(rawLineWidth).length > 10);
@@ -287,8 +317,8 @@ test('upgradeAnnotationData rounds upgraded lineWidth and fontSize onCanvas to 4
         }],
     }, { chipScale: scale, chipName: 'TestDie' });
 
-    assert.equal(upgraded.polylines[0].lineWidth.onCanvas, Number(rawLineWidth.toPrecision(4)));
-    assert.equal(upgraded.texts[0].fontSize.onCanvas, Number(rawFontSize.toPrecision(4)));
+    assert.equal(upgraded.polylines[0].lineWidth, Number(rawLineWidth.toPrecision(4)));
+    assert.equal(upgraded.texts[0].fontSize, Number(rawFontSize.toPrecision(4)));
     assert.equal(upgraded.polylines[0].points[0].x, rawPtX);
     assert.equal(upgraded.texts[0].x, rawPtX);
 });

@@ -2,8 +2,8 @@ import { Drawable } from "./Drawable";
 import { Canvas } from "../Canvas";
 import { Renderer, RenderOptions } from "../Renderer";
 import { Projection2D } from "../scene/Projection2D";
-import { Size } from "../util/Size";
 import { alphaOf, Rgba, rgbaToCss, rgbOf, withAlpha, withRgb } from "../util/Color";
+import { coercePhysicalSize } from "../util/PhysicalUnit";
 import { AABB } from "../util/AABB";
 import { html, TemplateResult } from "lit-html";
 import { Primitive, PrimitivePack } from "./Primitive";
@@ -19,7 +19,7 @@ export interface DrawableTextRenderState {
 }
 
 export class DrawableTextPack implements PrimitivePack {
-    public constructor(text: string, color: Rgba, fontSize: Size, x: number, y: number, multiline: boolean = false) {
+    public constructor(text: string, color: Rgba, fontSize: number, x: number, y: number, multiline: boolean = false) {
         this.text = text;
         this.color = color;
         this.fontSize = fontSize;
@@ -29,7 +29,7 @@ export class DrawableTextPack implements PrimitivePack {
     }
     text: string = "";
     color: Rgba;
-    fontSize: Size;
+    fontSize: number;
     x: number;
     y: number;
     multiline: boolean;
@@ -51,7 +51,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
 
     public color: Rgba;
     public colorString: string;
-    protected readonly fontSize: Size;
+    protected _fontSize: number;
     public readonly historyId: number;
 
     public constructor(pack: DrawableTextPack, historyId: number = createHistoryId()) {
@@ -59,7 +59,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this.historyId = historyId;
         this.color = pack.color;
         this.colorString = rgbaToCss(this.color);
-        this.fontSize = new Size(pack.fontSize.onScreen, pack.fontSize.onCanvas);
+        this._fontSize = coercePhysicalSize(pack.fontSize);
         this._x = pack.x;
         this._y = pack.y;
         this._multiline = !!pack.multiline;
@@ -82,6 +82,9 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
 
     get text(): string {
         return this._sourceText;
+    }
+    get displayText(): string {
+        return this.renderText;
     }
     get link(): string {
         return this._link;
@@ -109,18 +112,11 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         return this._canvasAABB;
     }
 
-    get onScreen(): number {
-        return this.fontSize.onScreen;
+    get fontSize(): number {
+        return this._fontSize;
     }
-    get onCanvas(): number {
-        return this.fontSize.onCanvas;
-    }
-    set onScreen(onScreen: number) {
-        this.fontSize.onScreen = onScreen;
-        this.invalidate();
-    }
-    set onCanvas(onCanvas: number) {
-        this.fontSize.onCanvas = onCanvas;
+    set fontSize(value: number) {
+        this._fontSize = coercePhysicalSize(value);
         this.invalidate();
     }
 
@@ -208,7 +204,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         return new DrawableTextPack(
             this._sourceText,
             this.color,
-            this.fontSize.clone(),
+            this._fontSize,
             this._x + offsetX,
             this._y + offsetY,
             this._multiline,
@@ -225,7 +221,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         return new DrawableTextPack(
             this._sourceText,
             this.color,
-            this.fontSize.clone(),
+            this._fontSize,
             this._x,
             this._y,
             this._multiline,
@@ -235,8 +231,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
     public applyPack(pack: DrawableTextPack): void {
         this.color = pack.color;
         this.colorString = rgbaToCss(this.color);
-        this.fontSize.onScreen = pack.fontSize.onScreen;
-        this.fontSize.onCanvas = pack.fontSize.onCanvas;
+        this._fontSize = coercePhysicalSize(pack.fontSize);
         this._x = pack.x;
         this._y = pack.y;
         this._multiline = !!pack.multiline;
@@ -286,7 +281,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
             if (!renderer) return;
             this.sizeValid = true;
 
-            let { width, totalHeight, fontSize } = renderer.measureText(projection, this.renderText, this.fontSize);
+            let { width, totalHeight, fontSize } = renderer.measureText(projection, this.renderText, this._fontSize);
             let ratio = projection.sizeToLocal(1);
             this.canvasScale = projection.getScale();
             this.canvasDpr = dpr;

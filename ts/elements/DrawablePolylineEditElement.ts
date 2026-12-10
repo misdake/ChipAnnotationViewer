@@ -169,11 +169,8 @@ export class PolylineEdit extends LitElement {
     private getFillAlpha(): number | undefined {
         return getUnifiedValue(this.polylines, p => alphaOf(p.style.fillColor));
     }
-    private getOnScreen(): number | undefined {
-        return getUnifiedValue(this.polylines, p => p.style.onScreen);
-    }
-    private getOnCanvas(): number | undefined {
-        return getUnifiedValue(this.polylines, p => p.style.onCanvas, (a, b) => Math.abs(a - b) <= 1e-6);
+    private getLineWidth(): number | undefined {
+        return getUnifiedValue(this.polylines, p => p.style.lineWidth, (a, b) => Math.abs(a - b) <= 1e-6);
     }
 
     private onStyleCheck = (options: { fill?: boolean; stroke?: boolean; closed?: boolean }) => {
@@ -188,11 +185,10 @@ export class PolylineEdit extends LitElement {
         });
         this.requestUpdate();
     };
-    private onSizeInput = (options: { screen?: number; canvas?: number }) => {
+    private onLineWidthInput = (value: number) => {
         annotationHistory.mutateDrawables(this.canvas, this.polylines, "polyline.size", (items) => {
             for (const polyline of items as DrawablePolyline[]) {
-                if (options.screen !== undefined) polyline.style.onScreen = options.screen;
-                if (options.canvas !== undefined) polyline.style.onCanvas = options.canvas;
+                polyline.style.lineWidth = value;
             }
         }, annotationHistory.mergeKey("polyline.size", this.polylines));
         this.requestUpdate();
@@ -281,10 +277,10 @@ export class PolylineEdit extends LitElement {
             }}
                 ></coloralpha-element>
                 <size-input
-                    .screen=${this.getOnScreen()}
-                    .image=${this.getOnCanvas()}
-                    .setScreen=${(value: number) => this.onSizeInput({ screen: value })}
-                    .setImage=${(value: number) => this.onSizeInput({ canvas: value })}
+                    .mode=${"px"}
+                    .label=${"Width"}
+                    .value=${this.getLineWidth()}
+                    .onChange=${this.onLineWidthInput}
                 ></size-input>
             </div>
             <div class="editorConfigSection${fillVisible ? "" : " collapsed"}${this.fillChangedByUser ? "" : " noAnimation"}">

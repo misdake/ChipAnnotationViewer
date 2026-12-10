@@ -10,7 +10,6 @@ import { ChipNodeSnapshot, ChipTransformSnapshot } from "../scene/BoardScene";
 import { ChipNode } from "../scene/ChipNode";
 import { ChipTransform, QuarterTurn } from "../scene/ChipTransform";
 import { Selection, SelectType } from "../scene/Selection";
-import { Size } from "../util/Size";
 import { HistoryTimeline } from "./HistoryTimeline";
 import { reconcileEntities } from "./EntityReconciler";
 
@@ -630,7 +629,7 @@ export function clonePolylinePack(pack: DrawablePolylinePack): DrawablePolylineP
     return new DrawablePolylinePack(
         (pack.points || []).map(point => new Point(point.x, point.y)),
         pack.closed,
-        new Size(pack.lineWidth.onScreen, pack.lineWidth.onCanvas),
+        pack.lineWidth,
         pack.fill,
         pack.fillColor,
         pack.stroke,
@@ -639,7 +638,7 @@ export function clonePolylinePack(pack: DrawablePolylinePack): DrawablePolylineP
 }
 
 export function cloneTextPack(pack: DrawableTextPack): DrawableTextPack {
-    return new DrawableTextPack(pack.text, pack.color, new Size(pack.fontSize.onScreen, pack.fontSize.onCanvas), pack.x, pack.y, !!pack.multiline);
+    return new DrawableTextPack(pack.text, pack.color, pack.fontSize, pack.x, pack.y, !!pack.multiline);
 }
 
 function captureChip(node: ChipNode): ChipTransformSnapshot {

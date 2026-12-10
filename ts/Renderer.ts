@@ -20,14 +20,13 @@ import {
 } from './render/CanvasViewSettings';
 import { PhysicalGridLayer } from './render/PhysicalGridLayer';
 import { PixiLayerPool } from './render/PixiLayerPool';
-import { quantizeFontSize, quantizeStrokeAlpha, splitTextLines } from './render/RenderMetrics';
+import { computeTextStrokeWidth, quantizeFontSize, quantizeStrokeAlpha, splitTextLines } from './render/RenderMetrics';
 import { RetainedScenePresenter, SceneRenderBackend } from './render/RetainedScenePresenter';
 import { TileTextureCache } from './render/TileTextureCache';
 import { ChipNode } from './scene/ChipNode';
 import { QuarterTurn } from './scene/ChipTransform';
 import { Projection2D } from './scene/Projection2D';
 import { ScreenRect } from './util/ScreenRect';
-import { Size } from './util/Size';
 
 export interface RenderOptions {
     readonly annotationAlpha: number;
@@ -214,11 +213,9 @@ export class Renderer implements SceneRenderBackend {
         this.currentStrokeColor = color;
     }
 
-    public calculateLineWidth(projection: Projection2D, lineWidth?: Size): number {
-        if (!lineWidth) return Renderer.cssPx(1);
-        const onScreen = Renderer.cssPx(lineWidth.onScreen);
-        const onCanvas = projection.sizeToScreen(lineWidth.onCanvas);
-        return onScreen + onCanvas;
+    public calculateLineWidth(_projection: Projection2D, lineWidth?: number): number {
+        if (lineWidth === undefined) return Renderer.cssPx(1);
+        return Renderer.cssPx(Math.max(0, lineWidth));
     }
 
     public static dpr(): number {
@@ -243,7 +240,7 @@ export class Renderer implements SceneRenderBackend {
         closed: boolean,
         fill: boolean,
         stroke: boolean,
-        lineWidth?: Size,
+        lineWidth?: number,
     ): void {
         if (this.disposed || points.length === 0) return;
         const g = this.activeLayer.borrowGraphics();
@@ -344,7 +341,7 @@ export class Renderer implements SceneRenderBackend {
         radius: number,
         fill: boolean,
         stroke: boolean,
-        lineWidth?: Size,
+        lineWidth?: number,
     ): void {
         const position = projection.toScreen(x, y);
         const size = projection.sizeToScreen(radius);
@@ -434,14 +431,9 @@ export class Renderer implements SceneRenderBackend {
     //---------------------------------------------
     //text
 
-    public measureText(projection: Projection2D, text: string, fontSize: Size) {
-        const lines = splitTextLines(text);
-        const size = this.calculateLineWidth(projection, fontSize);
-        if (!(size > 0)) {
-            return { width: 0, totalHeight: 0, fontSize: size };
-        }
+    private measureTextPx(content: string, size: number): number {
+        if (!(size > 0)) return 0;
         const qSize = quantizeFontSize(size);
-        const content = lines.join('\n');
         const key = `${content}\0${qSize}`;
         let baseWidth = this.textWidthCache.get(key);
         if (baseWidth === undefined) {
@@ -452,7 +444,30 @@ export class Renderer implements SceneRenderBackend {
             }
             this.textWidthCache.set(key, baseWidth);
         }
-        return { width: baseWidth * (size / qSize), totalHeight: size * lines.length, fontSize: size };
+        return baseWidth * (size / qSize);
+    }
+
+    public measureText(projection: Projection2D, text: string, fontSize: number) {
+        const lines = splitTextLines(text);
+        const size = projection.sizeToScreen(Math.max(0, fontSize));
+        if (!(size > 0)) {
+            return { width: 0, totalHeight: 0, fontSize: size };
+        }
+        const width = this.measureTextPx(lines.join('\n'), size);
+        return { width, totalHeight: size * lines.length, fontSize: size };
+    }
+
+    public measureTextWorldMm(text: string, fontSizeMm: number): { widthMm: number; heightMm: number } {
+        if (!Number.isFinite(fontSizeMm) || !(fontSizeMm > 0)) {
+            return { widthMm: 0, heightMm: 0 };
+        }
+        const lines = splitTextLines(text);
+        const refPx = 64;
+        const widthPx = this.measureTextPx(lines.join('\n'), refPx);
+        return {
+            widthMm: widthPx * (fontSizeMm / refPx),
+            heightMm: fontSizeMm * lines.length,
+        };
     }
 
     public renderText(
@@ -498,7 +513,7 @@ export class Renderer implements SceneRenderBackend {
         let style = this.textStyleCache.get(styleKey);
         if (!style) {
             const strokeAlpha = 0.92 * Math.pow(qAlpha, 1.5);
-            const strokeWidth = Math.min(2.2 * dpr, qSize * 0.35);
+            const strokeWidth = computeTextStrokeWidth(qSize, dpr);
             style = new TextStyle({
                 fontFamily: 'Arial',
                 fontSize: qSize,

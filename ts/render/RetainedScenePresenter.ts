@@ -11,7 +11,6 @@ import {
 } from '../scene/MaskGeometry';
 import type { TileRenderOptions } from '../tile/ChipTileMap';
 import { Rgba, unpackRgba } from '../util/Color';
-import { Size } from '../util/Size';
 import { PixiLayerPool } from './PixiLayerPool';
 import {
     needsStrokeRebuild,
@@ -24,7 +23,7 @@ export interface SceneRenderBackend {
     readonly dpr: number;
     setActiveLayer(layer: PixiLayerPool): void;
     flushRetiredTileTextures(): void;
-    calculateLineWidth(projection: Projection2D, lineWidth?: Size): number;
+    calculateLineWidth(projection: Projection2D, lineWidth?: number): number;
     getOrCreateTextStyle(
         qSize: number,
         color: string,

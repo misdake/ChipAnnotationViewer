@@ -65,11 +65,8 @@ export class TextEdit extends LitElement {
     private getAlpha(): number | undefined {
         return getUnifiedValue(this.texts, t => alphaOf(t.color));
     }
-    private getOnScreen(): number | undefined {
-        return getUnifiedValue(this.texts, t => t.onScreen);
-    }
-    private getOnCanvas(): number | undefined {
-        return getUnifiedValue(this.texts, t => t.onCanvas, (a, b) => Math.abs(a - b) <= 1e-6);
+    private getFontSize(): number | undefined {
+        return getUnifiedValue(this.texts, t => t.fontSize, (a, b) => Math.abs(a - b) <= 1e-6);
     }
 
     //the link markup (@chip[...] / @annotation[...](id) / @comment[...](id)) lives in the text but is never shown in the text box
@@ -165,11 +162,10 @@ export class TextEdit extends LitElement {
         event.stopPropagation();
     };
 
-    private onSizeInput = (options: { screen?: number, canvas?: number }) => {
+    private onFontSizeInput = (value: number) => {
         annotationHistory.mutateDrawables(this.canvas, this.texts, "text.size", (items) => {
             for (const text of items as DrawableText[]) {
-                if (options.screen !== undefined) text.onScreen = options.screen;
-                if (options.canvas !== undefined) text.onCanvas = options.canvas;
+                text.fontSize = value;
             }
         }, annotationHistory.mergeKey("text.size", this.texts));
         this.requestUpdate();
@@ -273,10 +269,8 @@ export class TextEdit extends LitElement {
             <div class="editorConfigSection">
                 <div class="editorConfigTitle">Size</div>
                 <size-input
-                    .screen=${this.getOnScreen()}
-                    .image=${this.getOnCanvas()}
-                    .setScreen=${(value: number) => this.onSizeInput({ screen: value })}
-                    .setImage=${(value: number) => this.onSizeInput({ canvas: value })}
+                    .value=${this.getFontSize()}
+                    .onChange=${this.onFontSizeInput}
                 ></size-input>
             </div>
         `;

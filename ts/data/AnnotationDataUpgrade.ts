@@ -7,6 +7,9 @@ import { roundSignificant } from "../util/PhysicalUnit";
 
 type JsonObject = { [key: string]: any };
 
+export const LEGACY_SCREEN_REF_WIDTH = 1600;
+export const LEGACY_SCREEN_REF_HEIGHT = 900;
+
 export interface AnnotationUpgradeContext {
     chipScale?: ChipScale;
     chipName?: string;
@@ -88,7 +91,7 @@ const upgradeV2ToV3: Upgrade = (data, { chipScale }) => {
             })),
             lineWidth: {
                 onScreen: polyline.lineWidth ? polyline.lineWidth.onScreen || 0 : 0,
-                onCanvas: polyline.lineWidth ? roundSignificant((polyline.lineWidth.onCanvas || 0) * scale, 4) : 0,
+                onCanvas: polyline.lineWidth ? (polyline.lineWidth.onCanvas || 0) * scale : 0,
             },
         })),
         texts: (data.texts || []).map((text: JsonObject) => ({
@@ -97,7 +100,7 @@ const upgradeV2ToV3: Upgrade = (data, { chipScale }) => {
             y: (text.y || 0) * scale,
             fontSize: {
                 onScreen: text.fontSize ? text.fontSize.onScreen || 0 : 0,
-                onCanvas: text.fontSize ? roundSignificant((text.fontSize.onCanvas || 0) * scale, 4) : 0,
+                onCanvas: text.fontSize ? (text.fontSize.onCanvas || 0) * scale : 0,
             },
         })),
     };
@@ -240,6 +243,156 @@ function resolveContext(scaleOrContext?: ChipScale | AnnotationUpgradeContext): 
     return scaleOrContext;
 }
 
+function isFinitePositiveRect(rect: unknown): rect is { x1: number; y1: number; x2: number; y2: number } {
+    if (!rect || typeof rect !== "object") return false;
+    const obj = rect as JsonObject;
+    return Number.isFinite(obj.x1)
+        && Number.isFinite(obj.y1)
+        && Number.isFinite(obj.x2)
+        && Number.isFinite(obj.y2)
+        && Math.abs(obj.x2 - obj.x1) > 0
+        && Math.abs(obj.y2 - obj.y1) > 0;
+}
+
+export function computeLegacyScreenRefPxPerMm(
+    data: JsonObject,
+    context: AnnotationUpgradeContext,
+): number {
+    if (isFinitePositiveRect(data.camera)) {
+        const w = Math.abs(data.camera.x2 - data.camera.x1);
+        const h = Math.abs(data.camera.y2 - data.camera.y1);
+        return Math.min(LEGACY_SCREEN_REF_WIDTH / w, LEGACY_SCREEN_REF_HEIGHT / h);
+    }
+
+    const chips = Array.isArray(data.chips) ? data.chips : [];
+    if (chips.length > 0) {
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (let i = 0; i < chips.length; i++) {
+            const chip = chips[i] as JsonObject;
+            if (!chip || typeof chip !== "object") continue;
+            const rawW = typeof chip.w === "number" && Number.isFinite(chip.w) && chip.w > 0
+                ? chip.w
+                : (chips.length === 1 && context.chipScale && Number.isFinite(context.chipScale.widthMm) ? context.chipScale.widthMm : 0);
+            const rawH = typeof chip.h === "number" && Number.isFinite(chip.h) && chip.h > 0
+                ? chip.h
+                : (chips.length === 1 && context.chipScale && Number.isFinite(context.chipScale.heightMm) ? context.chipScale.heightMm : 0);
+            if (!(rawW > 0) || !(rawH > 0)) continue;
+            const rot = typeof chip.rotation === "number" && Number.isFinite(chip.rotation) ? Math.abs(Math.round(chip.rotation)) : 0;
+            const spanX = (rot & 1) === 1 ? rawH : rawW;
+            const spanY = (rot & 1) === 1 ? rawW : rawH;
+            const x = typeof chip.x === "number" && Number.isFinite(chip.x) ? chip.x : 0;
+            const y = typeof chip.y === "number" && Number.isFinite(chip.y) ? chip.y : 0;
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (x + spanX > maxX) maxX = x + spanX;
+            if (y + spanY > maxY) maxY = y + spanY;
+        }
+        const unionW = maxX - minX;
+        const unionH = maxY - minY;
+        if (Number.isFinite(unionW) && Number.isFinite(unionH) && unionW > 0 && unionH > 0) {
+            return Math.min(LEGACY_SCREEN_REF_WIDTH / unionW, LEGACY_SCREEN_REF_HEIGHT / unionH);
+        }
+    }
+
+    if (context.chipScale && Number.isFinite(context.chipScale.widthMm) && Number.isFinite(context.chipScale.heightMm)
+        && context.chipScale.widthMm > 0 && context.chipScale.heightMm > 0) {
+        return Math.min(
+            LEGACY_SCREEN_REF_WIDTH / context.chipScale.widthMm,
+            LEGACY_SCREEN_REF_HEIGHT / context.chipScale.heightMm,
+        );
+    }
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const p of (Array.isArray(data.polylines) ? data.polylines : [])) {
+        for (const pt of (p && Array.isArray(p.points) ? p.points : [])) {
+            if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+                if (pt.x < minX) minX = pt.x;
+                if (pt.y < minY) minY = pt.y;
+                if (pt.x > maxX) maxX = pt.x;
+                if (pt.y > maxY) maxY = pt.y;
+            }
+        }
+    }
+    for (const t of (Array.isArray(data.texts) ? data.texts : [])) {
+        if (t && Number.isFinite(t.x) && Number.isFinite(t.y)) {
+            if (t.x < minX) minX = t.x;
+            if (t.y < minY) minY = t.y;
+            if (t.x > maxX) maxX = t.x;
+            if (t.y > maxY) maxY = t.y;
+        }
+    }
+    if (Number.isFinite(minX) && Number.isFinite(minY) && Number.isFinite(maxX) && Number.isFinite(maxY)) {
+        const w = maxX - minX;
+        const h = maxY - minY;
+        if (w > 0 || h > 0) {
+            return Math.min(LEGACY_SCREEN_REF_WIDTH / Math.max(w, 1), LEGACY_SCREEN_REF_HEIGHT / Math.max(h, 1));
+        }
+    }
+    return 100;
+}
+
+function isPurePhysicalSize(raw: unknown): raw is number {
+    return typeof raw === "number" && Number.isFinite(raw) && raw >= 0;
+}
+
+function normalizePhysicalSize(raw: unknown, refPxPerMm: number): number {
+    if (typeof raw === "number") {
+        return Number.isFinite(raw) && raw >= 0 ? raw : 0;
+    }
+    if (raw && typeof raw === "object") {
+        const obj = raw as JsonObject;
+        const onCanvas = typeof obj.onCanvas === "number" && Number.isFinite(obj.onCanvas) ? obj.onCanvas : 0;
+        const onScreen = typeof obj.onScreen === "number" && Number.isFinite(obj.onScreen) ? obj.onScreen : 0;
+        const total = Math.max(0, onCanvas + (onScreen !== 0 ? onScreen / refPxPerMm : 0));
+        return total > 0 ? roundSignificant(total, 4) : 0;
+    }
+    return 0;
+}
+
+function normalizeScreenLineWidth(raw: unknown, refPxPerMm: number): number {
+    if (typeof raw === "number") {
+        return Number.isFinite(raw) && raw >= 0 ? raw : 0;
+    }
+    if (raw && typeof raw === "object") {
+        const obj = raw as JsonObject;
+        const onCanvas = typeof obj.onCanvas === "number" && Number.isFinite(obj.onCanvas) ? obj.onCanvas : 0;
+        const onScreen = typeof obj.onScreen === "number" && Number.isFinite(obj.onScreen) ? obj.onScreen : 0;
+        if (onCanvas === 0) {
+            return Math.max(0, onScreen);
+        }
+        const total = Math.max(0, onScreen + onCanvas * refPxPerMm);
+        return total > 0 ? roundSignificant(total, 4) : 0;
+    }
+    return 0;
+}
+
+function normalizeSizesInData(data: JsonObject, context: AnnotationUpgradeContext): JsonObject {
+    const polylines = Array.isArray(data.polylines) ? data.polylines : [];
+    const texts = Array.isArray(data.texts) ? data.texts : [];
+    const needsNormalization = polylines.some((p: JsonObject) => !p || !isPurePhysicalSize(p.lineWidth))
+        || texts.some((t: JsonObject) => !t || !isPurePhysicalSize(t.fontSize));
+    if (!needsNormalization) return data;
+
+    const refPxPerMm = computeLegacyScreenRefPxPerMm(data, context);
+    return {
+        ...data,
+        polylines: polylines.map((polyline: JsonObject) => ({
+            ...polyline,
+            lineWidth: normalizeScreenLineWidth(polyline ? polyline.lineWidth : 0, refPxPerMm),
+        })),
+        texts: texts.map((text: JsonObject) => ({
+            ...text,
+            fontSize: normalizePhysicalSize(text ? text.fontSize : 0, refPxPerMm),
+        })),
+    };
+}
+
 export function upgradeAnnotationData(
     input: unknown,
     scaleOrContext?: ChipScale | AnnotationUpgradeContext,
@@ -283,5 +436,5 @@ export function upgradeAnnotationData(
         data = copy;
     }
 
-    return data as AnnotationData;
+    return normalizeSizesInData(data, context) as AnnotationData;
 }

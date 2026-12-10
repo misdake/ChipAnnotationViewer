@@ -64,6 +64,7 @@ export class AnnotationData {
     version: number = ANNOTATION_DATA_VERSION;
     chips: AnnotationChipInstance[] = [];
     camera?: AnnotationCameraRect;
+    exportView?: AnnotationCameraRect;
     polylines: DrawablePolylinePack[];
     texts: DrawableTextPack[];
 

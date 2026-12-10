@@ -224,6 +224,9 @@ const upgradeV3ToV4: Upgrade = (data, { chipScale, chipName }) => {
     if (data.camera && typeof data.camera === "object") {
         upgraded.camera = data.camera;
     }
+    if (data.exportView && typeof data.exportView === "object") {
+        upgraded.exportView = data.exportView;
+    }
     migrateTopLevelMasks(chips, data.masks, chipScale);
     ensureAtLeastOneListedChip(chips);
     return upgraded;

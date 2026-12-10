@@ -40,6 +40,7 @@ export interface EntityChangeSet {
     entities: EntitySnapshot[];
     chips?: ChipTransformSnapshot[];
     chipMembership?: ChipNodeSnapshot[];
+    chipOrder?: string[];
     camera?: AnnotationCameraRect | null;
     selection: SelectionSnapshot;
 }
@@ -302,6 +303,49 @@ export class AnnotationHistory {
         return node;
     }
 
+    public reorderChipNode(canvas: Canvas, node: ChipNode, targetIndex: number, kind: string = "chip.reorder"): boolean {
+        if (!canvas || !node) return false;
+        this.commitActive(canvas);
+        const before: EntityChangeSet = {
+            entities: [],
+            chipOrder: canvas.getNodes().map(n => n.id),
+            selection: this.captureSelection(),
+        };
+        if (!canvas.reorderChipNode(node, targetIndex)) return false;
+        const after: EntityChangeSet = {
+            entities: [],
+            chipOrder: canvas.getNodes().map(n => n.id),
+            selection: this.captureSelection(),
+        };
+        return this.record(kind, before, after);
+    }
+
+    public removeChipNode(canvas: Canvas, node: ChipNode, kind: string = "chip.remove"): boolean {
+        if (!canvas || !node || !canvas.canRemoveChipNode(node)) return false;
+        this.commitActive(canvas);
+        const remainingBefore = canvas.getNodes().filter(item => item !== node);
+        const before: EntityChangeSet = {
+            entities: [],
+            chipMembership: [captureChipNode(canvas, node)],
+            chips: remainingBefore.map(captureChip),
+            selection: this.captureSelection(),
+        };
+        if (!canvas.removeChipNode(node)) return false;
+        const nextActive = canvas.getActiveNode();
+        if (nextActive) {
+            Selection.select(SelectType.CHIP, nextActive);
+        } else {
+            Selection.deselectAny();
+        }
+        const after: EntityChangeSet = {
+            entities: [],
+            chipMembership: [],
+            chips: canvas.getNodes().map(captureChip),
+            selection: this.captureSelection(),
+        };
+        return this.record(kind, before, after);
+    }
+
     public rotateChip(canvas: Canvas, node: ChipNode, deltaQuarterTurns: number, kind: string = "chip.rotate"): boolean {
         return this.mutateChipOrientation(canvas, node, kind, () => canvas.rotateChipNode(node, deltaQuarterTurns));
     }
@@ -471,6 +515,9 @@ export class AnnotationHistory {
                     canvas.restoreChipNode(snap);
                 }
             }
+        }
+        if (target.chipOrder && target.chipOrder.length > 0) {
+            canvas.setChipOrder(target.chipOrder);
         }
         restoreKind(canvas.env.polylines, target.entities, "polyline", keys, snapshot =>
             new DrawablePolyline(clonePolylinePack(snapshot.value as DrawablePolylinePack), snapshot.id));

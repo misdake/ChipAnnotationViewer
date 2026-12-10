@@ -4,6 +4,7 @@ import { DrawablePolyline, syncMaskPolylineStyle } from "../editable/DrawablePol
 import { annotationHistory } from "../history/AnnotationHistory";
 import { ChipNode } from "../scene/ChipNode";
 import { Selection, SelectType } from "../scene/Selection";
+import { DeleteConfirmation } from "../util/DeleteConfirmation";
 import { deleteIcon, flipXIcon, flipYIcon, focusSelectionIcon, rotateCCWIcon, rotateCWIcon } from "../util/Icons";
 import "./TriStateCheckboxElement";
 
@@ -78,6 +79,16 @@ export class ChipEditElement extends LitElement {
         this.canvas.getElement().focus({ preventScroll: true });
     }
 
+    private removeChip(): void {
+        if (!this.canvas || !this.node || !this.canvas.canRemoveChipNode(this.node)) return;
+        const label = this.node.chip.listname || this.node.chip.name;
+        DeleteConfirmation.confirm(label).then(confirmed => {
+            if (confirmed && this.canvas && this.node) {
+                annotationHistory.removeChipNode(this.canvas, this.node);
+            }
+        });
+    }
+
     private toggleFixed(fixed: boolean): void {
         if (!this.canvas || !this.node) return;
         annotationHistory.setChipFixed(this.canvas, this.node, fixed);
@@ -117,6 +128,7 @@ export class ChipEditElement extends LitElement {
         this.requestUpdate();
     }
 
+        const canRemove = this.canvas ? this.canvas.canRemoveChipNode(this.node) : false;
     private deleteMask(mask: DrawablePolyline): void {
         if (!this.canvas || !mask) return;
         annotationHistory.removeDrawables(this.canvas, [mask], "mask.delete");
@@ -144,7 +156,7 @@ export class ChipEditElement extends LitElement {
         const positionLabel = `${Math.round(worldBox.x1 * 100) / 100}, ${Math.round(worldBox.y1 * 100) / 100} mm`;
 
         return html`
-            <div class="toolButtonRow">
+            <div class="toolButtonRow chipToolButtonRow">
                 <button class="iconButton" type="button" title="Rotate chip 90° CCW" aria-label="Rotate chip 90° CCW"
                     ?disabled=${locked}
                     @click=${() => this.rotateChip(-1)}>${rotateCCWIcon}</button>
@@ -154,6 +166,11 @@ export class ChipEditElement extends LitElement {
                 <button class="iconButton" type="button" title="Flip X" aria-label="Flip X"
                     ?disabled=${locked}
                     @click=${() => this.flipChip("x")}>${flipXIcon}</button>
+                <button class="iconButton deleteIconButton" type="button"
+                    ?disabled=${!canRemove}
+                    title=${canRemove ? "Remove chip from canvas" : "Cannot remove the last chip"}
+                    aria-label="Remove chip from canvas"
+                    @click=${() => this.removeChip()}>${deleteIcon}</button>
                 <button class="iconButton" type="button" title="Flip Y" aria-label="Flip Y"
                     ?disabled=${locked}
                     @click=${() => this.flipChip("y")}>${flipYIcon}</button>
@@ -196,7 +213,7 @@ export class ChipEditElement extends LitElement {
                         .onChange=${(state: "none" | "all") => this.toggleFixed(state === "all")}
                     ></tristate-checkbox>
                 </div>
-                <div class="chipEditRow" title=${listedDisabled ? "At least one chip must remain listed" : "Include this annotation in this chip's list"}>
+                <div class="chipEditRow" title=${listedDisabled ? "Show this annotation when browsing this chip (Chip -> Annotation list). At least one chip must remain listed." : "Show this annotation when browsing this chip (Chip -> Annotation list)"}>
                     <span class="chipEditLabel">Listed</span>
                     <tristate-checkbox
                         .state=${listed ? "all" : "none"}
@@ -230,7 +247,7 @@ export class ChipEditElement extends LitElement {
                                     .onChange=${(state: "none" | "all") => this.toggleMaskEnabled(mask, state === "all")}
                                 ></tristate-checkbox>
                                 <button class="chipMaskSelectBtn" type="button" @click=${() => this.selectMask(mask)}>
-                                    Mask ${index + 1} · ${mask.editor.pointCount()} pts
+                                    Mask ${index + 1}
                                 </button>
                                 <button class="chipMaskDeleteBtn" type="button" title="Delete Mask" aria-label="Delete Mask"
                                     @click=${() => this.deleteMask(mask)}>${deleteIcon}</button>

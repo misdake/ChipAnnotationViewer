@@ -14,6 +14,7 @@ import { DEFAULT_RENDER_OPTIONS, Renderer, RenderOptions } from "../Renderer";
 import { AABB } from "../util/AABB";
 import { BoardViewport } from "./BoardViewport";
 import { ChipNode } from "./ChipNode";
+import { reorderByIds } from "./ChipOrder";
 import { ChipTransform, normalizeQuarterTurns, QuarterTurn } from "./ChipTransform";
 import { prepareMaskPolygons } from "./MaskGeometry";
 import { Projection2D } from "./Projection2D";
@@ -229,6 +230,10 @@ export class BoardScene {
         };
     }
 
+    public canRemoveChipNode(node: ChipNode): boolean {
+        return !!node && this.nodes.length > 1 && this.nodes.indexOf(node) >= 0;
+    }
+
     public removeChipNode(node: ChipNode): boolean {
         const index = this.nodes.indexOf(node);
         if (index < 0) return false;
@@ -242,6 +247,31 @@ export class BoardScene {
         }
         this.viewport.updateBounds(this.nodes);
         this.syncMaskFitBounds();
+        return true;
+    }
+
+    public reorderChipNode(node: ChipNode, targetIndex: number): boolean {
+        const fromIndex = this.nodes.indexOf(node);
+        if (fromIndex < 0) return false;
+        const clamped = Math.max(0, Math.min(this.nodes.length - 1, Math.round(targetIndex)));
+        if (fromIndex === clamped) return false;
+        this.nodes.splice(fromIndex, 1);
+        this.nodes.splice(clamped, 0, node);
+        return true;
+    }
+
+    public setChipOrder(ids: readonly string[]): boolean {
+        if (!ids || ids.length === 0 || this.nodes.length <= 1) return false;
+        const reordered = reorderByIds(this.nodes, ids);
+        let changed = false;
+        for (let i = 0; i < reordered.length; i++) {
+            if (reordered[i] !== this.nodes[i]) {
+                changed = true;
+                break;
+            }
+        }
+        if (!changed) return false;
+        this.nodes = reordered;
         return true;
     }
 

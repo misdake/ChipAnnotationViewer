@@ -523,8 +523,24 @@ export class Canvas {
         return this.scene.computeNextChipPosition();
     }
 
+    public canRemoveChipNode(node: ChipNode): boolean {
+        return this.scene.canRemoveChipNode(node);
+    }
+
     public removeChipNode(node: ChipNode): boolean {
         if (!this.scene.removeChipNode(node)) return false;
+        this.requestRender();
+        return true;
+    }
+
+    public reorderChipNode(node: ChipNode, targetIndex: number): boolean {
+        if (!this.scene.reorderChipNode(node, targetIndex)) return false;
+        this.requestRender();
+        return true;
+    }
+
+    public setChipOrder(ids: readonly string[]): boolean {
+        if (!this.scene.setChipOrder(ids)) return false;
         this.requestRender();
         return true;
     }

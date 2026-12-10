@@ -3036,7 +3036,7 @@ button.advanced-chip-row.selected {
 
 .chipEditRow {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 10px;
     font-size: 12px;
@@ -3055,6 +3055,51 @@ button.advanced-chip-row.selected {
     color: var(--ink);
     font-weight: 600;
     text-align: right;
+}
+
+.chipEditValueWithAction {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    min-width: 0;
+}
+
+.chipInlineResetBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ink-muted);
+    cursor: pointer;
+    transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+
+.chipInlineResetBtn:hover:not(:disabled) {
+    border-color: var(--line);
+    background: rgba(148, 163, 184, .16);
+    color: var(--ink);
+}
+
+.chipInlineResetBtn:disabled {
+    opacity: .28;
+    cursor: default;
+}
+
+.chipInlineResetBtn svg {
+    width: 11px;
+    height: 11px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 #propertyPanel {

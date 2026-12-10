@@ -161,9 +161,6 @@ export class ChipEditElement extends LitElement {
                 <button class="iconButton chipResetRotationButton" type="button" title="Reset rotation and mirror" aria-label="Reset rotation and mirror"
                     ?disabled=${locked || (rot === 0 && !mirrored)}
                     @click=${() => this.resetOrientation()}>0°</button>
-                <button class="iconButton chipResetRotationButton" type="button" title="Reset position to origin (0, 0)" aria-label="Reset position to origin"
-                    ?disabled=${locked || atOrigin}
-                    @click=${() => this.resetPosition()}>0,0</button>
                 <button class="iconButton selectionFocusButton" type="button" title="Focus chip" aria-label="Focus chip"
                     @click=${() => this.focusChip()}>${focusSelectionIcon}</button>
                 <button class="iconButton deleteIconButton" type="button"
@@ -193,7 +190,22 @@ export class ChipEditElement extends LitElement {
                 </div>
                 <div class="chipEditRow">
                     <span class="chipEditLabel">Position</span>
-                    <strong class="chipEditValue">${positionLabel}</strong>
+                    <span class="chipEditValueWithAction">
+                        <strong class="chipEditValue">${positionLabel}</strong>
+                        <button
+                            class="chipInlineResetBtn"
+                            type="button"
+                            title="Reset position to origin (0, 0)"
+                            aria-label="Reset position to origin"
+                            ?disabled=${locked || atOrigin}
+                            @click=${() => this.resetPosition()}
+                        >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                                <path d="M3 3v5h5"/>
+                            </svg>
+                        </button>
+                    </span>
                 </div>
                 <div class="chipEditRow" title="Lock chip position and orientation">
                     <span class="chipEditLabel">Fixed</span>

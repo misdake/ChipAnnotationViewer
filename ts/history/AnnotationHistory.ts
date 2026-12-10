@@ -41,6 +41,7 @@ export interface EntityChangeSet {
     chipMembership?: ChipNodeSnapshot[];
     chipOrder?: string[];
     camera?: AnnotationCameraRect | null;
+    exportView?: AnnotationCameraRect | null;
     selection: SelectionSnapshot;
 }
 
@@ -76,8 +77,10 @@ export class AnnotationHistory {
     private readonly timeline: HistoryTimeline<EntityChangeSet>;
     private activeTransaction: HistoryTransaction = null;
     private activeCameraTransaction: CameraHistoryTransaction = null;
+    private activeExportViewTransaction: CameraHistoryTransaction = null;
     private activeChipTransaction: ChipHistoryTransaction = null;
     private cameraSelectionTargetProvider: () => EditableRectTarget = null;
+    private exportViewSelectionTargetProvider: () => EditableRectTarget = null;
 
     public constructor(limit: number = 100) {
         this.timeline = new HistoryTimeline(limit, MERGE_WINDOW_MS);
@@ -87,11 +90,17 @@ export class AnnotationHistory {
         this.cameraSelectionTargetProvider = provider;
     }
 
+    public setExportViewSelectionTarget(provider: (() => EditableRectTarget) | null): void {
+        this.exportViewSelectionTargetProvider = provider;
+    }
+
     public reset(): void {
         if (this.activeTransaction) this.activeTransaction.active = false;
         this.activeTransaction = null;
         if (this.activeCameraTransaction) this.activeCameraTransaction.active = false;
         this.activeCameraTransaction = null;
+        if (this.activeExportViewTransaction) this.activeExportViewTransaction.active = false;
+        this.activeExportViewTransaction = null;
         if (this.activeChipTransaction) this.activeChipTransaction.active = false;
         this.activeChipTransaction = null;
         this.timeline.reset();
@@ -462,6 +471,46 @@ export class AnnotationHistory {
         this.restore(canvas, transaction.before, []);
     }
 
+    public setExportView(
+        canvas: Canvas,
+        nextRect: AnnotationCameraRect | null,
+        kind: string = "exportView.set",
+        mergeKey?: string,
+    ): boolean {
+        this.commitActive(canvas);
+        const before = this.captureExportViewState(canvas);
+        if (!canvas.setExportRect(nextRect)) return false;
+        const after = this.captureExportViewState(canvas);
+        return this.record(kind, before, after, mergeKey);
+    }
+
+    public beginExportView(canvas: Canvas, kind: string, mergeKey?: string): CameraHistoryTransaction {
+        this.commitActive(canvas);
+        const tx: CameraHistoryTransaction = {
+            kind,
+            mergeKey,
+            before: this.captureExportViewState(canvas),
+            active: true,
+        };
+        this.activeExportViewTransaction = tx;
+        return tx;
+    }
+
+    public commitExportView(canvas: Canvas, transaction: CameraHistoryTransaction): boolean {
+        if (!transaction || !transaction.active || this.activeExportViewTransaction !== transaction) return false;
+        const after = this.captureExportViewState(canvas);
+        transaction.active = false;
+        this.activeExportViewTransaction = null;
+        return this.record(transaction.kind, transaction.before, after, transaction.mergeKey);
+    }
+
+    public cancelExportView(canvas: Canvas, transaction: CameraHistoryTransaction): void {
+        if (!transaction || !transaction.active || this.activeExportViewTransaction !== transaction) return;
+        transaction.active = false;
+        this.activeExportViewTransaction = null;
+        this.restore(canvas, transaction.before, []);
+    }
+
     public mergeKey(kind: string, drawables: Drawable[]): string {
         const ids = requireHistoryDrawables(drawables).map(drawableKey).sort().join(",");
         return `${kind}:${ids}`;
@@ -471,6 +520,14 @@ export class AnnotationHistory {
         return {
             entities: [],
             camera: cloneWorldRect(canvas.getCameraRect()),
+            selection: this.captureSelection(),
+        };
+    }
+
+    private captureExportViewState(canvas: Canvas): EntityChangeSet {
+        return {
+            entities: [],
+            exportView: cloneWorldRect(canvas.getExportRect()),
             selection: this.captureSelection(),
         };
     }
@@ -550,6 +607,9 @@ export class AnnotationHistory {
         if ("camera" in target) {
             canvas.setCameraRect(target.camera ? cloneWorldRect(target.camera) : null);
         }
+        if ("exportView" in target) {
+            canvas.setExportRect(target.exportView ? cloneWorldRect(target.exportView) : null);
+        }
         canvas.env.scene?.syncMaskFitBounds();
         this.restoreSelection(canvas, target.selection);
         canvas.requestRender();
@@ -558,8 +618,8 @@ export class AnnotationHistory {
     private captureSelection(): SelectionSnapshot {
         const selected = Selection.getSelected();
         if (!selected.type || !selected.item) return emptySelection();
-        if (selected.type === SelectType.CAMERA) {
-            return { type: SelectType.CAMERA, items: [] };
+        if (selected.type === SelectType.CAMERA || selected.type === SelectType.EXPORT_VIEW) {
+            return { type: selected.type, items: [] };
         }
         if (selected.type === SelectType.CHIP) {
             return { type: SelectType.CHIP, items: [], chipId: (selected.item as ChipNode).id };
@@ -581,6 +641,12 @@ export class AnnotationHistory {
         if (snapshot.type === SelectType.CAMERA) {
             const target = this.cameraSelectionTargetProvider ? this.cameraSelectionTargetProvider() : null;
             if (target) Selection.select(SelectType.CAMERA, target);
+            else Selection.deselectAny();
+            return;
+        }
+        if (snapshot.type === SelectType.EXPORT_VIEW) {
+            const target = this.exportViewSelectionTargetProvider ? this.exportViewSelectionTargetProvider() : null;
+            if (target) Selection.select(SelectType.EXPORT_VIEW, target);
             else Selection.deselectAny();
             return;
         }

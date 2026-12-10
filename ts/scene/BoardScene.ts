@@ -55,6 +55,7 @@ export class BoardScene {
     private activeNode: ChipNode = null;
     public data: AnnotationData = null;
     public camera: AnnotationCameraRect = null;
+    public exportView: AnnotationCameraRect = null;
     public polylines: DrawablePolyline[] = [];
     public texts: DrawableText[] = [];
     private renderOptions: RenderOptions = { ...DEFAULT_RENDER_OPTIONS };
@@ -464,14 +465,38 @@ export class BoardScene {
         const normalized = rect && isValidWorldRect(rect) ? normalizeWorldRect(rect) : null;
         if (worldRectsEqual(this.camera, normalized)) return false;
         this.camera = normalized;
-        this.viewport.setExtraBounds(normalized ? worldRectToAABB(normalized) : null);
-        this.viewport.sync();
+        this.syncViewportExtraBounds();
         return true;
     }
 
     public focusCamera(): boolean {
         if (!this.camera) return false;
         return this.viewport.fitToWorldAABB(worldRectToAABB(this.camera), 0);
+    }
+
+    public getExportRect(): AnnotationCameraRect | null {
+        return cloneWorldRect(this.exportView);
+    }
+
+    public setExportRect(rect: AnnotationCameraRect | null): boolean {
+        const normalized = rect && isValidWorldRect(rect) ? normalizeWorldRect(rect) : null;
+        if (worldRectsEqual(this.exportView, normalized)) return false;
+        this.exportView = normalized;
+        this.syncViewportExtraBounds();
+        return true;
+    }
+
+    public focusExportRect(): boolean {
+        if (!this.exportView) return false;
+        return this.viewport.fitToWorldAABB(worldRectToAABB(this.exportView), 0);
+    }
+
+    private syncViewportExtraBounds(): void {
+        const extras: AABB[] = [];
+        if (this.camera) extras.push(worldRectToAABB(this.camera));
+        if (this.exportView) extras.push(worldRectToAABB(this.exportView));
+        this.viewport.setExtraBounds(extras.length > 0 ? AABB.combineAll(extras) : null);
+        this.viewport.sync();
     }
 
     public fitAll(): void {
@@ -573,7 +598,8 @@ export class BoardScene {
         }
 
         this.camera = data && isValidWorldRect(data.camera) ? normalizeWorldRect(data.camera) : null;
-        this.viewport.setExtraBounds(this.camera ? worldRectToAABB(this.camera) : null);
+        this.exportView = data && isValidWorldRect(data.exportView) ? normalizeWorldRect(data.exportView) : null;
+        this.syncViewportExtraBounds();
 
         const chips = data && Array.isArray(data.chips) ? data.chips : [];
         const reusableNodes = this.nodes.slice();
@@ -666,6 +692,9 @@ export class BoardScene {
         const data = AnnotationData.dummy(chips);
         if (this.camera) {
             data.camera = { ...this.camera };
+        }
+        if (this.exportView) {
+            data.exportView = { ...this.exportView };
         }
         for (const polyline of this.polylines) {
             data.polylines.push(polyline.pack());
@@ -781,6 +810,33 @@ export class BoardScene {
         }
         for (const text of this.texts) {
             if (included.has(text)) bounds.push(text.validateCanvasAABB(this.viewport.worldProjection, renderer));
+        }
+        return bounds.length ? AABB.combineAll(bounds) : null;
+    }
+
+    public getExportContentWorldAABB(renderer: Renderer | null): AABB | null {
+        this.viewport.sync();
+        const bounds: AABB[] = [];
+        for (const node of this.nodes) {
+            const box = node.getEffectiveWorldAABB();
+            if (box) bounds.push(box);
+        }
+        for (const polyline of this.polylines) {
+            if (polyline.getPoints().length === 0) continue;
+            bounds.push(polyline.aabb());
+        }
+        for (const text of this.texts) {
+            if (renderer) {
+                const { widthMm, heightMm } = renderer.measureTextWorldMm(text.displayText, text.fontSize);
+                bounds.push(new AABB(
+                    text.x - widthMm * 0.5,
+                    text.y - heightMm * 0.5,
+                    text.x + widthMm * 0.5,
+                    text.y + heightMm * 0.5,
+                ));
+            } else {
+                bounds.push(text.aabb());
+            }
         }
         return bounds.length ? AABB.combineAll(bounds) : null;
     }

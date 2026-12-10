@@ -13,12 +13,17 @@ import "./elements/DrawableMultipleEditElement";
 import "./elements/ChipEditElement";
 import "./elements/ChipListElement";
 import "./elements/CameraEditElement";
+import "./elements/ExportViewEditElement";
+import "./elements/ExportDialogElement";
 import type {ChipNode} from "./scene/ChipNode";
 import {ChipTransform} from "./scene/ChipTransform";
 import {Selection, SelectType} from "./scene/Selection";
 import {createMaskPolyline, DrawablePolyline, DrawablePolylinePack, Point} from "./editable/DrawablePolyline";
 import {DrawableText, DrawableTextPack} from "./editable/DrawableText";
 import {EditorName, Editors} from "./editors/Editors";
+import {AABB} from "./util/AABB";
+import {aabbToWorldRect} from "./editors/RectGeometry";
+import {EXPORT_VIEW_FIT_PADDING_MM, padWorldRect} from "./export/ExportMath";
 import {Drawable} from "./editable/Drawable";
 import {EditablePick} from "./editable/Editable";
 import {EditorCameraControl} from "./editors/EditorCameraControl";
@@ -44,6 +49,7 @@ type PrimaryMouseTool = "select" | "pan";
 let primaryMouseTool: PrimaryMouseTool = "select";
 let primaryMouseToolSelectedByUser = false;
 let activeCameraTransaction: CameraHistoryTransaction = null;
+let activeExportViewTransaction: CameraHistoryTransaction = null;
 
 const CAMERA_RECT_STYLE: EditableRectStyle = {
     strokeColor: "rgba(245, 158, 11, 0.95)",
@@ -51,6 +57,14 @@ const CAMERA_RECT_STYLE: EditableRectStyle = {
     handleFillColor: "rgba(245, 158, 11, 1)",
     handleStrokeColor: "rgba(15, 23, 42, 0.95)",
     label: "Initial View",
+};
+
+const EXPORT_VIEW_RECT_STYLE: EditableRectStyle = {
+    strokeColor: "rgba(168, 85, 247, 0.96)",
+    fillColor: "rgba(168, 85, 247, 0.08)",
+    handleFillColor: "rgba(192, 132, 252, 1)",
+    handleStrokeColor: "rgba(15, 23, 42, 0.95)",
+    label: "Export View",
 };
 
 let canvas = new Canvas(document.getElementById("container"), 'canvas2d', {
@@ -93,12 +107,14 @@ const cameraRectTarget: EditableRectTarget = {
             annotationHistory.commitCamera(canvas, activeCameraTransaction);
             activeCameraTransaction = null;
         }
+        syncExportActionButton();
     },
     onInteractionCancel: () => {
         if (activeCameraTransaction) {
             annotationHistory.cancelCamera(canvas, activeCameraTransaction);
             activeCameraTransaction = null;
         }
+        syncExportActionButton();
     },
     onKeyboardMove: (dx, dy) => {
         const current = canvas.getCameraRect();
@@ -120,6 +136,51 @@ const cameraRectTarget: EditableRectTarget = {
 };
 
 const chipSelectEditor = canvas.findEditor(EditorName.CHIP_SELECT) as EditorChipSelect;
+const exportViewRectTarget: EditableRectTarget = {
+    getRect: () => canvas.getExportRect(),
+    setRect: (rect) => canvas.setExportRect(rect),
+    onInteractionStart: (kind) => {
+        const mappedKind = kind === "rect.create"
+            ? "exportView.create"
+            : kind === "rect.move"
+                ? "exportView.move"
+                : "exportView.resize";
+        activeExportViewTransaction = annotationHistory.beginExportView(canvas, mappedKind);
+    },
+    onInteractionCommit: () => {
+        if (activeExportViewTransaction) {
+            annotationHistory.commitExportView(canvas, activeExportViewTransaction);
+            activeExportViewTransaction = null;
+        }
+        syncExportActionButton();
+    },
+    onInteractionCancel: () => {
+        if (activeExportViewTransaction) {
+            annotationHistory.cancelExportView(canvas, activeExportViewTransaction);
+            activeExportViewTransaction = null;
+        }
+        syncExportActionButton();
+    },
+    onKeyboardMove: (dx, dy) => {
+        const current = canvas.getExportRect();
+        if (!current) return;
+        annotationHistory.setExportView(canvas, {
+            x1: current.x1 + dx,
+            y1: current.y1 + dy,
+            x2: current.x2 + dx,
+            y2: current.y2 + dy,
+        }, "exportView.move.keyboard", "exportView.move.keyboard");
+    },
+    onDelete: () => {
+        annotationHistory.setExportView(canvas, null, "exportView.clear");
+        Selection.deselect(SelectType.EXPORT_VIEW);
+    },
+    onDeselect: () => {
+        Selection.deselect(SelectType.EXPORT_VIEW);
+    },
+    getStyle: () => EXPORT_VIEW_RECT_STYLE,
+};
+
 if (chipSelectEditor) {
     chipSelectEditor.onSelectCamera = (startDrag?: { screenX: number; screenY: number }) => {
         Selection.select(SelectType.CAMERA, cameraRectTarget);
@@ -128,8 +189,55 @@ if (chipSelectEditor) {
             rectEditor?.beginExternalMove(canvas.env, startDrag.screenX, startDrag.screenY);
         }
     };
+    chipSelectEditor.onSelectExportView = (startDrag?: { screenX: number; screenY: number }) => {
+        Selection.select(SelectType.EXPORT_VIEW, exportViewRectTarget);
+        if (startDrag) {
+            const rectEditor = canvas.findEditor(EditorName.RECT_EDIT) as EditorRectEdit;
+            rectEditor?.beginExternalMove(canvas.env, startDrag.screenX, startDrag.screenY);
+        }
+    };
 }
 annotationHistory.setCameraSelectionTarget(() => cameraRectTarget);
+annotationHistory.setExportViewSelectionTarget(() => exportViewRectTarget);
+
+let isExportDialogOpen = false;
+let isExportViewSelected = false;
+let currentExportTitleProvider: () => string = () => "";
+
+function syncExportActionButton() {
+    const hasExport = !!canvas.getExportRect();
+    const hasCamera = !!canvas.getCameraRect();
+    const button = document.getElementById("buttonOpenExportDialog") as HTMLButtonElement | null;
+    if (button) button.hidden = !hasExport;
+    const cameraBtn = document.getElementById("buttonChipCamera");
+    if (cameraBtn) cameraBtn.classList.toggle("has-rect", hasCamera);
+    const exportViewBtn = document.getElementById("buttonChipExportView");
+    if (exportViewBtn) exportViewBtn.classList.toggle("has-rect", hasExport);
+}
+
+function renderExportDialog() {
+    const root = document.getElementById("exportModalRoot");
+    if (!root) return;
+    render(html`
+        <export-dialog-element
+            .canvas=${canvas}
+            .exportTitle=${currentExportTitleProvider()}
+            .open=${isExportDialogOpen}
+            .onClose=${() => {
+                isExportDialogOpen = false;
+                syncRenderOptionsForMode();
+                renderExportDialog();
+            }}
+        ></export-dialog-element>
+    `, root);
+}
+
+function openExportDialog() {
+    if (!canvas.getExportRect()) return;
+    isExportDialogOpen = true;
+    syncRenderOptionsForMode();
+    renderExportDialog();
+}
 
 function isMaskDrawable(item: unknown): item is DrawablePolyline {
     return item instanceof DrawablePolyline && item.isMask;
@@ -196,7 +304,8 @@ function configureSelectEditorForMode(inMaskMode: boolean) {
 
 function syncRenderOptionsForMode(focusedIdOverride?: string | null) {
     if (!canvas) return;
-    if (isEditingEnabled && workspaceMode === "chip") {
+    const forceExportPreview = isExportViewSelected || isExportDialogOpen;
+    if (isEditingEnabled && workspaceMode === "chip" && !forceExportPreview) {
         const alpha = Math.max(0, Math.min(1, chipAnnotationOpacity / 100));
         const focusedId = focusedIdOverride !== undefined
             ? focusedIdOverride
@@ -243,6 +352,25 @@ function syncChipRailControls(focused: ChipNode | null) {
         rectBtn.title = hasFocusedChip ? "Mask rectangle (5)" : "Select a chip first to add a mask";
     }
     const hasMask = focusedChipHasMask(focused);
+    if (isExportViewSelected) {
+        syncVisibilityRailButton(
+            "buttonToggleMaskOutside",
+            false,
+            "Masked Out",
+            true,
+            "Masked-out exterior is hidden in Export View"
+        );
+        syncVisibilityRailButton(
+            "buttonToggleAnnotations",
+            hasAnyAnnotations(),
+            "Annotations",
+            true,
+            hasAnyAnnotations()
+                ? "Annotations are forced visible in Export View"
+                : "No annotations to display"
+        );
+        return;
+    }
     syncVisibilityRailButton(
         "buttonToggleMaskOutside",
         chipMaskOutsideOpacity > 0,
@@ -359,6 +487,8 @@ function syncModeUi() {
     const focused = inChipMode ? getFocusedMaskChipNode() : null;
     syncChipRailControls(focused);
     renderChipListPanel(focused ? focused.id : null);
+    syncExportActionButton();
+    if (!inChipMode) closeExportViewFlyout();
 }
 
 function setWorkspaceMode(nextMode: WorkspaceMode, options?: { keepSelection?: boolean }) {
@@ -422,7 +552,7 @@ type PolylineCreateMode = "polyline" | "rect";
 let polylineCreateMode: PolylineCreateMode = "polyline";
 
 function setActiveTool(buttonId: string) {
-    document.querySelectorAll<HTMLButtonElement>("#toolRail .tool-button").forEach(button => {
+    document.querySelectorAll<HTMLButtonElement>("#toolRail .tool-button, #toolRail .rail-row-btn").forEach(button => {
         button.classList.toggle("active", button.id === buttonId);
     });
 }
@@ -467,13 +597,99 @@ document.getElementById("buttonModeAnnotate").onclick = () => {
 document.getElementById("buttonModeChip").onclick = () => {
     if (isEditingEnabled) setWorkspaceMode("chip");
 };
+function syncExportViewFlyoutItems() {
+    const fitBtn = document.getElementById("buttonExportViewFit") as HTMLButtonElement | null;
+    const initBtn = document.getElementById("buttonExportViewInitial") as HTMLButtonElement | null;
+    if (fitBtn) fitBtn.disabled = canvas.getNodes().length === 0;
+    if (initBtn) initBtn.disabled = !canvas.getCameraRect();
+}
+
+function closeExportViewFlyout() {
+    const flyout = document.getElementById("exportViewFlyout");
+    const trigger = document.getElementById("buttonChipExportView");
+    if (flyout) flyout.hidden = true;
+    if (trigger) trigger.setAttribute("aria-expanded", "false");
+}
+
+function toggleExportViewFlyout() {
+    const flyout = document.getElementById("exportViewFlyout");
+    const trigger = document.getElementById("buttonChipExportView");
+    if (!flyout) return;
+    const nextOpen = flyout.hidden;
+    if (nextOpen) {
+        syncExportViewFlyoutItems();
+    }
+    flyout.hidden = !nextOpen;
+    if (trigger) trigger.setAttribute("aria-expanded", nextOpen ? "true" : "false");
+}
+
+document.addEventListener("pointerdown", (ev: Event) => {
+    const flyout = document.getElementById("exportViewFlyout");
+    const anchor = document.getElementById("exportViewFlyoutAnchor");
+    if (!flyout || flyout.hidden || !anchor) return;
+    if (!anchor.contains(ev.target as Node)) {
+        closeExportViewFlyout();
+    }
+});
+
 document.getElementById("buttonChipCamera").onclick = () => {
+    closeExportViewFlyout();
     if (!isEditingEnabled || workspaceMode !== "chip") return;
     if (Selection.getSelected().type === SelectType.CAMERA) {
         Selection.deselect(SelectType.CAMERA);
         return;
     }
     Selection.select(SelectType.CAMERA, cameraRectTarget);
+};
+document.getElementById("buttonChipExportView").onclick = () => {
+    if (!isEditingEnabled || workspaceMode !== "chip") return;
+    if (canvas.getExportRect()) {
+        closeExportViewFlyout();
+        if (Selection.getSelected().type === SelectType.EXPORT_VIEW) {
+            Selection.deselect(SelectType.EXPORT_VIEW);
+            return;
+        }
+        Selection.select(SelectType.EXPORT_VIEW, exportViewRectTarget);
+        return;
+    }
+    toggleExportViewFlyout();
+};
+document.getElementById("buttonExportViewFit").onclick = () => {
+    closeExportViewFlyout();
+    if (!isEditingEnabled || workspaceMode !== "chip") return;
+    const combined = canvas.getExportContentWorldAABB();
+    if (!combined) return;
+    const padded = padWorldRect(aabbToWorldRect(combined), EXPORT_VIEW_FIT_PADDING_MM);
+    annotationHistory.setExportView(canvas, padded, "exportView.fitContent");
+    Selection.select(SelectType.EXPORT_VIEW, exportViewRectTarget);
+    openExportDialog();
+};
+document.getElementById("buttonExportViewCurrent").onclick = () => {
+    closeExportViewFlyout();
+    if (!isEditingEnabled || workspaceMode !== "chip") return;
+    const visible = canvas.getVisibleWorldAABB();
+    if (!visible) return;
+    annotationHistory.setExportView(canvas, aabbToWorldRect(visible), "exportView.setFromView");
+    Selection.select(SelectType.EXPORT_VIEW, exportViewRectTarget);
+    openExportDialog();
+};
+document.getElementById("buttonExportViewInitial").onclick = () => {
+    closeExportViewFlyout();
+    if (!isEditingEnabled || workspaceMode !== "chip") return;
+    const cam = canvas.getCameraRect();
+    if (!cam) return;
+    annotationHistory.setExportView(canvas, cam, "exportView.setFromInitialView");
+    Selection.select(SelectType.EXPORT_VIEW, exportViewRectTarget);
+    openExportDialog();
+};
+document.getElementById("buttonExportViewCustom").onclick = () => {
+    closeExportViewFlyout();
+    if (!isEditingEnabled || workspaceMode !== "chip") return;
+    Selection.select(SelectType.EXPORT_VIEW, exportViewRectTarget);
+};
+document.getElementById("buttonOpenExportDialog").onclick = () => {
+    closeExportViewFlyout();
+    openExportDialog();
 };
 function startCreateMask(mode: PolylineCreateMode, explicitNode?: ChipNode, buttonId?: string): void {
     if (!isEditingEnabled || workspaceMode !== "chip") return;
@@ -578,6 +794,7 @@ annotationHistory.subscribe(() => {
     if (isEditingEnabled && workspaceMode === "chip") {
         syncChipRailControls(getFocusedMaskChipNode());
     }
+    syncExportActionButton();
 });
 
 class App {
@@ -869,6 +1086,27 @@ class App {
             enterBaseEditors();
             restorePrimaryToolHighlight();
         });
+
+        Selection.register(SelectType.EXPORT_VIEW, (target) => {
+            isExportViewSelected = true;
+            if (isEditingEnabled && workspaceMode !== "chip") {
+                setWorkspaceMode("chip", { keepSelection: true });
+            }
+            render(html`${panelDivider}<exportviewedit-element .canvas=${canvas} .onOpenExportDialog=${() => openExportDialog()}></exportviewedit-element>`, document.getElementById("panelSelected"));
+            primaryMouseTool = "select";
+            EditorCameraControl.allowLeftMousePan = false;
+            const rectEditor = canvas.findEditor(EditorName.RECT_EDIT) as EditorRectEdit;
+            if (rectEditor) rectEditor.setTarget(target);
+            canvas.enterEditors(EditorName.CAMERA_CONTROL, EditorName.RECT_EDIT);
+            setActiveTool("buttonChipExportView");
+        }, () => {
+            isExportViewSelected = false;
+            const rectEditor = canvas.findEditor(EditorName.RECT_EDIT) as EditorRectEdit;
+            if (rectEditor) rectEditor.setTarget(null);
+            render(html``, document.getElementById("panelSelected"));
+            enterBaseEditors();
+            restorePrimaryToolHighlight();
+        });
     }
 
     private refresh() {
@@ -929,6 +1167,8 @@ class App {
         if (titleElement && titleElement.updateComplete) titleElement.updateComplete.then(updateHistoryButtons);
         this.applyEditMode();
         this.updateDocumentDirtyState(false);
+        syncExportActionButton();
+        currentExportTitleProvider = () => this.annotationTitleDraft || this.annotation?.title || this.chipContent?.listname || this.chipContent?.name || "";
     }
 
     private onUserChange(userId: number, userName: string) {
@@ -1171,7 +1411,7 @@ class App {
                 return true;
             }
         }
-        if (canvas.getCameraRect()) return true;
+        if (canvas.getCameraRect() || canvas.getExportRect()) return true;
         const selected = Selection.getSelected();
         const pendingItem = (selected.type === SelectType.POLYLINE_CREATE || selected.type === SelectType.TEXT_CREATE)
             ? selected.item
@@ -1251,6 +1491,15 @@ function interceptKeys(evt: KeyboardEvent) {
     // Check for Alt+Gr (http://en.wikipedia.org/wiki/AltGr_key)
     if (ctrlDown && evt.altKey) return true;
 
+    if (evt.key === "Escape") {
+        const flyout = document.getElementById("exportViewFlyout");
+        if (flyout && !flyout.hidden) {
+            closeExportViewFlyout();
+            evt.preventDefault();
+            return false;
+        }
+    }
+
     // Save remains available while editing the annotation title.
     if (ctrlDown && evt.key.toLowerCase() === 's') {
         const saveButton = document.getElementById("buttonSaveAnnotation") as HTMLButtonElement;
@@ -1271,6 +1520,7 @@ function interceptKeys(evt: KeyboardEvent) {
                 "3": "buttonChipCamera",
                 "4": "buttonCreateMaskPolyline",
                 "5": "buttonCreateMaskRect",
+                "6": "buttonChipExportView",
             };
             const chipButtonId = chipToolByKey[key];
             const chipBtn = chipButtonId ? document.getElementById(chipButtonId) as HTMLButtonElement : null;
@@ -1469,7 +1719,7 @@ function ctrlX() {
     console.log("ctrlX");
     if (!isEditingEnabled) return true;
     let selected = Selection.getSelected();
-    if (!selected.type || selected.type === SelectType.CHIP || selected.type === SelectType.CAMERA) return false;
+    if (!selected.type || selected.type === SelectType.CHIP || selected.type === SelectType.CAMERA || selected.type === SelectType.EXPORT_VIEW) return false;
     if (workspaceMode === "chip") {
         const masks = collectSelectedMasks(selected as { item: unknown; type: SelectType });
         if (masks.length === 0) return false;
@@ -1499,7 +1749,7 @@ function ctrlX() {
 function ctrlC() {
     console.log("ctrlC");
     let selected = Selection.getSelected();
-    if (!selected.type || selected.type === SelectType.CHIP || selected.type === SelectType.CAMERA) return false;
+    if (!selected.type || selected.type === SelectType.CHIP || selected.type === SelectType.CAMERA || selected.type === SelectType.EXPORT_VIEW) return false;
     if (workspaceMode === "chip") {
         const masks = collectSelectedMasks(selected as { item: unknown; type: SelectType });
         if (masks.length === 0) return false;

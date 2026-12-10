@@ -2466,7 +2466,7 @@ button.advanced-chip-row.selected {
     left: 0;
     width: var(--editor-tools);
     padding: 0;
-    overflow: hidden;
+    overflow: visible;
     border: 1px solid var(--line-strong);
     border-radius: 0 0 9px 0;
     background: rgba(14, 25, 43, .68);
@@ -2667,6 +2667,183 @@ button.advanced-chip-row.selected {
     color: var(--ink-muted);
 }
 
+.rail-action-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.rail-row-btn {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3px;
+    width: 100%;
+    height: 26px;
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: rgba(11, 15, 22, .45);
+    color: var(--ink-muted);
+    font: inherit;
+    font-size: 8.5px;
+    font-weight: 600;
+    letter-spacing: -.03em;
+    white-space: nowrap;
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+}
+
+.rail-row-btn span {
+    text-align: right;
+}
+
+.rail-row-btn svg {
+    width: 12px;
+    height: 12px;
+    flex: 0 0 auto;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.rail-row-btn:hover {
+    border-color: var(--line-strong);
+    background: var(--panel-2);
+    color: var(--ink);
+}
+
+#toolRail.mode-chip .rail-row-btn.camera-row-btn.has-rect {
+    border-color: rgba(245, 158, 11, .45);
+    background: rgba(245, 158, 11, .09);
+    color: #fbbf24;
+}
+
+#toolRail.mode-chip .rail-row-btn.camera-row-btn.has-rect:hover {
+    border-color: rgba(245, 158, 11, .7);
+    background: rgba(245, 158, 11, .16);
+}
+
+#toolRail.mode-chip .rail-row-btn.camera-row-btn.active {
+    border-color: rgba(245, 158, 11, .88);
+    background: rgba(245, 158, 11, .24);
+    color: #fef08a;
+}
+
+#toolRail.mode-chip .rail-row-btn.export-view-row-btn.has-rect {
+    border-color: rgba(168, 85, 247, .48);
+    background: rgba(168, 85, 247, .1);
+    color: #c084fc;
+}
+
+#toolRail.mode-chip .rail-row-btn.export-view-row-btn.has-rect:hover {
+    border-color: rgba(168, 85, 247, .72);
+    background: rgba(168, 85, 247, .18);
+}
+
+#toolRail.mode-chip .rail-row-btn.export-view-row-btn.active {
+    border-color: rgba(192, 132, 252, .9);
+    background: rgba(168, 85, 247, .26);
+    color: #f3e8ff;
+}
+
+.rail-flyout-anchor {
+    position: relative;
+}
+
+.rail-flyout-menu {
+    position: absolute;
+    top: 0;
+    left: calc(100% + 8px);
+    z-index: 1020;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 128px;
+    padding: 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: rgba(15, 23, 42, .96);
+    box-shadow: 0 14px 32px rgba(0, 0, 0, .48);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+.rail-flyout-menu[hidden] {
+    display: none !important;
+}
+
+.rail-flyout-item {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.rail-flyout-item:hover:not(:disabled) {
+    border-color: rgba(168, 85, 247, .55);
+    background: rgba(168, 85, 247, .16);
+    color: #f3e8ff;
+}
+
+.rail-flyout-item:disabled {
+    opacity: .4;
+    cursor: not-allowed;
+}
+
+.topbar-export-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+    height: 29px;
+    padding: 0 11px;
+    border: 1px solid rgba(168, 85, 247, .72);
+    border-radius: 5px;
+    background: rgba(168, 85, 247, .2);
+    color: #e9d5ff;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(168, 85, 247, .18);
+    transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+}
+
+.topbar-export-btn[hidden] {
+    display: none !important;
+}
+
+.topbar-export-btn svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.topbar-export-btn:hover {
+    border-color: rgba(192, 132, 252, .95);
+    background: rgba(168, 85, 247, .32);
+    color: #fff;
+}
+
 .rail-visibility-stack {
     display: flex;
     flex-direction: column;
@@ -2750,6 +2927,58 @@ button.advanced-chip-row.selected {
 
 .cameraActionRow {
     gap: 4px;
+}
+
+.exportViewPrimaryBtn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    height: 32px;
+    margin-bottom: 8px;
+    padding: 0 10px;
+    border: 1px solid rgba(168, 85, 247, .75);
+    border-radius: 6px;
+    background: rgba(168, 85, 247, .22);
+    color: #f3e8ff;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+}
+
+.exportViewPrimaryBtn svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.exportViewPrimaryBtn:hover:not(:disabled) {
+    border-color: rgba(192, 132, 252, .95);
+    background: rgba(168, 85, 247, .34);
+    color: #fff;
+}
+
+.exportViewPrimaryBtn:disabled {
+    opacity: .42;
+    cursor: not-allowed;
+}
+
+.exportViewActionRow {
+    flex-wrap: wrap;
+}
+
+#propertyPanel .exportViewActionRow .cameraActionButton {
+    height: 28px;
+    padding: 0 8px;
+    font-size: 11px;
 }
 
 #propertyPanel .cameraActionButton {
@@ -3955,4 +4184,152 @@ body.comments-panel-visible #toast {
 
 .scaleBarTick.right {
     right: 0;
+}
+
+/* Export Dialog (reuses .advanced-chip-modal, .viewSettingsSection, .configButton) */
+.export-dialog-overlay {
+    z-index: 2500;
+}
+
+.export-dialog-modal {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    width: min(460px, calc(100vw - 32px));
+    height: auto;
+    max-height: calc(100vh - 48px);
+}
+
+.export-dialog-body {
+    display: flex;
+    flex-direction: column;
+    padding: 14px 20px 8px;
+    overflow-y: auto;
+}
+
+.export-dialog-body .viewSettingsSegmented button.active {
+    background: rgba(168, 85, 247, .38);
+}
+
+.export-dialog-body .viewSettingsStepChip.active {
+    border-color: rgba(168, 85, 247, .78);
+    background: rgba(168, 85, 247, .2);
+}
+
+.export-resolution-banner {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 10px;
+    padding: 9px 11px;
+    border: 1px solid rgba(168, 85, 247, .45);
+    border-radius: 6px;
+    background: rgba(168, 85, 247, .12);
+}
+
+.export-resolution-banner.warn {
+    border-color: rgba(245, 158, 11, .55);
+    background: rgba(245, 158, 11, .12);
+}
+
+.export-resolution-banner.error {
+    border-color: rgba(239, 68, 68, .6);
+    background: rgba(239, 68, 68, .12);
+}
+
+.export-res-value {
+    font-size: 14px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: #fff;
+}
+
+.export-res-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.export-quality-row {
+    margin-top: 6px;
+}
+
+.export-quality-row input[type="range"] {
+    flex: 1 1 auto;
+    accent-color: #a855f7;
+}
+
+.export-quality-row strong {
+    min-width: 36px;
+    text-align: right;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.export-progress-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: rgba(11, 15, 22, .55);
+    font-size: 11px;
+}
+
+.export-progress-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.export-progress-item .viewSettingsSubLabel {
+    margin-right: auto;
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.export-progress-meta {
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.export-progress-item strong {
+    min-width: 34px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.export-progress-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, .2);
+    overflow: hidden;
+}
+
+.export-progress-fill {
+    height: 100%;
+    background: #a855f7;
+    transition: width .12s ease;
+}
+
+.export-progress-fill.download {
+    background: #22d3ee;
+}
+
+.export-progress-fill.render {
+    background: #a855f7;
+}
+
+.export-dialog-modal>footer .configButton.export-submit-btn {
+    border-color: rgba(168, 85, 247, .82);
+    background: #9333ea;
+    color: #fff;
+}
+
+.export-dialog-modal>footer .configButton.export-submit-btn:hover:not(:disabled) {
+    background: #a855f7;
 }

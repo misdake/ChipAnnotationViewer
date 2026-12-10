@@ -12,6 +12,7 @@ export enum SelectType {
     MULTIPLE, // => Drawable[]. modify array content to change selected instead of Select(MULTIPLE, new_array)
     CHIP, // => ChipNode
     CAMERA, // => EditableRectTarget
+    EXPORT_VIEW, // => EditableRectTarget
 }
 
 export type SingleSelectType =
@@ -28,6 +29,7 @@ export type SelectionItemMap = {
     [SelectType.MULTIPLE]: Drawable[];
     [SelectType.CHIP]: ChipNode;
     [SelectType.CAMERA]: EditableRectTarget;
+    [SelectType.EXPORT_VIEW]: EditableRectTarget;
 };
 
 type SelectionItem = SelectionItemMap[SelectType];

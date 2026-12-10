@@ -96,7 +96,7 @@ export class CameraEditElement extends LitElement {
                     type="button"
                     title="Set initial view to current viewport"
                     @click=${() => this.setFromCurrentView()}
-                >Use View</button>
+                >Current View</button>
                 <button
                     class="configButton cameraActionButton"
                     type="button"
@@ -129,7 +129,7 @@ export class CameraEditElement extends LitElement {
                     </div>
                 </div>
             ` : html`
-                <div class="cameraEmptyHint">Drag on the canvas to draw an initial view frame, or click Use View.</div>
+                <div class="cameraEmptyHint">Drag on the canvas to draw an initial view frame, or click Current View.</div>
             `}
         `;
     }

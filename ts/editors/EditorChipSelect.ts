@@ -16,6 +16,7 @@ export class EditorChipSelect extends Editor {
     private static readonly CAMERA_BORDER_HIT_PX = 12;
 
     public onSelectCamera?: (startDrag?: { screenX: number; screenY: number }) => void;
+    public onSelectExportView?: (startDrag?: { screenX: number; screenY: number }) => void;
 
     private leftDown = false;
     private leftStartScreenX = 0;
@@ -61,23 +62,35 @@ export class EditorChipSelect extends Editor {
         this.dragTx = null;
     }
 
-    private isPointOnCameraBorder(env: Env, screenX: number, screenY: number): boolean {
-        const camera = env.scene ? env.scene.camera : null;
-        if (!camera) return false;
+    private isPointOnRectFrame(
+        env: Env,
+        rect: { x1: number; y1: number; x2: number; y2: number } | null,
+        screenX: number,
+        screenY: number,
+    ): boolean {
+        if (!rect) return false;
         const proj = env.viewport.worldProjection;
         const worldPos = proj.toLocal(screenX, screenY);
         const borderRadius = proj.sizeToLocal(Renderer.cssPx(EditorChipSelect.CAMERA_BORDER_HIT_PX));
-        if (hitTestRectBorder(camera, worldPos.x, worldPos.y, borderRadius)) return true;
+        if (hitTestRectBorder(rect, worldPos.x, worldPos.y, borderRadius)) return true;
 
-        // Also allow clicking the top-left "Initial View" pill area
-        const p1 = proj.toScreen(camera.x1, camera.y1);
-        const p2 = proj.toScreen(camera.x2, camera.y2);
+        // Also allow clicking the top-left frame label pill area
+        const p1 = proj.toScreen(rect.x1, rect.y1);
+        const p2 = proj.toScreen(rect.x2, rect.y2);
         const minX = Math.min(p1.x, p2.x);
         const minY = Math.min(p1.y, p2.y);
         const labelCenterY = minY >= Renderer.cssPx(18) ? minY - Renderer.cssPx(9) : minY + Renderer.cssPx(11);
         return screenX >= minX
             && screenX <= minX + Renderer.cssPx(84)
             && Math.abs(screenY - labelCenterY) <= Renderer.cssPx(14);
+    }
+
+    private isPointOnCameraBorder(env: Env, screenX: number, screenY: number): boolean {
+        return this.isPointOnRectFrame(env, env.scene ? env.scene.camera : null, screenX, screenY);
+    }
+
+    private isPointOnExportViewBorder(env: Env, screenX: number, screenY: number): boolean {
+        return this.isPointOnRectFrame(env, env.scene ? env.scene.exportView : null, screenX, screenY);
     }
 
     private pickTopChipAtScreen(env: Env, screenX: number, screenY: number): ChipNode {
@@ -97,6 +110,10 @@ export class EditorChipSelect extends Editor {
     }
 
     public tryBeginCameraDrag(env: Env, event: MouseIn): boolean {
+        if (this.isPointOnExportViewBorder(env, event.offsetX, event.offsetY) && this.onSelectExportView) {
+            this.onSelectExportView({ screenX: event.offsetX, screenY: event.offsetY });
+            return true;
+        }
         if (this.isPointOnCameraBorder(env, event.offsetX, event.offsetY) && this.onSelectCamera) {
             this.onSelectCamera({ screenX: event.offsetX, screenY: event.offsetY });
             return true;
@@ -179,6 +196,7 @@ export class EditorChipSelect extends Editor {
     }
 
     public getHoverCursor(env: Env, event: MouseIn): string {
+        if (this.isPointOnExportViewBorder(env, event.offsetX, event.offsetY)) return "move";
         if (this.isPointOnCameraBorder(env, event.offsetX, event.offsetY)) return "move";
         const hit = this.pickTopChipAtScreen(env, event.offsetX, event.offsetY);
         if (!hit) return "";
@@ -354,24 +372,39 @@ export class EditorChipSelect extends Editor {
 
         const camera = env.scene ? env.scene.camera : null;
         if (camera && selected.type !== SelectType.CAMERA) {
-            const proj = env.viewport.worldProjection;
-            const p1 = proj.toScreen(camera.x1, camera.y1);
-            const p2 = proj.toScreen(camera.x2, camera.y2);
-            const minX = Math.min(p1.x, p2.x);
-            const minY = Math.min(p1.y, p2.y);
-            const maxX = Math.max(p1.x, p2.x);
-            const maxY = Math.max(p1.y, p2.y);
-
-            renderer.setColor("rgba(0, 0, 0, 0.45)");
-            renderer.drawRect(minX, minY, maxX, maxY, false, true, Renderer.cssPx(3.5));
-
-            renderer.setColor("rgba(245, 158, 11, 0.82)");
-            renderer.drawRect(minX, minY, maxX, maxY, false, true, Renderer.cssPx(1.5));
-
-            const labelSize = Renderer.cssPx(11);
-            const labelY = minY >= Renderer.cssPx(18) ? minY - Renderer.cssPx(9) : minY + Renderer.cssPx(11);
-            renderer.setColor("rgba(245, 158, 11, 0.95)");
-            renderer.drawText("Initial View", labelSize, minX + Renderer.cssPx(4), labelY, "left", "middle", 1);
+            this.renderInactiveRectFrame(renderer, env, camera, "rgba(245, 158, 11, 0.82)", "rgba(245, 158, 11, 0.95)", "Initial View");
         }
+        const exportView = env.scene ? env.scene.exportView : null;
+        if (exportView && selected.type !== SelectType.EXPORT_VIEW) {
+            this.renderInactiveRectFrame(renderer, env, exportView, "rgba(168, 85, 247, 0.85)", "rgba(192, 132, 252, 0.96)", "Export View");
+        }
+    }
+
+    private renderInactiveRectFrame(
+        renderer: Renderer,
+        env: Env,
+        rect: { x1: number; y1: number; x2: number; y2: number },
+        strokeColor: string,
+        labelColor: string,
+        label: string,
+    ): void {
+        const proj = env.viewport.worldProjection;
+        const p1 = proj.toScreen(rect.x1, rect.y1);
+        const p2 = proj.toScreen(rect.x2, rect.y2);
+        const minX = Math.min(p1.x, p2.x);
+        const minY = Math.min(p1.y, p2.y);
+        const maxX = Math.max(p1.x, p2.x);
+        const maxY = Math.max(p1.y, p2.y);
+
+        renderer.setColor("rgba(0, 0, 0, 0.45)");
+        renderer.drawRect(minX, minY, maxX, maxY, false, true, Renderer.cssPx(3.5));
+
+        renderer.setColor(strokeColor);
+        renderer.drawRect(minX, minY, maxX, maxY, false, true, Renderer.cssPx(1.5));
+
+        const labelSize = Renderer.cssPx(11);
+        const labelY = minY >= Renderer.cssPx(18) ? minY - Renderer.cssPx(9) : minY + Renderer.cssPx(11);
+        renderer.setColor(labelColor);
+        renderer.drawText(label, labelSize, minX + Renderer.cssPx(4), labelY, "left", "middle", 1);
     }
 }

@@ -671,6 +671,26 @@ export class Canvas {
         return false;
     }
 
+    public getExportRect(): AnnotationCameraRect | null {
+        return this.scene.getExportRect();
+    }
+
+    public setExportRect(rect: AnnotationCameraRect | null): boolean {
+        if (this.scene.setExportRect(rect)) {
+            this.requestRender();
+            return true;
+        }
+        return false;
+    }
+
+    public focusExportRect(): boolean {
+        if (this.scene.focusExportRect()) {
+            this.requestRender();
+            return true;
+        }
+        return false;
+    }
+
     public fitAll(): void {
         this.scene.fitAll();
         this.requestRender();
@@ -691,6 +711,9 @@ export class Canvas {
     }
     public getDrawablesAABB(drawables: Drawable[]): AABB {
         return this.scene.getDrawablesWorldAABB(drawables, this.renderer);
+    }
+    public getExportContentWorldAABB(): AABB | null {
+        return this.scene.getExportContentWorldAABB(this.renderer);
     }
     public focusDrawables(drawables: Drawable[], padding: number = 48): boolean {
         const bounds = this.getDrawablesAABB(drawables);

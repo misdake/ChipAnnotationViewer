@@ -68,9 +68,8 @@ export class EditorSelect extends Editor {
         }
         if (this.targetMode === "masks") {
             return [
-                Editor.usage("left click a mask (or click chip / camera border)"),
-                Editor.usage("hold ctrl while clicking or box selecting to add masks"),
-                Editor.usage("drag empty space to box select masks"),
+                Editor.usage("left click a mask (or click chip / initial view border)"),
+                Editor.usage("hold ctrl while clicking to select multiple masks"),
                 Editor.usage("drag selected mask to move it"),
                 Editor.usage("right click to clear selection"),
             ];
@@ -225,7 +224,19 @@ export class EditorSelect extends Editor {
                     }
 
                     if (self.isBoxSelecting) {
-                        if (self.dragging) {
+                        if (self.targetMode === "masks") {
+                            const moved = Math.hypot(
+                                event.offsetX - self.dragStartScreenX,
+                                event.offsetY - self.dragStartScreenY,
+                            ) >= Renderer.cssPx(EditorSelect.BOX_SELECT_MIN_DRAG_PX);
+                            if (!moved) {
+                                let candidates = self.measurementOnly ? env.polylines : undefined;
+                                self.selectAtPoint(x, y, env, event.ctrlKey, candidates);
+                                if (!Selection.getSelected().type && !event.ctrlKey && self.onEmptyClick) {
+                                    self.onEmptyClick(env, event);
+                                }
+                            }
+                        } else if (self.dragging) {
                             self.resetPickCycle();
                             let selected = self.previewSelection;
                             if (selected.length > 0) {
@@ -325,7 +336,7 @@ export class EditorSelect extends Editor {
                     return true;
                 }
 
-                if (self.isBoxSelecting && (event.buttons & 1)) {
+                if (self.isBoxSelecting && self.targetMode !== "masks" && (event.buttons & 1)) {
                     let dx = event.offsetX - self.dragStartScreenX;
                     let dy = event.offsetY - self.dragStartScreenY;
                     if (Math.hypot(dx, dy) >= Renderer.cssPx(EditorSelect.BOX_SELECT_MIN_DRAG_PX)) {
@@ -349,7 +360,7 @@ export class EditorSelect extends Editor {
 
                         self.previewSelection = [];
 
-                        if (!self.measurementOnly && self.targetMode !== "masks") {
+                        if (!self.measurementOnly) {
                             for (let text of env.texts) {
                                 let aabb = self.getAABB(text);
                                 if (aabb) {
@@ -361,8 +372,7 @@ export class EditorSelect extends Editor {
                             }
                         }
 
-                        const boxPolylines = self.targetMode === "masks" ? env.masks : env.polylines;
-                        for (let polyline of boxPolylines) {
+                        for (let polyline of env.polylines) {
                             if (polyline.calculator.intersectsAABB(minX, minY, maxX, maxY)) {
                                 self.previewSelection.push(polyline);
                             }
@@ -643,7 +653,7 @@ export class EditorSelect extends Editor {
 
     private drawPolylineHandles(polyline: DrawablePolyline, renderer: Renderer, proj: Projection2D) {
         if (polyline.isMask && polyline.getPoints().length >= 3) {
-            renderer.setFillColor(polyline.maskEnabled ? "rgba(52, 211, 153, 0.12)" : "rgba(148, 163, 184, 0.12)");
+            renderer.setFillColor("rgba(52, 211, 153, 0.12)");
             renderer.renderPolyline(proj, polyline.getPoints() as Point[], true, true, false);
         }
         const outerRadius = Renderer.cssPx(5);

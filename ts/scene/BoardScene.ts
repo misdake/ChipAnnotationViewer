@@ -200,7 +200,6 @@ export class BoardScene {
         node.masks = (snapshot.masks || []).map(mask =>
             createMaskPolyline(
                 (mask.points || []).map(pt => new Point(pt.x, pt.y)),
-                mask.enabled !== false,
                 snapshot.id,
             ));
         node.ensureTileMap(this.onTileLoaded);
@@ -485,14 +484,14 @@ export class BoardScene {
             this.viewport.setPanBounds(null);
             return;
         }
-        let anyHasEnabledMask = false;
+        let anyHasMask = false;
         let anyPanCropped = false;
         const fitBoxes: AABB[] = [];
         const panBoxes: AABB[] = [];
         for (const node of this.nodes) {
-            const hasMask = prepareMaskPolygons(node.getEnabledMaskPolygons()).length > 0;
+            const hasMask = prepareMaskPolygons(node.getMaskPolygons()).length > 0;
             if (hasMask) {
-                anyHasEnabledMask = true;
+                anyHasMask = true;
             }
             const effectiveBox = node.getEffectiveWorldAABB();
             if (effectiveBox) {
@@ -509,7 +508,7 @@ export class BoardScene {
                 }
             }
         }
-        this.viewport.setFitBounds(anyHasEnabledMask && fitBoxes.length > 0 ? AABB.combineAll(fitBoxes) : null);
+        this.viewport.setFitBounds(anyHasMask && fitBoxes.length > 0 ? AABB.combineAll(fitBoxes) : null);
         this.viewport.setPanBounds(anyPanCropped && panBoxes.length > 0 ? AABB.combineAll(panBoxes) : null);
     }
 
@@ -542,7 +541,7 @@ export class BoardScene {
             for (const entry of chipEntry.masks) {
                 if (!entry || !Array.isArray(entry.points) || entry.points.length < 3) continue;
                 const points = entry.points.map(pt => new Point(pt.x, pt.y));
-                node.masks.push(createMaskPolyline(points, entry.enabled !== false, node.id));
+                node.masks.push(createMaskPolyline(points, node.id));
             }
         }
     }
@@ -658,15 +657,9 @@ export class BoardScene {
             const effectiveListed = node.listed !== false || (!hasListed && index === 0);
             if (!effectiveListed) instance.listed = false;
             if (node.masks.length > 0) {
-                instance.masks = node.masks.map(mask => {
-                    const entry: AnnotationMask = {
-                        points: mask.getPoints().map(p => ({ x: p.x, y: p.y })),
-                    };
-                    if (!mask.maskEnabled) {
-                        entry.enabled = false;
-                    }
-                    return entry;
-                });
+                instance.masks = node.masks.map(mask => ({
+                    points: mask.getPoints().map(p => ({ x: p.x, y: p.y })),
+                }));
             }
             return instance;
         });

@@ -1,6 +1,6 @@
 import { customElement, html, LitElement, property } from "lit-element";
 import { Canvas } from "../Canvas";
-import { DrawablePolyline, syncMaskPolylineStyle } from "../editable/DrawablePolyline";
+import { DrawablePolyline } from "../editable/DrawablePolyline";
 import { annotationHistory } from "../history/AnnotationHistory";
 import { ChipNode } from "../scene/ChipNode";
 import { Selection, SelectType } from "../scene/Selection";
@@ -117,18 +117,6 @@ export class ChipEditElement extends LitElement {
         this.canvas.getElement().focus({ preventScroll: true });
     }
 
-    private toggleMaskEnabled(mask: DrawablePolyline, enabled: boolean): void {
-        if (!this.canvas || !mask) return;
-        annotationHistory.mutateDrawables(this.canvas, [mask], "mask.enabled", items => {
-            for (const item of items as DrawablePolyline[]) {
-                item.maskEnabled = enabled;
-                syncMaskPolylineStyle(item);
-            }
-        });
-        this.requestUpdate();
-    }
-
-        const canRemove = this.canvas ? this.canvas.canRemoveChipNode(this.node) : false;
     private deleteMask(mask: DrawablePolyline): void {
         if (!this.canvas || !mask) return;
         annotationHistory.removeDrawables(this.canvas, [mask], "mask.delete");
@@ -140,6 +128,7 @@ export class ChipEditElement extends LitElement {
 
         const { chip, chipScale, transform } = this.node;
         const locked = !!this.node.fixed;
+        const canRemove = this.canvas ? this.canvas.canRemoveChipNode(this.node) : false;
         const listed = this.node.listed !== false;
         const canUnlist = this.canvas ? this.canvas.canSetChipListed(this.node, false) : false;
         const listedDisabled = listed && !canUnlist;
@@ -166,11 +155,6 @@ export class ChipEditElement extends LitElement {
                 <button class="iconButton" type="button" title="Flip X" aria-label="Flip X"
                     ?disabled=${locked}
                     @click=${() => this.flipChip("x")}>${flipXIcon}</button>
-                <button class="iconButton deleteIconButton" type="button"
-                    ?disabled=${!canRemove}
-                    title=${canRemove ? "Remove chip from canvas" : "Cannot remove the last chip"}
-                    aria-label="Remove chip from canvas"
-                    @click=${() => this.removeChip()}>${deleteIcon}</button>
                 <button class="iconButton" type="button" title="Flip Y" aria-label="Flip Y"
                     ?disabled=${locked}
                     @click=${() => this.flipChip("y")}>${flipYIcon}</button>
@@ -182,6 +166,11 @@ export class ChipEditElement extends LitElement {
                     @click=${() => this.resetPosition()}>0,0</button>
                 <button class="iconButton selectionFocusButton" type="button" title="Focus chip" aria-label="Focus chip"
                     @click=${() => this.focusChip()}>${focusSelectionIcon}</button>
+                <button class="iconButton deleteIconButton" type="button"
+                    ?disabled=${!canRemove}
+                    title=${canRemove ? "Remove chip from canvas" : "Cannot remove the last chip"}
+                    aria-label="Remove chip from canvas"
+                    @click=${() => this.removeChip()}>${deleteIcon}</button>
             </div>
             <div class="chipEditInfo">
                 <div class="chipEditRow">
@@ -242,10 +231,6 @@ export class ChipEditElement extends LitElement {
                     <div class="chipMasksList">
                         ${this.node.masks.map((mask, index) => html`
                             <div class="chipMaskRow">
-                                <tristate-checkbox
-                                    .state=${mask.maskEnabled ? "all" : "none"}
-                                    .onChange=${(state: "none" | "all") => this.toggleMaskEnabled(mask, state === "all")}
-                                ></tristate-checkbox>
                                 <button class="chipMaskSelectBtn" type="button" @click=${() => this.selectMask(mask)}>
                                     Mask ${index + 1}
                                 </button>

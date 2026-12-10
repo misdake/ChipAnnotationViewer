@@ -77,16 +77,16 @@ export class ChipNode implements ViewportBoundsItem {
     }
 
     public getEffectiveWorldAABB(): AABB | null {
-        const prepared = prepareMaskPolygons(this.getEnabledMaskPolygons());
+        const prepared = prepareMaskPolygons(this.getMaskPolygons());
         if (prepared.length === 0) return this.getWorldAABB();
         const localBounds = computeEffectiveMaskBounds(this.getLocalAABB(), prepared);
         return localBounds ? this.transform.localAABBToWorld(localBounds) : null;
     }
 
-    public getEnabledMaskPolygons(): MaskPolygon[] {
+    public getMaskPolygons(): MaskPolygon[] {
         const result: MaskPolygon[] = [];
         for (const mask of this.masks) {
-            if (!mask.maskEnabled || mask.editor.pointCount() < 3) continue;
+            if (mask.editor.pointCount() < 3) continue;
             result.push({
                 points: mask.getPoints().map(pt => ({ x: pt.x, y: pt.y })),
             });
@@ -95,18 +95,18 @@ export class ChipNode implements ViewportBoundsItem {
     }
 
     public hasHiddenMaskClip(): boolean {
-        const prepared = prepareMaskPolygons(this.getEnabledMaskPolygons());
+        const prepared = prepareMaskPolygons(this.getMaskPolygons());
         if (prepared.length === 0) return false;
         return computeEffectiveMaskBounds(this.getLocalAABB(), prepared) === null;
     }
 
-    public hitTestWorld(wx: number, wy: number, respectEnabledMasks: boolean = false): boolean {
+    public hitTestWorld(wx: number, wy: number, respectMasks: boolean = false): boolean {
         const local = this.transform.worldToLocal(wx, wy);
         const insideChip = local.x >= 0 && local.x <= this.chipScale.widthMm
             && local.y >= 0 && local.y <= this.chipScale.heightMm;
         if (!insideChip) return false;
-        if (!respectEnabledMasks) return true;
-        const prepared = prepareMaskPolygons(this.getEnabledMaskPolygons());
+        if (!respectMasks) return true;
+        const prepared = prepareMaskPolygons(this.getMaskPolygons());
         if (prepared.length === 0) return true;
         for (const poly of prepared) {
             if (pointInPolygon(local.x, local.y, poly.points)) {

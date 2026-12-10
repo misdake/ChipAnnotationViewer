@@ -153,18 +153,15 @@ function migrateTopLevelMasks(
             tx.alignLocalAABBTopLeftTo(new AABB(0, 0, w, h), 0, 0);
         }
     }
-    target.masks = topMasks.map(mask => {
-        const entry: AnnotationMask = {
-            points: mask.points.map(pt => tx.worldToLocal(pt.x, pt.y)),
-        };
-        if (mask.enabled === false) entry.enabled = false;
-        return entry;
-    });
+    target.masks = topMasks.map(mask => ({
+        points: mask.points.map(pt => tx.worldToLocal(pt.x, pt.y)),
+    }));
 }
 
 function normalizeMaskEntry(entry: unknown): AnnotationMask | null {
     if (!entry || typeof entry !== "object") return null;
     const obj = entry as JsonObject;
+    if (obj.enabled === false) return null;
     if (!Array.isArray(obj.points)) return null;
     const points: AnnotationMaskPoint[] = [];
     for (const pt of obj.points) {
@@ -176,11 +173,7 @@ function normalizeMaskEntry(entry: unknown): AnnotationMask | null {
         }
     }
     if (points.length < 3) return null;
-    const mask: AnnotationMask = { points };
-    if (obj.enabled === false) {
-        mask.enabled = false;
-    }
-    return mask;
+    return { points };
 }
 
 function normalizeMaskList(masks: unknown): AnnotationMask[] | undefined {

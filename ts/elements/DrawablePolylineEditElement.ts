@@ -1,5 +1,5 @@
 import { customElement, html, LitElement, property, TemplateResult } from "lit-element";
-import { DrawablePolyline, syncMaskPolylineStyle } from "../editable/DrawablePolyline";
+import { DrawablePolyline } from "../editable/DrawablePolyline";
 import { DrawableText } from "../editable/DrawableText";
 import { Canvas } from "../Canvas";
 import { Renderer } from "../Renderer";
@@ -188,18 +188,6 @@ export class PolylineEdit extends LitElement {
         });
         this.requestUpdate();
     };
-    private getMaskEnabledState(): TriState {
-        return getTriState(this.polylines, p => p.maskEnabled);
-    }
-    private onMaskEnabledChange = (enabled: boolean) => {
-        annotationHistory.mutateDrawables(this.canvas, this.polylines, "mask.enabled", (items) => {
-            for (const polyline of items as DrawablePolyline[]) {
-                polyline.maskEnabled = enabled;
-                syncMaskPolylineStyle(polyline);
-            }
-        });
-        this.requestUpdate();
-    };
     private onSizeInput = (options: { screen?: number; canvas?: number }) => {
         annotationHistory.mutateDrawables(this.canvas, this.polylines, "polyline.size", (items) => {
             for (const polyline of items as DrawablePolyline[]) {
@@ -260,19 +248,7 @@ export class PolylineEdit extends LitElement {
                 <span>${this.measurementLabel}</span>
                 <strong id="polylineTextArea">${this.measurementValue}</strong>
             </div>` : html``}
-            ${this.maskMode ? html`
-                <div class="editorConfigSection">
-                    <div class="configColorHeader">
-                        <span class="configColorPrimary editorConfigTitle">
-                            <tristate-checkbox
-                                .state="${this.getMaskEnabledState()}"
-                                label="Enabled"
-                                .onChange="${(state: "none" | "all") => this.onMaskEnabledChange(state === "all")}"
-                            ></tristate-checkbox>
-                        </span>
-                    </div>
-                </div>
-            ` : html`
+            ${this.maskMode ? html`` : html`
             <div class="editorConfigSection${strokeVisible ? "" : " collapsed"}${this.strokeChangedByUser ? "" : " noAnimation"}">
                 <div class="configColorHeader">
                     <span class="configColorPrimary editorConfigTitle">

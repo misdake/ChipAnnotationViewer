@@ -559,7 +559,6 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
     isEditableDeleteClone = true;
     isEditableColor = true;
     public isMask: boolean = false;
-    public maskEnabled: boolean = true;
     public maskOwnerId: string = null;
 
     private readonly points: Point[];
@@ -655,7 +654,7 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
         if (!this.check()) return undefined;
         if (this.isMask) {
             const offsetPoints = this.points.map(point => new Point(point.x + offsetX, point.y + offsetY));
-            const clone = createMaskPolyline(offsetPoints, this.maskEnabled, this.maskOwnerId);
+            const clone = createMaskPolyline(offsetPoints, this.maskOwnerId);
             canvas.env.addMask(clone);
             canvas.requestRender();
             return clone;
@@ -702,27 +701,11 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
 
 }
 
-const MASK_ENABLED_STROKE = packRgba(52, 211, 153, 242);
-const MASK_ENABLED_FILL = packRgba(52, 211, 153, 18);
-const MASK_DISABLED_STROKE = packRgba(148, 163, 184, 210);
-const MASK_DISABLED_FILL = packRgba(148, 163, 184, 15);
-
-export function syncMaskPolylineStyle(polyline: DrawablePolyline): void {
-    if (!polyline) return;
-    polyline.style.applyPack(new DrawablePolylinePack(
-        null,
-        true,
-        new Size(2),
-        true,
-        polyline.maskEnabled ? MASK_ENABLED_FILL : MASK_DISABLED_FILL,
-        true,
-        polyline.maskEnabled ? MASK_ENABLED_STROKE : MASK_DISABLED_STROKE,
-    ));
-}
+const MASK_STROKE = packRgba(52, 211, 153, 242);
+const MASK_FILL = packRgba(52, 211, 153, 18);
 
 export function createMaskPolyline(
     points: Point[] = [],
-    enabled: boolean = true,
     ownerId: string = null,
     historyId?: number,
 ): DrawablePolyline {
@@ -731,12 +714,11 @@ export function createMaskPolyline(
         true,
         new Size(2),
         true,
-        enabled ? MASK_ENABLED_FILL : MASK_DISABLED_FILL,
+        MASK_FILL,
         true,
-        enabled ? MASK_ENABLED_STROKE : MASK_DISABLED_STROKE,
+        MASK_STROKE,
     ), historyId);
     polyline.isMask = true;
-    polyline.maskEnabled = enabled !== false;
     polyline.maskOwnerId = ownerId;
     return polyline;
 }

@@ -32,7 +32,6 @@ export interface AnnotationMaskPoint {
 
 export interface AnnotationMask {
     points: AnnotationMaskPoint[];
-    enabled?: boolean;
 }
 
 export class Annotation {

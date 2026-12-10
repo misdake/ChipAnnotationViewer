@@ -1,7 +1,7 @@
 import { Canvas } from "../Canvas";
 import { AnnotationCameraRect, AnnotationMask } from "../data/Annotation";
 import { Drawable } from "../editable/Drawable";
-import { createMaskPolyline, DrawablePolyline, DrawablePolylinePack, Point, syncMaskPolylineStyle } from "../editable/DrawablePolyline";
+import { createMaskPolyline, DrawablePolyline, DrawablePolylinePack, Point } from "../editable/DrawablePolyline";
 import { DrawableText, DrawableTextPack } from "../editable/DrawableText";
 import { EditableRectTarget } from "../editors/EditorRectEdit";
 import { cloneWorldRect } from "../editors/RectGeometry";
@@ -534,7 +534,6 @@ export class AnnotationHistory {
                     const mask = snapshot.value as AnnotationMask;
                     return createMaskPolyline(
                         (mask.points || []).map(pt => new Point(pt.x, pt.y)),
-                        mask.enabled !== false,
                         snapshot.ownerId || node.id,
                         snapshot.id,
                     );
@@ -675,7 +674,6 @@ function captureChipNode(canvas: Canvas, node: ChipNode): ChipNodeSnapshot {
 function cloneMaskSnapshot(mask: DrawablePolyline): AnnotationMask {
     return {
         points: mask.getPoints().map(pt => ({ x: pt.x, y: pt.y })),
-        enabled: mask.maskEnabled !== false,
     };
 }
 
@@ -723,8 +721,6 @@ function restoreKind<T extends HistoryDrawable>(
             if (item instanceof DrawablePolyline) {
                 if (item.isMask) {
                     const mask = snapshot.value as AnnotationMask;
-                    item.maskEnabled = mask.enabled !== false;
-                    syncMaskPolylineStyle(item);
                     const nextPack = item.pack();
                     nextPack.points = (mask.points || []).map(pt => new Point(pt.x, pt.y));
                     item.applyPack(nextPack);

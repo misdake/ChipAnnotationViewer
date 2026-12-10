@@ -2667,84 +2667,85 @@ button.advanced-chip-row.selected {
     color: var(--ink-muted);
 }
 
-.rail-opacity-control {
+.rail-visibility-stack {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 5px 4px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: rgba(11, 15, 22, .45);
-    box-sizing: border-box;
 }
 
-.rail-opacity-header {
+.rail-visibility-btn {
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     align-items: center;
-    gap: 2px;
-    width: 100%;
-    padding: 0;
-    border: none;
-    background: transparent;
-    color: var(--ink-muted);
-    font: inherit;
-    line-height: 1.1;
-    cursor: pointer;
-}
-
-.rail-opacity-header:hover {
-    color: var(--ink);
-}
-
-.rail-opacity-title {
-    font-size: 9px;
-    font-weight: 600;
-    letter-spacing: .01em;
-}
-
-.rail-opacity-state {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     gap: 3px;
-    font-size: 10px;
+    width: 100%;
+    padding: 4px 3px;
+    border: 1px solid rgba(34, 211, 238, .42);
+    border-radius: 6px;
+    background: rgba(34, 211, 238, .12);
+    color: #67e8f9;
+    font: inherit;
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: border-color .15s ease, background-color .15s ease, color .15s ease, opacity .15s ease;
 }
 
-.rail-opacity-header svg {
-    width: 11px;
-    height: 11px;
+.rail-visibility-btn:hover {
+    border-color: rgba(34, 211, 238, .75);
+    background: rgba(34, 211, 238, .2);
+}
+
+.rail-vis-label {
+    font-size: 8.5px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -.03em;
+    white-space: nowrap;
+}
+
+.rail-visibility-btn svg {
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.8;
+    stroke-width: 1.75;
     stroke-linecap: round;
     stroke-linejoin: round;
 }
 
-.rail-opacity-control.muted .icon-visible {
+.rail-vis-eye {
+    width: 11px;
+    height: 11px;
+    flex: 0 0 auto;
+    opacity: .9;
+}
+
+.rail-visibility-btn.muted {
+    border-color: var(--line);
+    background: rgba(11, 15, 22, .45);
+    color: var(--ink-muted);
+}
+
+.rail-visibility-btn.muted:hover {
+    border-color: var(--line-strong);
+    background: var(--panel-2);
+    color: var(--ink);
+}
+
+.rail-visibility-btn:disabled,
+.rail-visibility-btn:disabled:hover {
+    opacity: .4;
+    cursor: not-allowed;
+    border-color: var(--line);
+    background: rgba(11, 15, 22, .45);
+    color: var(--ink-muted);
+}
+
+.rail-visibility-btn.muted .icon-visible {
     display: none;
 }
 
-.rail-opacity-control:not(.muted) .icon-hidden {
+.rail-visibility-btn:not(.muted) .icon-hidden {
     display: none;
-}
-
-.rail-opacity-value {
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
-    color: #67e8f9;
-}
-
-.rail-opacity-control.muted .rail-opacity-value {
-    color: #fcd34d;
-}
-
-.rail-opacity-slider {
-    width: 100%;
-    height: 12px;
-    margin: 0;
-    accent-color: #22d3ee;
-    cursor: pointer;
 }
 
 .cameraActionRow {

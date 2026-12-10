@@ -71,35 +71,6 @@ function tracePolylinePath(g: Graphics, points: readonly { x: number; y: number 
     }
 }
 
-function traceDashedPolyline(
-    g: Graphics,
-    points: readonly { x: number; y: number }[],
-    closed: boolean,
-    dashLen: number,
-    gapLen: number,
-): void {
-    const count = points.length;
-    if (count < 2) return;
-    const step = dashLen + gapLen;
-    if (!(step > 0) || !(dashLen > 0)) return;
-    const edgeCount = closed && count >= 3 ? count : count - 1;
-    for (let i = 0; i < edgeCount; i++) {
-        const a = points[i];
-        const b = points[(i + 1) % count];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const len = Math.hypot(dx, dy);
-        if (len <= 1e-6) continue;
-        const ux = dx / len;
-        const uy = dy / len;
-        for (let t = 0; t < len; t += step) {
-            const tEnd = Math.min(len, t + dashLen);
-            g.moveTo(a.x + ux * t, a.y + uy * t);
-            g.lineTo(a.x + ux * tEnd, a.y + uy * tEnd);
-        }
-    }
-}
-
 function destroyPolylineView(view: PolylineView): void {
     view.container.removeFromParent();
     if (!view.fillGraphics.destroyed) view.fillGraphics.destroy();
@@ -153,7 +124,7 @@ class ChipNodeView {
         showEditMask: boolean,
         maskOutsideAlpha: number,
     ): void {
-        const preparedLocalMasks = prepareMaskPolygons(node.getEnabledMaskPolygons());
+        const preparedLocalMasks = prepareMaskPolygons(node.getMaskPolygons());
         const hasActiveMasks = preparedLocalMasks.length > 0;
         const tileMap = node.getTileMap();
 
@@ -386,25 +357,14 @@ export class RetainedScenePresenter {
             if (pts.length < 2) continue;
             const screenPts = pts.map(pt => proj.toScreen(pt.x, pt.y));
             const closed = pts.length >= 3;
-            if (mask.maskEnabled) {
-                if (closed) {
-                    tracePolylinePath(g, screenPts, true);
-                    g.fill({ color: 0x34d399, alpha: 0.05 });
-                }
-                tracePolylinePath(g, screenPts, closed);
-                g.stroke({ width: 3.5 * dpr, color: 0x000000, alpha: 0.55, cap: 'round', join: 'round' });
-                tracePolylinePath(g, screenPts, closed);
-                g.stroke({ width: 2 * dpr, color: 0x34d399, alpha: 0.95, cap: 'round', join: 'round' });
-            } else {
-                if (closed) {
-                    tracePolylinePath(g, screenPts, true);
-                    g.fill({ color: 0x94a3b8, alpha: 0.05 });
-                }
-                traceDashedPolyline(g, screenPts, closed, 6 * dpr, 4 * dpr);
-                g.stroke({ width: 3 * dpr, color: 0x000000, alpha: 0.45, cap: 'round', join: 'round' });
-                traceDashedPolyline(g, screenPts, closed, 6 * dpr, 4 * dpr);
-                g.stroke({ width: 1.75 * dpr, color: 0x94a3b8, alpha: 0.9, cap: 'round', join: 'round' });
+            if (closed) {
+                tracePolylinePath(g, screenPts, true);
+                g.fill({ color: 0x34d399, alpha: 0.05 });
             }
+            tracePolylinePath(g, screenPts, closed);
+            g.stroke({ width: 3.5 * dpr, color: 0x000000, alpha: 0.55, cap: 'round', join: 'round' });
+            tracePolylinePath(g, screenPts, closed);
+            g.stroke({ width: 2 * dpr, color: 0x34d399, alpha: 0.95, cap: 'round', join: 'round' });
         }
     }
 

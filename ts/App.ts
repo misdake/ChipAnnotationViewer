@@ -39,10 +39,8 @@ let isScratchEditing = false;
 let isSelectionEnabled = false;
 type WorkspaceMode = "annotate" | "chip";
 let workspaceMode: WorkspaceMode = "annotate";
-let chipAnnotationOpacity = 35;
-let lastNonZeroChipAnnotationOpacity = 35;
-let chipMaskOutsideOpacity = 35;
-let lastNonZeroChipMaskOutsideOpacity = 35;
+let chipAnnotationOpacity = 50;
+let chipMaskOutsideOpacity = 0;
 type PrimaryMouseTool = "select" | "pan";
 let primaryMouseTool: PrimaryMouseTool = "select";
 let primaryMouseToolSelectedByUser = false;
@@ -225,7 +223,16 @@ function syncRenderOptionsForMode(focusedIdOverride?: string | null) {
     }
 }
 
-function syncMaskRailControls(hasFocusedChip: boolean) {
+function focusedChipHasMask(focused: ChipNode | null): boolean {
+    return !!(focused && focused.getMaskPolygons().length > 0);
+}
+
+function hasAnyAnnotations(): boolean {
+    return (canvas.env.polylines.length + canvas.env.texts.length) > 0;
+}
+
+function syncChipRailControls(focused: ChipNode | null) {
+    const hasFocusedChip = !!focused;
     const polyBtn = document.getElementById("buttonCreateMaskPolyline") as HTMLButtonElement;
     const rectBtn = document.getElementById("buttonCreateMaskRect") as HTMLButtonElement;
     if (polyBtn) {
@@ -236,6 +243,23 @@ function syncMaskRailControls(hasFocusedChip: boolean) {
         rectBtn.disabled = !hasFocusedChip;
         rectBtn.title = hasFocusedChip ? "Mask rectangle (5)" : "Select a chip first to add a mask";
     }
+    const hasMask = focusedChipHasMask(focused);
+    syncVisibilityRailButton(
+        "buttonToggleMaskOutside",
+        chipMaskOutsideOpacity > 0,
+        "Masked Out",
+        !hasMask,
+        hasFocusedChip
+            ? "Add a mask on the selected chip to toggle masked-out area"
+            : "Select a chip with a mask to toggle masked-out area"
+    );
+    syncVisibilityRailButton(
+        "buttonToggleAnnotations",
+        chipAnnotationOpacity > 0,
+        "Annotations",
+        !hasAnyAnnotations(),
+        "No annotations to display"
+    );
 }
 
 function renderChipListPanel(focusedId?: string | null) {
@@ -260,8 +284,28 @@ function syncChipFocusState(useOverride: boolean = false, overrideNode: ChipNode
     const focused = useOverride ? overrideNode : getFocusedMaskChipNode();
     const focusedId = focused ? focused.id : null;
     syncRenderOptionsForMode(focusedId);
-    syncMaskRailControls(!!focused);
+    syncChipRailControls(focused);
     renderChipListPanel(focusedId);
+}
+
+function syncVisibilityRailButton(
+    buttonId: string,
+    visible: boolean,
+    label: string,
+    disabled: boolean = false,
+    disabledTitle: string = ""
+) {
+    const button = document.getElementById(buttonId) as HTMLButtonElement | null;
+    if (!button) return;
+    button.disabled = disabled;
+    const isShown = visible && !disabled;
+    button.classList.toggle("muted", !isShown);
+    button.setAttribute("aria-checked", isShown ? "true" : "false");
+    button.title = disabled
+        ? disabledTitle
+        : isShown
+            ? `${label}: Shown (click to hide)`
+            : `${label}: Hidden (click to show)`;
 }
 
 function syncModeUi() {
@@ -297,24 +341,6 @@ function syncModeUi() {
     const historyControls = document.getElementById("historyControls");
     if (historyControls) historyControls.hidden = !isEditingEnabled;
 
-    const opacitySlider = document.getElementById("chipAnnotationOpacitySlider") as HTMLInputElement;
-    if (opacitySlider && Number(opacitySlider.value) !== chipAnnotationOpacity) {
-        opacitySlider.value = String(chipAnnotationOpacity);
-    }
-    const opacityValue = document.getElementById("chipAnnotationOpacityValue");
-    if (opacityValue) opacityValue.textContent = `${chipAnnotationOpacity}%`;
-    const opacityControl = document.getElementById("annotationOpacityControl");
-    if (opacityControl) opacityControl.classList.toggle("muted", chipAnnotationOpacity === 0);
-
-    const maskOpacitySlider = document.getElementById("chipMaskOutsideOpacitySlider") as HTMLInputElement;
-    if (maskOpacitySlider && Number(maskOpacitySlider.value) !== chipMaskOutsideOpacity) {
-        maskOpacitySlider.value = String(chipMaskOutsideOpacity);
-    }
-    const maskOpacityValue = document.getElementById("chipMaskOutsideOpacityValue");
-    if (maskOpacityValue) maskOpacityValue.textContent = `${chipMaskOutsideOpacity}%`;
-    const maskOpacityControl = document.getElementById("maskOutsideOpacityControl");
-    if (maskOpacityControl) maskOpacityControl.classList.toggle("muted", chipMaskOutsideOpacity === 0);
-
     const selectButton = document.getElementById("buttonSelect") as HTMLButtonElement;
     if (selectButton) {
         const title = !isEditingEnabled
@@ -332,7 +358,7 @@ function syncModeUi() {
     }
 
     const focused = inChipMode ? getFocusedMaskChipNode() : null;
-    syncMaskRailControls(!!focused);
+    syncChipRailControls(focused);
     renderChipListPanel(focused ? focused.id : null);
 }
 
@@ -457,7 +483,7 @@ function startCreateMask(mode: PolylineCreateMode, explicitNode?: ChipNode, butt
     if (buttonId && !prepareCreateTool(buttonId, SelectType.POLYLINE_CREATE)) return;
     canvas.setActiveNode(targetNode);
     polylineCreateMode = mode;
-    const mask = createMaskPolyline([], true, targetNode.id);
+    const mask = createMaskPolyline([], targetNode.id);
     canvas.env.addMask(mask, undefined, targetNode);
     Selection.select(SelectType.POLYLINE_CREATE, mask);
     setActiveTool(mode === "rect" ? "buttonCreateMaskRect" : "buttonCreateMaskPolyline");
@@ -471,39 +497,15 @@ document.getElementById("buttonCreateMaskRect").onclick = () => {
 };
 document.getElementById("buttonToggleMaskOutside").onclick = () => {
     if (!isEditingEnabled || workspaceMode !== "chip") return;
-    if (chipMaskOutsideOpacity > 0) {
-        lastNonZeroChipMaskOutsideOpacity = chipMaskOutsideOpacity;
-        chipMaskOutsideOpacity = 0;
-    } else {
-        chipMaskOutsideOpacity = lastNonZeroChipMaskOutsideOpacity > 0 ? lastNonZeroChipMaskOutsideOpacity : 35;
-    }
-    syncModeUi();
-    syncRenderOptionsForMode();
-};
-document.getElementById("chipMaskOutsideOpacitySlider").oninput = (event: Event) => {
-    const raw = Number((event.target as HTMLInputElement).value);
-    const clamped = Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : 35;
-    chipMaskOutsideOpacity = clamped;
-    if (clamped > 0) lastNonZeroChipMaskOutsideOpacity = clamped;
+    if (!focusedChipHasMask(getFocusedMaskChipNode())) return;
+    chipMaskOutsideOpacity = chipMaskOutsideOpacity > 0 ? 0 : 35;
     syncModeUi();
     syncRenderOptionsForMode();
 };
 document.getElementById("buttonToggleAnnotations").onclick = () => {
     if (!isEditingEnabled || workspaceMode !== "chip") return;
-    if (chipAnnotationOpacity > 0) {
-        lastNonZeroChipAnnotationOpacity = chipAnnotationOpacity;
-        chipAnnotationOpacity = 0;
-    } else {
-        chipAnnotationOpacity = lastNonZeroChipAnnotationOpacity > 0 ? lastNonZeroChipAnnotationOpacity : 35;
-    }
-    syncModeUi();
-    syncRenderOptionsForMode();
-};
-document.getElementById("chipAnnotationOpacitySlider").oninput = (event: Event) => {
-    const raw = Number((event.target as HTMLInputElement).value);
-    const clamped = Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : 35;
-    chipAnnotationOpacity = clamped;
-    if (clamped > 0) lastNonZeroChipAnnotationOpacity = clamped;
+    if (!hasAnyAnnotations()) return;
+    chipAnnotationOpacity = chipAnnotationOpacity > 0 ? 0 : 50;
     syncModeUi();
     syncRenderOptionsForMode();
 };
@@ -573,6 +575,11 @@ function updateHistoryButtons() {
     if (redoButton) redoButton.disabled = !isEditingEnabled || !annotationHistory.canRedo();
 }
 annotationHistory.subscribe(updateHistoryButtons);
+annotationHistory.subscribe(() => {
+    if (isEditingEnabled && workspaceMode === "chip") {
+        syncChipRailControls(getFocusedMaskChipNode());
+    }
+});
 
 class App {
     private chip: Chip;
@@ -1453,13 +1460,9 @@ function generateMaskCopyData(masks: DrawablePolyline[]): MaskCopyFormat {
     return {
         ty: COPY_MASK_TY,
         version: COPY_VERSION,
-        masks: masks.map(mask => {
-            const entry: AnnotationMask = {
-                points: mask.getPoints().map(pt => ({ x: pt.x, y: pt.y })),
-            };
-            if (!mask.maskEnabled) entry.enabled = false;
-            return entry;
-        }),
+        masks: masks.map(mask => ({
+            points: mask.getPoints().map(pt => ({ x: pt.x, y: pt.y })),
+        })),
     };
 }
 
@@ -1538,7 +1541,7 @@ function ctrlV() {
                         if (Number.isFinite(x) && Number.isFinite(y)) points.push(new Point(x, y));
                     }
                     if (points.length >= 3) {
-                        newMasks.push(createMaskPolyline(points, entry.enabled !== false, focusedChip.id));
+                        newMasks.push(createMaskPolyline(points, focusedChip.id));
                     }
                 }
                 if (newMasks.length > 0) {

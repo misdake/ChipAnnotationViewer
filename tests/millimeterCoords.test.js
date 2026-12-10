@@ -142,7 +142,6 @@ test('upgradeAnnotationData upgrades v1, v2, and v3 annotations to v4 with chips
     });
     assert.deepEqual(perChipV4.chips[0].masks, [
         { points: [{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 5, y: 4 }] },
-        { points: [{ x: 6, y: 2 }, { x: 9, y: 2 }, { x: 9, y: 6 }, { x: 6, y: 6 }], enabled: false },
     ]);
 
     const legacyTopMaskV4 = upgradeAnnotationData({

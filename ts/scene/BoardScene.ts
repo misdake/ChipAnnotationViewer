@@ -15,7 +15,7 @@ import { AABB } from "../util/AABB";
 import { BoardViewport } from "./BoardViewport";
 import { ChipNode } from "./ChipNode";
 import { reorderByIds } from "./ChipOrder";
-import { ChipTransform, normalizeQuarterTurns, QuarterTurn } from "./ChipTransform";
+import { CHIP_SCALE_EPSILON, ChipTransform, normalizeChipScale, normalizeQuarterTurns, QuarterTurn } from "./ChipTransform";
 import { prepareMaskPolygons } from "./MaskGeometry";
 import { Projection2D } from "./Projection2D";
 
@@ -367,6 +367,31 @@ export class BoardScene {
         return true;
     }
 
+    public setChipScale(node: ChipNode, nextScale: number): boolean {
+        if (!node || node.fixed || !Number.isFinite(nextScale) || !(nextScale > 0)) return false;
+        const clamped = normalizeChipScale(nextScale);
+        if (Math.abs(node.transform.scale - clamped) <= CHIP_SCALE_EPSILON) {
+            return false;
+        }
+        const anchorBefore = node.getEffectiveWorldAABB() || node.getWorldAABB();
+        node.transform.setScale(clamped);
+        const anchorAfter = node.getEffectiveWorldAABB() || node.getWorldAABB();
+        const dx = anchorBefore.x1 - anchorAfter.x1;
+        const dy = anchorBefore.y1 - anchorAfter.y1;
+        node.transform.moveWorld(
+            Math.abs(dx) <= 1e-12 ? 0 : dx,
+            Math.abs(dy) <= 1e-12 ? 0 : dy,
+        );
+        this.viewport.updateBounds(this.nodes);
+        this.syncMaskFitBounds();
+        this.viewport.sync();
+        return true;
+    }
+
+    public resetChipScale(node: ChipNode): boolean {
+        return this.setChipScale(node, 1);
+    }
+
     public setChipFixed(node: ChipNode, fixed: boolean): boolean {
         if (!node) return false;
         const next = !!fixed;
@@ -544,6 +569,7 @@ export class BoardScene {
     ): void {
         const targetRotation = chipEntry ? normalizeQuarterTurns(chipEntry.rotation) : 0;
         const targetFlipX = !!(chipEntry && chipEntry.flipX);
+        const targetScale = chipEntry ? normalizeChipScale(chipEntry.scale) : 1;
         const hasStoredPos = !!chipEntry
             && typeof chipEntry.x === "number" && Number.isFinite(chipEntry.x)
             && typeof chipEntry.y === "number" && Number.isFinite(chipEntry.y);
@@ -554,6 +580,7 @@ export class BoardScene {
         node.listed = chipEntry ? chipEntry.listed !== false : true;
         node.transform.setRotation(targetRotation);
         node.transform.setFlipX(targetFlipX);
+        node.transform.setScale(targetScale);
         if (singleChipMode && (!hasStoredPos || isLegacyZeroOrigin)) {
             node.transform.alignLocalAABBTopLeftTo(node.getLocalAABB(), 0, 0);
         } else if (!hasStoredPos) {
@@ -678,6 +705,7 @@ export class BoardScene {
                 w: node.chipScale.widthMm,
                 h: node.chipScale.heightMm,
             };
+            if (Math.abs(node.transform.scale - 1) > CHIP_SCALE_EPSILON) instance.scale = node.transform.scale;
             if (node.transform.flipX) instance.flipX = true;
             if (node.fixed) instance.fixed = true;
             const effectiveListed = node.listed !== false || (!hasListed && index === 0);

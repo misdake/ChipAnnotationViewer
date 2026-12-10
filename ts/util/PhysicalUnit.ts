@@ -1,5 +1,5 @@
 export type PhysicalLengthUnit = 'mm' | 'um';
-export type LengthStepUnit = 'px' | PhysicalLengthUnit;
+export type LengthStepUnit = 'px' | 'scale' | PhysicalLengthUnit;
 export type StepModifier = 'normal' | 'coarse' | 'fine';
 
 export const PHYSICAL_UNIT_STORAGE_KEY = 'chipannotation-length-unit-v1';
@@ -62,7 +62,9 @@ export function displayUnitToMm(value: number, unit: PhysicalLengthUnit): number
 }
 
 export function formatUnitLabel(unit: LengthStepUnit): string {
-    return unit === 'um' ? 'μm' : unit;
+    if (unit === 'um') return 'μm';
+    if (unit === 'scale') return '×';
+    return unit;
 }
 
 export function roundSignificant(value: number, sigFigs: number = 4): number {
@@ -157,7 +159,9 @@ export function computeAdaptiveStep(
     const eff = Math.max(0, direction < 0 ? safeCurrent - 1e-12 : safeCurrent);
 
     let step: number;
-    if (unit === 'px') {
+    if (unit === 'scale') {
+        step = modifier === 'coarse' ? 0.1 : modifier === 'fine' ? 0.001 : 0.01;
+    } else if (unit === 'px') {
         step = modifier === 'coarse' ? 10 : modifier === 'fine' ? 0.5 : 1;
     } else if (unit === 'mm') {
         let base: number;

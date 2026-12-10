@@ -626,6 +626,22 @@ export class Canvas {
         return false;
     }
 
+    public setChipScale(node: ChipNode, scale: number): boolean {
+        if (this.scene.setChipScale(node, scale)) {
+            this.requestRender();
+            return true;
+        }
+        return false;
+    }
+
+    public resetChipScale(node: ChipNode): boolean {
+        if (this.scene.resetChipScale(node)) {
+            this.requestRender();
+            return true;
+        }
+        return false;
+    }
+
     public setChipFixed(node: ChipNode, fixed: boolean): boolean {
         if (this.scene.setChipFixed(node, fixed)) {
             this.requestRender();

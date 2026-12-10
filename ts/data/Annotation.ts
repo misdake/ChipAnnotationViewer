@@ -9,6 +9,7 @@ export interface AnnotationChipInstance {
     chip: string;
     x: number;
     y: number;
+    scale?: number;
     rotation: QuarterTurn;
     flipX?: boolean;
     fixed?: boolean;

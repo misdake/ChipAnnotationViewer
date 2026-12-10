@@ -19,6 +19,7 @@ import {
     SINGLE_CHIP_RATIO_PRESETS,
 } from "../export/ExportMath";
 import { runTiledExport, TiledExportProgress } from "../export/TiledExportRenderer";
+import { CHIP_SCALE_EPSILON } from "../scene/ChipTransform";
 import { createScaleHelper } from "../scene/ScaleHelper";
 import { notifyToast } from "../util/Toast";
 import "./TriStateCheckboxElement";
@@ -127,6 +128,7 @@ export class ExportDialogElement extends LitElement {
         const viewSettings = this.canvas.getViewSettings();
         const scaleHelper = createScaleHelper(nodes);
         const mmPerPixel = this.getSingleChipMmPerPixel();
+        const hasScaledChip = nodes.some(n => Math.abs(n.transform.scale - 1) > CHIP_SCALE_EPSILON);
         this.densityUnit = mmPerPixel > 0 ? "ratio" : "mm";
 
         const defaultDensity = computeDefaultExportPxPerMm(nodes, rect);
@@ -134,7 +136,7 @@ export class ExportDialogElement extends LitElement {
         this.densityInputDraft = formatDensityInputValue(defaultDensity, this.densityUnit, mmPerPixel);
         this.includeAnnotations = true;
         this.includeGrid = !!viewSettings.grid.enabled;
-        this.includeScaleBar = !!viewSettings.scaleBar.enabled && scaleHelper.hasPhysicalScale();
+        this.includeScaleBar = !!viewSettings.scaleBar.enabled && scaleHelper.hasPhysicalScale() && !hasScaledChip;
         this.errorMessage = "";
         this.progress = null;
         this.exporting = false;
@@ -269,6 +271,7 @@ export class ExportDialogElement extends LitElement {
         const mmPerPixel = singleNode ? singleNode.chipScale.mmPerPixel * singleNode.transform.scale : 0;
         const effectiveRatio = isSingleChip ? computeSingleChipEffectiveRatio(mmPerPixel, this.pxPerMm) : 0;
         const hasPhysicalScale = nodes.length > 0 && scaleHelper.hasPhysicalScale();
+        const hasScaledChip = nodes.some(n => Math.abs(n.transform.scale - 1) > CHIP_SCALE_EPSILON);
         const dims = computeExportDimensions(rect, this.pxPerMm);
         const exceedsMax = dims.width > MAX_EXPORT_DIMENSION || dims.height > MAX_EXPORT_DIMENSION;
         const invalidDims = !rect || dims.width < 1 || dims.height < 1 || exceedsMax;
@@ -488,6 +491,11 @@ export class ExportDialogElement extends LitElement {
                                         .onChange=${(state: "none" | "all") => { this.includeScaleBar = state === "all"; }}
                                     ></tristate-checkbox>
                                 </div>
+                                ${hasScaledChip && hasPhysicalScale ? html`
+                                    <div class="viewSettingsHint">
+                                        Some chips are scaled; physical scale bar reflects 1× world units only.
+                                    </div>
+                                ` : html``}
                             </div>
                         </div>
 

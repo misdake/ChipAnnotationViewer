@@ -382,6 +382,20 @@ export class AnnotationHistory {
         return this.mutateChipOrientation(canvas, node, kind, () => canvas.setChipListed(node, listed));
     }
 
+    public setChipScale(canvas: Canvas, node: ChipNode, scale: number): boolean {
+        return this.mutateChipOrientation(
+            canvas,
+            node,
+            "chip.scale",
+            () => canvas.setChipScale(node, scale),
+            `chip.scale:${node.id}`,
+        );
+    }
+
+    public resetChipScale(canvas: Canvas, node: ChipNode): boolean {
+        return this.mutateChipOrientation(canvas, node, "chip.scale.reset", () => canvas.resetChipScale(node));
+    }
+
     public moveChipKeyboard(canvas: Canvas, node: ChipNode, dx: number, dy: number): boolean {
         if (!node || node.fixed) return false;
         return this.mutateChipOrientation(

@@ -217,6 +217,25 @@ test('upgradeAnnotationData upgrades v1, v2, and v3 annotations to v4 with chips
         { chip: 'A', x: 0, y: 0, rotation: 0 },
         { chip: 'B', x: 1, y: 0, rotation: 0, listed: false },
     ]);
+
+    // per-chip scale normalization: omits 1, preserves non-1 clamped to [0.01, 100], ignores invalid values
+    const scaledV4 = upgradeAnnotationData({
+        version: 4,
+        chips: [
+            { chip: 'A', x: 0, y: 0, rotation: 0, scale: 1 },
+            { chip: 'B', x: 10, y: 0, rotation: 0, scale: 1.25 },
+            { chip: 'C', x: 20, y: 0, rotation: 0, scale: -3 },
+            { chip: 'D', x: 30, y: 0, rotation: 0, scale: 500 },
+        ],
+        polylines: [],
+        texts: [],
+    });
+    assert.deepEqual(scaledV4.chips, [
+        { chip: 'A', x: 0, y: 0, rotation: 0 },
+        { chip: 'B', x: 10, y: 0, rotation: 0, scale: 1.25 },
+        { chip: 'C', x: 20, y: 0, rotation: 0 },
+        { chip: 'D', x: 30, y: 0, rotation: 0, scale: 100 },
+    ]);
 });
 
 test('dual annotationProjection and tileProjection align chip pixels and mm bounds across all quarter-turn rotations', () => {

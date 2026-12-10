@@ -50,6 +50,9 @@ export class NumberInputElement extends LitElement {
     @property()
     ariaLabelText: string = '';
 
+    @property({ type: Boolean })
+    disabled: boolean = false;
+
     @property()
     onChange: (value: number) => void;
 
@@ -114,6 +117,20 @@ export class NumberInputElement extends LitElement {
             return parsed ? parsed.valueMm : null;
         }
         const trimmed = raw.trim();
+        if (this.stepUnit === 'scale') {
+            if (trimmed.endsWith('%')) {
+                const body = trimmed.slice(0, -1).trim();
+                if (!STRICT_FLOAT_RE.test(body)) return null;
+                const num = Number(body);
+                return Number.isFinite(num) ? num / 100 : null;
+            }
+            if (trimmed.endsWith('x') || trimmed.endsWith('X') || trimmed.endsWith('×')) {
+                const body = trimmed.slice(0, -1).trim();
+                if (!STRICT_FLOAT_RE.test(body)) return null;
+                const num = Number(body);
+                return Number.isFinite(num) ? num : null;
+            }
+        }
         if (!STRICT_FLOAT_RE.test(trimmed)) return null;
         const num = Number(trimmed);
         return Number.isFinite(num) ? num : null;
@@ -179,6 +196,7 @@ export class NumberInputElement extends LitElement {
     }
 
     private handleFocus(e: FocusEvent) {
+        if (this.disabled) return;
         const input = e.target as HTMLInputElement;
         this.editing = true;
         this.valueBeforeEdit = this.value;
@@ -196,6 +214,7 @@ export class NumberInputElement extends LitElement {
     }
 
     private handleInput(e: Event) {
+        if (this.disabled) return;
         const input = e.target as HTMLInputElement;
         this.draft = input.value;
         this.dirtyDraft = true;
@@ -218,6 +237,7 @@ export class NumberInputElement extends LitElement {
     }
 
     private handleKeyDown(e: KeyboardEvent) {
+        if (this.disabled) return;
         if (e.key === 'Enter') {
             e.preventDefault();
             e.stopPropagation();
@@ -252,7 +272,7 @@ export class NumberInputElement extends LitElement {
     }
 
     private handleWheel(e: WheelEvent) {
-        if (!this.editing || e.deltaY === 0) return;
+        if (this.disabled || !this.editing || e.deltaY === 0) return;
         e.preventDefault();
         e.stopPropagation();
         const dir: 1 | -1 = e.deltaY < 0 ? 1 : -1;
@@ -315,6 +335,11 @@ export class NumberInputElement extends LitElement {
         input::placeholder {
             color: #94a3b8;
         }
+
+        input:disabled {
+            opacity: 0.45;
+            cursor: default;
+        }
     `;
 
     render() {
@@ -328,6 +353,7 @@ export class NumberInputElement extends LitElement {
                 inputmode="decimal"
                 autocomplete="off"
                 spellcheck="false"
+                ?disabled=${this.disabled}
                 class="${empty ? 'empty' : ''}${this.compact ? ' compact' : ''}"
                 style="${widthStyle}"
                 title="${this.buildTitle()}"

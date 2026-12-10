@@ -3,6 +3,18 @@ import { Position } from "../util/Transform";
 
 export type QuarterTurn = 0 | 1 | 2 | 3;
 
+export const MIN_CHIP_SCALE = 0.01;
+export const MAX_CHIP_SCALE = 100;
+export const CHIP_SCALE_EPSILON = 1e-6;
+
+export function normalizeChipScale(value: unknown): number {
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+        return 1;
+    }
+    const clamped = Math.max(MIN_CHIP_SCALE, Math.min(MAX_CHIP_SCALE, value));
+    return Math.abs(clamped - 1) <= CHIP_SCALE_EPSILON ? 1 : clamped;
+}
+
 const QUARTER_TURN_COS_SIN: ReadonlyArray<{ cos: number; sin: number }> = [
     { cos: 1, sin: 0 },
     { cos: 0, sin: 1 },

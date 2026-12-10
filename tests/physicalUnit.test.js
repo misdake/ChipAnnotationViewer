@@ -9,6 +9,7 @@ const {
     computeAdaptiveStep,
     mmToDisplayUnit,
     displayUnitToMm,
+    formatUnitLabel,
 } = require('../.test-dist/util/PhysicalUnit.js');
 
 test('roundSignificant and formatCleanNumber format small decimals cleanly without scientific notation', () => {
@@ -71,4 +72,11 @@ test('computeAdaptiveStep uses reversible boundary-aware steps for px, mm, and u
     assert.equal(computeAdaptiveStep(90, 'um', 1, 'normal'), 100);
     assert.equal(computeAdaptiveStep(50, 'um', 1, 'coarse'), 150);
     assert.equal(computeAdaptiveStep(50, 'um', 1, 'fine'), 51);
+
+    // scale multiplier
+    assert.equal(formatUnitLabel('scale'), '×');
+    assert.equal(computeAdaptiveStep(1, 'scale', 1, 'normal'), 1.01);
+    assert.equal(computeAdaptiveStep(1, 'scale', -1, 'normal'), 0.99);
+    assert.equal(computeAdaptiveStep(1.25, 'scale', 1, 'coarse'), 1.35);
+    assert.equal(computeAdaptiveStep(1.25, 'scale', -1, 'fine'), 1.249);
 });

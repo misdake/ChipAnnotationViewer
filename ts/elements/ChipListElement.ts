@@ -3,7 +3,9 @@ import { Canvas } from "../Canvas";
 import { annotationHistory } from "../history/AnnotationHistory";
 import { ChipNode } from "../scene/ChipNode";
 import { computeChipReorderTargetIndex } from "../scene/ChipOrder";
+import { CHIP_SCALE_EPSILON } from "../scene/ChipTransform";
 import { Selection, SelectType } from "../scene/Selection";
+import { formatCleanNumber } from "../util/PhysicalUnit";
 
 const dragGripIcon = html`<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5.5" cy="3.5" r="1.2"/><circle cx="10.5" cy="3.5" r="1.2"/><circle cx="5.5" cy="8" r="1.2"/><circle cx="10.5" cy="8" r="1.2"/><circle cx="5.5" cy="12.5" r="1.2"/><circle cx="10.5" cy="12.5" r="1.2"/></svg>`;
 
@@ -143,6 +145,7 @@ export class ChipListElement extends LitElement {
                         const active = node.id === this.focusedChipId;
                         const label = node.chip.listname || node.chip.name;
                         const hiddenByMask = node.hasHiddenMaskClip();
+                        const isScaled = Math.abs(node.transform.scale - 1) > CHIP_SCALE_EPSILON;
                         const dragging = this.dragChipId === node.id;
                         const dropClass = this.dropTargetId === node.id
                             ? (this.dropPlaceAfter ? "drop-after" : "drop-before")
@@ -165,6 +168,7 @@ export class ChipListElement extends LitElement {
                                 </span>
                                 <span class="chipListBadges">
                                     ${!node.listed ? html`<span class="chipListBadge" title="Hidden from this chip's annotation list (Chip -> Annotation lookup skips this chip)">Unlisted</span>` : html``}
+                                    ${isScaled ? html`<span class="chipListBadge" title="Chip scale multiplier">${formatCleanNumber(node.transform.scale, 3)}×</span>` : html``}
                                     ${node.masks.length > 0 ? html`<span class="chipListBadge">${node.masks.length} ${node.masks.length === 1 ? "Mask" : "Masks"}</span>` : html``}
                                     ${node.fixed ? html`<span class="chipListBadge">Fixed</span>` : html``}
                                     ${hiddenByMask ? html`<span class="chipListBadge warn" title="Enabled masks lie outside this chip">Hidden</span>` : html``}

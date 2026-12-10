@@ -1,7 +1,7 @@
 import type { AnnotationChipInstance, AnnotationData, AnnotationMask, AnnotationMaskPoint } from "./Annotation";
 import { ANNOTATION_DATA_VERSION } from "./AnnotationVersion";
 import type { ChipScale } from "../scene/ChipScale";
-import { ChipTransform, QuarterTurn } from "../scene/ChipTransform";
+import { CHIP_SCALE_EPSILON, ChipTransform, normalizeChipScale, QuarterTurn } from "../scene/ChipTransform";
 import { AABB } from "../util/AABB";
 import { roundSignificant } from "../util/PhysicalUnit";
 
@@ -129,6 +129,8 @@ function normalizeChipEntry(entry: unknown): AnnotationChipInstance | null {
         y: typeof obj.y === "number" && Number.isFinite(obj.y) ? obj.y : 0,
         rotation,
     };
+    const scale = normalizeChipScale(obj.scale);
+    if (Math.abs(scale - 1) > CHIP_SCALE_EPSILON) instance.scale = scale;
     if (flipX) instance.flipX = true;
     if (obj.fixed) instance.fixed = true;
     if (obj.listed === false) instance.listed = false;
@@ -147,7 +149,7 @@ function migrateTopLevelMasks(
     const topMasks = normalizeMaskList(rawTopMasks);
     if (!topMasks || chips.length === 0 || (chips[0].masks && chips[0].masks.length > 0)) return;
     const target = chips[0];
-    const tx = new ChipTransform(target.x, target.y, 1, target.rotation, !!target.flipX);
+    const tx = new ChipTransform(target.x, target.y, normalizeChipScale(target.scale), target.rotation, !!target.flipX);
     const isLegacyZero = target.x === 0 && target.y === 0 && (target.rotation !== 0 || !!target.flipX);
     if (isLegacyZero) {
         const w = target.w || (chipScale && Number.isFinite(chipScale.widthMm) ? chipScale.widthMm : undefined);
@@ -283,9 +285,12 @@ export function computeLegacyScreenRefPxPerMm(
                 ? chip.h
                 : (chips.length === 1 && context.chipScale && Number.isFinite(context.chipScale.heightMm) ? context.chipScale.heightMm : 0);
             if (!(rawW > 0) || !(rawH > 0)) continue;
+            const scale = normalizeChipScale(chip.scale);
+            const scaledW = rawW * scale;
+            const scaledH = rawH * scale;
             const rot = typeof chip.rotation === "number" && Number.isFinite(chip.rotation) ? Math.abs(Math.round(chip.rotation)) : 0;
-            const spanX = (rot & 1) === 1 ? rawH : rawW;
-            const spanY = (rot & 1) === 1 ? rawW : rawH;
+            const spanX = (rot & 1) === 1 ? scaledH : scaledW;
+            const spanY = (rot & 1) === 1 ? scaledW : scaledH;
             const x = typeof chip.x === "number" && Number.isFinite(chip.x) ? chip.x : 0;
             const y = typeof chip.y === "number" && Number.isFinite(chip.y) ? chip.y : 0;
             if (x < minX) minX = x;

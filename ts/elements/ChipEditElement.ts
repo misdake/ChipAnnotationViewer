@@ -3,9 +3,11 @@ import { Canvas } from "../Canvas";
 import { DrawablePolyline } from "../editable/DrawablePolyline";
 import { annotationHistory } from "../history/AnnotationHistory";
 import { ChipNode } from "../scene/ChipNode";
+import { CHIP_SCALE_EPSILON, MAX_CHIP_SCALE, MIN_CHIP_SCALE } from "../scene/ChipTransform";
 import { Selection, SelectType } from "../scene/Selection";
 import { DeleteConfirmation } from "../util/DeleteConfirmation";
 import { deleteIcon, flipXIcon, flipYIcon, focusSelectionIcon, rotateCCWIcon, rotateCWIcon } from "../util/Icons";
+import "./NumberInputElement";
 import "./TriStateCheckboxElement";
 
 function formatMm(value: number): string {
@@ -110,6 +112,19 @@ export class ChipEditElement extends LitElement {
         this.requestUpdate();
     }
 
+    private setScale(scale: number): void {
+        if (!this.canvas || !this.node || this.node.fixed) return;
+        annotationHistory.setChipScale(this.canvas, this.node, scale);
+        this.requestUpdate();
+    }
+
+    private resetScale(): void {
+        if (!this.canvas || !this.node || this.node.fixed) return;
+        annotationHistory.resetChipScale(this.canvas, this.node);
+        this.canvas.getElement().focus({ preventScroll: true });
+        this.requestUpdate();
+    }
+
     private selectMask(mask: DrawablePolyline): void {
         if (!this.canvas || !this.node || !mask) return;
         this.canvas.setActiveNode(this.node);
@@ -141,6 +156,10 @@ export class ChipEditElement extends LitElement {
         const orientedHeightPx = swapped ? chip.width : chip.height;
         const worldBox = this.node.getWorldAABB();
         const atOrigin = Math.abs(worldBox.x1) <= 1e-4 && Math.abs(worldBox.y1) <= 1e-4;
+        const scale = transform.scale;
+        const isScaled = Math.abs(scale - 1) > CHIP_SCALE_EPSILON;
+        const scaledWidthMm = orientedWidthMm * scale;
+        const scaledHeightMm = orientedHeightMm * scale;
         const orientationLabel = `${rot * 90}°${mirrored ? " · Mirrored" : ""}`;
         const positionLabel = `${Math.round(worldBox.x1 * 100) / 100}, ${Math.round(worldBox.y1 * 100) / 100} mm`;
 
@@ -175,9 +194,9 @@ export class ChipEditElement extends LitElement {
                     <strong class="chipEditValue" title=${chip.listname || chip.name}>${chip.listname || chip.name}</strong>
                 </div>
                 ${chipScale.isPhysical ? html`
-                    <div class="chipEditRow">
+                    <div class="chipEditRow" title=${isScaled ? `Scaled die size (original: ${formatMm(orientedWidthMm)} × ${formatMm(orientedHeightMm)})` : ""}>
                         <span class="chipEditLabel">Die Size</span>
-                        <strong class="chipEditValue">${formatMm(orientedWidthMm)} × ${formatMm(orientedHeightMm)}</strong>
+                        <strong class="chipEditValue">${formatMm(scaledWidthMm)} × ${formatMm(scaledHeightMm)}</strong>
                     </div>
                 ` : html``}
                 <div class="chipEditRow">
@@ -199,6 +218,38 @@ export class ChipEditElement extends LitElement {
                             aria-label="Reset position to origin"
                             ?disabled=${locked || atOrigin}
                             @click=${() => this.resetPosition()}
+                        >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                                <path d="M3 3v5h5"/>
+                            </svg>
+                        </button>
+                    </span>
+                </div>
+                <div class="chipEditRow" title="Scale multiplier anchored at visible top-left (for aligning dieshots across process nodes)">
+                    <span class="chipEditLabel">Scale</span>
+                    <span class="chipEditValueWithAction">
+                        <number-input
+                            .value=${scale}
+                            .min=${MIN_CHIP_SCALE}
+                            .max=${MAX_CHIP_SCALE}
+                            .stepUnit=${"scale"}
+                            .sigFigs=${4}
+                            .compact=${true}
+                            .inputWidth=${58}
+                            .emptyFallback=${"revert"}
+                            .disabled=${locked}
+                            .ariaLabelText=${"Chip scale multiplier"}
+                            .onChange=${(v: number) => this.setScale(v)}
+                        ></number-input>
+                        <span class="chipScaleSuffix">×</span>
+                        <button
+                            class="chipInlineResetBtn"
+                            type="button"
+                            title="Reset scale to 1×"
+                            aria-label="Reset scale to 1x"
+                            ?disabled=${locked || !isScaled}
+                            @click=${() => this.resetScale()}
                         >
                             <svg viewBox="0 0 24 24" aria-hidden="true">
                                 <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>

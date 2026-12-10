@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { AABB } = require('../.test-dist/util/AABB.js');
-const { ChipTransform, normalizeQuarterTurns } = require('../.test-dist/scene/ChipTransform.js');
+const { ChipTransform, normalizeChipScale, normalizeQuarterTurns } = require('../.test-dist/scene/ChipTransform.js');
+const { computeEffectiveMaskBounds, prepareMaskPolygons } = require('../.test-dist/scene/MaskGeometry.js');
 const { AffineProjection2D, computeTileLevel } = require('../.test-dist/scene/Projection2D.js');
 const { BoardViewport } = require('../.test-dist/scene/BoardViewport.js');
 
@@ -568,4 +569,51 @@ test('BoardViewport.setPanBounds clamps panning and zoom-out to masked area when
     const restoredCenter = viewport.worldProjection.toLocal(500, 250);
     assertClose(restoredCenter.x, 18);
     assertClose(restoredCenter.y, 9);
+});
+
+test('chip scale normalization and effective-top-left anchoring keep unmasked and masked cores pinned', () => {
+    assert.equal(normalizeChipScale(undefined), 1);
+    assert.equal(normalizeChipScale(-2), 1);
+    assert.equal(normalizeChipScale(1 + 1e-8), 1);
+    assert.equal(normalizeChipScale(0.001), 0.01);
+    assert.equal(normalizeChipScale(500), 100);
+    assert.equal(normalizeChipScale(1.185), 1.185);
+
+    const localChip = new AABB(0, 0, 20, 10);
+    // Unmasked chip aligned at (5, 3), rotated 90 deg -> visible width=10, height=20
+    const rotated = new ChipTransform(0, 0, 1, 1);
+    rotated.alignLocalAABBTopLeftTo(localChip, 5, 3);
+    const beforeBox = rotated.localAABBToWorld(localChip);
+    assertClose(beforeBox.x1, 5);
+    assertClose(beforeBox.y1, 3);
+
+    rotated.setScale(1.25);
+    const afterUncompensated = rotated.localAABBToWorld(localChip);
+    rotated.moveWorld(beforeBox.x1 - afterUncompensated.x1, beforeBox.y1 - afterUncompensated.y1);
+    const afterAnchored = rotated.localAABBToWorld(localChip);
+    assertClose(afterAnchored.x1, 5);
+    assertClose(afterAnchored.y1, 3);
+    assertClose(afterAnchored.x2, 5 + 10 * 1.25);
+    assertClose(afterAnchored.y2, 3 + 20 * 1.25);
+
+    // Masked sub-region [8..12, 4..6] pinned at world top-left while scaling 1x -> 1.5x
+    const preparedMasks = prepareMaskPolygons([{
+        points: [
+            { x: 8, y: 4 },
+            { x: 12, y: 4 },
+            { x: 12, y: 6 },
+            { x: 8, y: 6 },
+        ],
+    }]);
+    const maskedLocal = computeEffectiveMaskBounds(localChip, preparedMasks);
+    const maskedTx = new ChipTransform(10, 2, 1, 0);
+    const maskBefore = maskedTx.localAABBToWorld(maskedLocal);
+    maskedTx.setScale(1.5);
+    const maskUncompensated = maskedTx.localAABBToWorld(maskedLocal);
+    maskedTx.moveWorld(maskBefore.x1 - maskUncompensated.x1, maskBefore.y1 - maskUncompensated.y1);
+    const maskAfter = maskedTx.localAABBToWorld(maskedLocal);
+    assertClose(maskAfter.x1, maskBefore.x1);
+    assertClose(maskAfter.y1, maskBefore.y1);
+    assertClose(maskAfter.x2 - maskAfter.x1, 4 * 1.5);
+    assertClose(maskAfter.y2 - maskAfter.y1, 2 * 1.5);
 });

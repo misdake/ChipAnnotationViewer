@@ -1,5 +1,6 @@
 import {documentSnapshot, resolveResources} from "./data/DocumentSession";
 import {Canvas} from "./Canvas";
+import {DEFAULT_RENDER_OPTIONS} from "./render/RenderOptions";
 import {Chip, ChipContent} from "./data/Chip";
 import { ANNOTATION_DATA_VERSION, Annotation, AnnotationData, AnnotationMask } from './data/Annotation';
 import {html, render} from "lit-html";
@@ -35,8 +36,9 @@ let isScratchEditing = false;
 let isSelectionEnabled = false;
 type WorkspaceMode = "annotate" | "chip";
 let workspaceMode: WorkspaceMode = "annotate";
-let chipAnnotationOpacity = 50;
-let chipMaskOutsideOpacity = 0;
+let showChipAnnotations = true;
+let showMaskOutside = true;
+let primaryDrag = false;
 type PrimaryMouseTool = "select" | "pan";
 let primaryMouseTool: PrimaryMouseTool = "select";
 let primaryMouseToolSelectedByUser = false;
@@ -60,8 +62,14 @@ const EXPORT_VIEW_RECT_STYLE: EditableRectStyle = {
 };
 
 let canvas = new Canvas(document.getElementById("container"), 'canvas2d', {
-    onDragStateChange: (dragging) => {
+    onDragStateChange: (dragging, button) => {
         document.querySelectorAll(".ui-panel").forEach(panel => panel.classList.toggle("dragging", dragging));
+        if (button === 0) {
+            primaryDrag = dragging;
+            if (isMaskSelection(Selection.getSelected().item) && !Selection.pendingCreation()) {
+                syncRenderOptionsForMode();
+            }
+        }
     },
     onUsagesChange: (usagesHtml) => {
         const hint = document.getElementById("hint");
@@ -307,21 +315,26 @@ function configureSelectEditorForMode(inMaskMode: boolean) {
 
 function syncRenderOptionsForMode(focusedIdOverride?: string | null) {
     if (!canvas) return;
-    const forceExportPreview = isExportViewSelected || isExportDialogOpen;
-    if (isEditingEnabled && workspaceMode === "chip" && !forceExportPreview) {
-        const alpha = Math.max(0, Math.min(1, chipAnnotationOpacity / 100));
-        const focusedId = focusedIdOverride !== undefined
-            ? focusedIdOverride
-            : (() => {
-                const focused = getFocusedMaskChipNode();
-                return focused ? focused.id : null;
-            })();
+    const inChipMode = isEditingEnabled && workspaceMode === "chip";
+    const {type, item} = Selection.getSelected();
+    // A mask draft must keep its references visible between clicks as well as during drags.
+    const drawingMask = (type === SelectType.POLYLINE_CREATE || primaryDrag) && isMaskSelection(item);
+    const annotations = showChipAnnotations || drawingMask;
+    const outside = showMaskOutside || drawingMask;
+    if (inChipMode) {
+        syncVisibilityRailButton("buttonToggleMaskOutside", showMaskOutside, drawingMask,
+            "Show the selected chip outside its mask at 35% opacity.");
+        syncVisibilityRailButton("buttonToggleAnnotations", showChipAnnotations, drawingMask,
+            "Show lines, shapes and text at 50% opacity while editing chips.");
+    }
+    if (inChipMode && !isExportViewSelected && !isExportDialogOpen) {
+        const focusedId = focusedIdOverride !== undefined ? focusedIdOverride : getFocusedMaskChipNode()?.id ?? null;
         canvas.setRenderOptions({
-            showAnnotations: alpha > 0,
-            annotationAlpha: alpha,
+            showAnnotations: annotations,
+            annotationAlpha: annotations ? 0.5 : 0,
             maskDisplayMode: "edit",
             focusedMaskNodeId: focusedId,
-            maskOutsideAlpha: Math.max(0, Math.min(1, chipMaskOutsideOpacity / 100)),
+            maskOutsideAlpha: outside ? DEFAULT_RENDER_OPTIONS.maskOutsideAlpha : 0,
         });
     } else {
         canvas.setRenderOptions({
@@ -332,14 +345,6 @@ function syncRenderOptionsForMode(focusedIdOverride?: string | null) {
             maskOutsideAlpha: 0,
         });
     }
-}
-
-function focusedChipHasMask(focused: ChipNode | null): boolean {
-    return !!(focused && focused.getMaskGeometry().polygons.length > 0);
-}
-
-function hasAnyAnnotations(): boolean {
-    return (canvas.env.polylines.length + canvas.env.texts.length) > 0;
 }
 
 function syncChipRailControls(focused: ChipNode | null) {
@@ -354,42 +359,6 @@ function syncChipRailControls(focused: ChipNode | null) {
         rectBtn.disabled = !hasFocusedChip;
         rectBtn.title = hasFocusedChip ? "Mask rectangle (5)" : "Select a chip first to add a mask";
     }
-    const hasMask = focusedChipHasMask(focused);
-    if (isExportViewSelected) {
-        syncVisibilityRailButton(
-            "buttonToggleMaskOutside",
-            false,
-            "Masked Out",
-            true,
-            "Masked-out exterior is hidden in Export View"
-        );
-        syncVisibilityRailButton(
-            "buttonToggleAnnotations",
-            hasAnyAnnotations(),
-            "Annotations",
-            true,
-            hasAnyAnnotations()
-                ? "Annotations are forced visible in Export View"
-                : "No annotations to display"
-        );
-        return;
-    }
-    syncVisibilityRailButton(
-        "buttonToggleMaskOutside",
-        chipMaskOutsideOpacity > 0,
-        "Masked Out",
-        !hasMask,
-        hasFocusedChip
-            ? "Add a mask on the selected chip to toggle masked-out area"
-            : "Select a chip with a mask to toggle masked-out area"
-    );
-    syncVisibilityRailButton(
-        "buttonToggleAnnotations",
-        chipAnnotationOpacity > 0,
-        "Annotations",
-        !hasAnyAnnotations(),
-        "No annotations to display"
-    );
 }
 
 function renderChipListPanel(focusedId?: string | null) {
@@ -419,24 +388,12 @@ function syncChipFocusState(useOverride: boolean = false, overrideNode: ChipNode
     renderChipListPanel(focusedId);
 }
 
-function syncVisibilityRailButton(
-    buttonId: string,
-    visible: boolean,
-    label: string,
-    disabled: boolean = false,
-    disabledTitle: string = ""
-) {
-    const button = document.getElementById(buttonId) as HTMLButtonElement | null;
-    if (!button) return;
-    button.disabled = disabled;
-    const isShown = visible && !disabled;
-    button.classList.toggle("muted", !isShown);
-    button.setAttribute("aria-checked", isShown ? "true" : "false");
-    button.title = disabled
-        ? disabledTitle
-        : isShown
-            ? `${label}: Shown (click to hide)`
-            : `${label}: Hidden (click to show)`;
+function syncVisibilityRailButton(id: string, enabled: boolean, drawingMask: boolean, description: string) {
+    const button = document.getElementById(id);
+    button.setAttribute("aria-checked", String(enabled || drawingMask));
+    button.title = description + (drawingMask
+        ? ` Always visible while drawing a mask. Click to ${enabled ? "hide" : "show"} it afterwards.`
+        : " Always visible while drawing a mask. Does not affect exports.");
 }
 
 function syncModeUi() {
@@ -722,16 +679,12 @@ document.getElementById("buttonCreateMaskRect").onclick = () => {
 };
 document.getElementById("buttonToggleMaskOutside").onclick = () => {
     if (!isEditingEnabled || workspaceMode !== "chip") return;
-    if (!focusedChipHasMask(getFocusedMaskChipNode())) return;
-    chipMaskOutsideOpacity = chipMaskOutsideOpacity > 0 ? 0 : 35;
-    syncModeUi();
+    showMaskOutside = !showMaskOutside;
     syncRenderOptionsForMode();
 };
 document.getElementById("buttonToggleAnnotations").onclick = () => {
     if (!isEditingEnabled || workspaceMode !== "chip") return;
-    if (!hasAnyAnnotations()) return;
-    chipAnnotationOpacity = chipAnnotationOpacity > 0 ? 0 : 50;
-    syncModeUi();
+    showChipAnnotations = !showChipAnnotations;
     syncRenderOptionsForMode();
 };
 

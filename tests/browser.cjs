@@ -382,3 +382,81 @@ test('multi-chip wheel zoom returns to the opening frame at a fixed cursor', asy
     initial.forEach((value, i) => assert.ok(Math.abs(restored[i] - value) < 1e-9,
         `expected ${initial} after a wheel round trip, got ${restored}`));
 });
+
+test('chip visibility toggles default on and are temporarily overridden while drawing masks', async t => {
+    const browser = await launchChrome(t);
+    const page = await browser.newPage({ viewport: { width: 1300, height: 870 } });
+    page.setDefaultTimeout(10000);
+    const { resource } = await mockServices(page);
+    resource.resolve();
+    await page.goto(origin + '/?annotation=1');
+    await page.waitForFunction(() => document.querySelector('select-element')?.editMode === 'update');
+    await page.locator('#buttonModeChip').click();
+    const chipA = page.locator('.chipListRow').filter({ has: page.getByText('A', { exact: true }) });
+    const toggle = page.locator('#buttonToggleMaskOutside');
+    const annotations = page.locator('#buttonToggleAnnotations');
+    const checkVisibility = async (outside, labels) => {
+        assert.equal(await toggle.getAttribute('aria-checked'), String(outside));
+        assert.equal(await annotations.getAttribute('aria-checked'), String(labels));
+        const opts = await page.locator('select-element').evaluate(e => e.canvas.getRenderOptions());
+        assert.equal(opts.maskOutsideAlpha, outside ? 0.35 : 0);
+        assert.equal(opts.showAnnotations, labels);
+        assert.equal(opts.annotationAlpha, labels ? 0.5 : 0);
+    };
+    // No selection, masks or annotations yet.
+    await checkVisibility(true, true);
+    await annotations.click();
+    await checkVisibility(true, false);
+    await toggle.click();
+    await checkVisibility(false, false);
+    await chipA.click();
+    const state = () => page.locator('select-element').evaluate(({canvas}) => {
+        const opts = canvas.getRenderOptions();
+        return [opts.maskDisplayMode, opts.maskOutsideAlpha,
+            canvas.getFocusedMaskNode()?.chip.name, canvas.save().chips[0].masks?.length ?? 0];
+    });
+    const mouse = page.mouse;
+    await page.locator('#buttonCreateMaskRect').click();
+    await mouse.move(340, 360);
+    await mouse.down();
+    await mouse.move(475, 485, {steps: 4});
+    assert.deepEqual(await state(), ['edit', 0.35, 'A', 0]);
+    await checkVisibility(true, true);
+    await mouse.up();
+    assert.deepEqual(await state(), ['edit', 0, 'A', 1]);
+    await checkVisibility(false, false);
+
+    await mouse.down();
+    await mouse.move(500, 510, {steps: 3});
+    assert.deepEqual(await state(), ['edit', 0.35, 'A', 1]);
+    await mouse.up();
+    assert.deepEqual(await state(), ['edit', 0, 'A', 1]);
+
+    await page.locator('#buttonCreateMaskPolyline').click();
+    assert.deepEqual(await state(), ['edit', 0.35, 'A', 1]);
+    await mouse.click(525, 425);
+    await checkVisibility(true, true);
+    await mouse.click(570, 460);
+    await mouse.click(525, 490);
+    assert.deepEqual(await state(), ['edit', 0.35, 'A', 1]);
+    await mouse.click(525, 490, {button: 'right'});
+    assert.deepEqual(await state(), ['edit', 0, 'A', 2]);
+
+    await checkVisibility(false, false);
+    await toggle.click();
+    await page.locator('#buttonCreateMaskRect').click();
+    await checkVisibility(true, true);
+    await page.locator('#buttonCreateMaskRect').click();
+    await checkVisibility(true, false);
+    await chipA.click();
+    assert.deepEqual(await state(), ['edit', 0.35, 'A', 2]);
+
+    await page.locator('#buttonOpenExportDialog').click();
+    await page.locator('.export-submit-btn').waitFor();
+    assert.deepEqual((await state()).slice(0, 2), ['clip', 0]);
+    await page.keyboard.press('Escape');
+    await page.locator('.export-submit-btn').waitFor({state: 'hidden'});
+    await checkVisibility(true, false);
+    await page.locator('#buttonModeAnnotate').click();
+    assert.deepEqual((await state()).slice(0, 2), ['clip', 0]);
+});

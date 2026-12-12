@@ -2708,32 +2708,23 @@ button.advanced-chip-row.selected {
     opacity: .9;
 }
 
-.rail-visibility-btn.muted {
+.rail-visibility-btn[aria-checked="false"] {
     border-color: var(--line);
     background: rgba(11, 15, 22, .45);
     color: var(--ink-muted);
 }
 
-.rail-visibility-btn.muted:hover {
+.rail-visibility-btn[aria-checked="false"]:hover {
     border-color: var(--line-strong);
     background: var(--panel-2);
     color: var(--ink);
 }
 
-.rail-visibility-btn:disabled,
-.rail-visibility-btn:disabled:hover {
-    opacity: .4;
-    cursor: not-allowed;
-    border-color: var(--line);
-    background: rgba(11, 15, 22, .45);
-    color: var(--ink-muted);
-}
-
-.rail-visibility-btn.muted .icon-visible {
+.rail-visibility-btn[aria-checked="false"] .icon-visible {
     display: none;
 }
 
-.rail-visibility-btn:not(.muted) .icon-hidden {
+.rail-visibility-btn[aria-checked="true"] .icon-hidden {
     display: none;
 }
 
@@ -4120,15 +4111,5 @@ body.comments-panel-visible #toast {
 }
 
 .export-progress-fill.render {
-    background: #a855f7;
-}
-
-.export-dialog-modal>footer .configButton.export-submit-btn {
-    border-color: rgba(168, 85, 247, .82);
-    background: #9333ea;
-    color: #fff;
-}
-
-.export-dialog-modal>footer .configButton.export-submit-btn:hover:not(:disabled) {
     background: #a855f7;
 }

@@ -265,8 +265,18 @@ export class TitleElement extends LitElement {
                 <div class="changelog" aria-label="Changes since version 3.0">
                     <details class="changelogRelease" open>
                         <summary>
-                            <span>4.0.0</span>
+                            <span>4.0.1</span>
                             <span class="changelogCurrent">Current</span>
+                            <time datetime="2026-12-12">2026-12-12</time>
+                        </summary>
+                        <ul>
+                            <li>Masked Out and Annotations now default to on in Chip mode. Both stay visible while you draw or move a mask, then return to your settings.</li>
+                            <li>Updated the JPEG and PNG export buttons to match other dialogs.</li>
+                        </ul>
+                    </details>
+                    <details class="changelogRelease" open>
+                        <summary>
+                            <span>4.0.0</span>
                             <time datetime="2026-12-12">2026-12-12</time>
                         </summary>
                         <ul>

@@ -22,7 +22,7 @@ import {
 } from "./render/CanvasViewSettings";
 
 export interface CanvasHooks {
-    onDragStateChange?: (dragging: boolean) => void;
+    onDragStateChange?: (dragging: boolean, button: number) => void;
     onUsagesChange?: (usagesHtml: string) => void;
 }
 
@@ -333,7 +333,7 @@ export class Canvas {
             event.stopPropagation();
             event.stopImmediatePropagation();
             this.interruptDrag();
-            this.hooks.onDragStateChange?.(true);
+            this.hooks.onDragStateChange?.(true, event.button);
             const editors = this.currentEditors;
             for (let i = editors.length - 1; i >= 0 && editors === this.currentEditors; i--) {
                 const editor = editors[i];
@@ -355,7 +355,7 @@ export class Canvas {
                 window.removeEventListener('blur', interrupt);
                 document.removeEventListener('mousemove', onDocMouseMove);
                 document.removeEventListener('mouseup', onDocMouseUp);
-                self.hooks.onDragStateChange?.(false);
+                self.hooks.onDragStateChange?.(false, event.button);
             };
             const onDocMouseUp = (docEvent: MouseEvent) => {
                 stop();

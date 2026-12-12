@@ -18,7 +18,8 @@
   "scripts": {
     "build": "npm run build:prod",
     "test": "npm run test:history",
-    "test:history": "tsc --module commonjs --target es2019 --outDir .test-dist ts/history/HistoryTimeline.ts ts/history/EntityReconciler.ts ts/util/ChipGrouping.ts && node --test tests/*.test.js",
+    "test:browser": "npm run build && node --test tests/browser.cjs",
+    "test:history": "tsc -p tsconfig.test.json && node --test tests/*.test.js",
     "dev": "npm run dev:dev",
     "build:dev": "webpack --mode development --env conf=dev",
     "build:prod": "webpack --mode production --env conf=prod --env production=true",
@@ -26,14 +27,17 @@
     "dev:prod": "webpack serve --mode development --env conf=prod"
   },
   "dependencies": {
+    "fflate": "^0.8.4",
     "hammerjs": "^2.0.8",
     "jspanel4": "^4.16.1",
     "lit-element": "^2.2.1",
-    "lit-html": "^1.1.2"
+    "lit-html": "^1.1.2",
+    "pixi.js": "^8.23.0"
   },
   "devDependencies": {
     "@types/hammerjs": "^2.0.46",
     "css-loader": "^7.1.4",
+    "playwright-core": "^1.66.0",
     "style-loader": "^4.0.0",
     "ts-loader": "^9.5.4",
     "typescript": "^5.9.3",

@@ -24,7 +24,11 @@ const PANEL_WIDTH = 410;
 const PANEL_HEIGHT = 540;
 
 function sameTarget(left: CommentsTarget, right: CommentsTarget): boolean {
-    return !!left && !!right && left.chipName === right.chipName && left.annotation === right.annotation;
+    if (!left || !right) return false;
+    if (left.annotation > 0 || right.annotation > 0) {
+        return left.annotation === right.annotation;
+    }
+    return left.chipName === right.chipName;
 }
 
 class CommentsPanelManager {
@@ -272,9 +276,9 @@ class CommentsPanelManager {
     private commentsUrl(compact: boolean): string {
         if (!this.target) return '';
         const params = new URLSearchParams({
-            chip: this.target.chipName,
             annotation: String(this.target.annotation),
         });
+        if (this.target.chipName) params.set('chip', this.target.chipName);
         if (compact) params.set('compact', '1');
         //pass the login state and annotation title so the subpage can render instantly without waiting for /login/get or the annotation list
         if (this.userId > 0) {
@@ -307,7 +311,12 @@ class CommentsPanelManager {
         if (event.origin !== window.location.origin || !this.iframe || event.source !== this.iframe.contentWindow) return;
         const detail = event.data;
         if (!detail || detail.type !== 'chipannotation-comments-changed' || !this.target) return;
-        if (detail.chip !== this.target.chipName || Number(detail.annotation) !== this.target.annotation) return;
+        const detailAnnotation = Number(detail.annotation);
+        if (this.target.annotation > 0) {
+            if (detailAnnotation !== this.target.annotation) return;
+        } else if (detail.chip !== this.target.chipName || detailAnnotation !== 0) {
+            return;
+        }
         if (this.onCountRefresh) this.onCountRefresh({ ...this.target });
     }
 }

@@ -1,8 +1,9 @@
 import {Canvas} from "../Canvas";
-import {Camera} from "../Camera";
+import {BoardViewport} from "../scene/BoardViewport";
+import {Renderer} from "../Renderer";
 import {MouseListener} from "../MouseListener";
 import {KeyboardListener} from "../KeyboardListener";
-import {EditorName} from "./Editors";
+import {EditorName} from "./EditorName";
 import {Env} from "../Env";
 
 export enum UsageType {
@@ -22,7 +23,7 @@ export abstract class Editor {
     public readonly name: EditorName;
 
     protected readonly canvas: Canvas;
-    protected readonly camera: Camera;
+    protected readonly viewport: BoardViewport;
 
     protected _mouseListener?: MouseListener = null;
     protected _keyboardListener?: KeyboardListener = null;
@@ -36,13 +37,19 @@ export abstract class Editor {
     protected constructor(name: EditorName, canvas: Canvas) {
         this.name = name;
         this.canvas = canvas;
-        this.camera = canvas.getCamera();
+        this.viewport = canvas.getViewport();
     }
 
     public static usage(content: string, type: UsageType = UsageType.NONE): Usage {
         return {content: content, type: type};
     }
     public abstract usages(): Usage[];
+
+    public interruptDrag(env: Env): void {
+        // Commit the gesture and replace listeners holding mouse-down state.
+        this.exit(env);
+        this.enter(env);
+    }
 
     public resetRuntimeState(): void {
         this._mouseListener = null;
@@ -53,6 +60,6 @@ export abstract class Editor {
 
     public abstract exit(env: Env): void;
 
-    public abstract render(env: Env): void;
+    public abstract render(env: Env, renderer: Renderer): void;
 
 }

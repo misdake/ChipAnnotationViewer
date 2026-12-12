@@ -1,17 +1,12 @@
-import {Drawable} from "../drawable/Drawable";
+import {Drawable} from "./Drawable";
 import {Canvas} from "../Canvas";
-import {Renderer} from "../Renderer";
-import {Camera} from "../Camera";
-import {Size} from "../util/Size";
-import {Rgba, rgbaToCss, withAlpha, withRgb} from "../util/Color";
+import {Renderer, RenderOptions} from "../Renderer";
+import {Projection2D} from "../scene/Projection2D";
+import {packRgba, Rgba, rgbaToCss, withAlpha, withRgb} from "../util/Color";
 import {AABB} from "../util/AABB";
-import {html, TemplateResult} from "lit-html";
-import {ChipContent} from "../data/Chip";
 import {Primitive, PrimitivePack} from "./Primitive";
 import {EditableColor, EditableDeleteClone, EditableMove, EditablePick} from "./Editable";
-import {LayerPolylineView} from "../layers/LayerPolylineView";
-import {LayerName} from "../layers/Layers";
-import {Selection, SelectType} from "../layers/Selection";
+import {Selection, SelectType} from "../scene/Selection";
 import {createHistoryId, reserveHistoryId} from "../history/HistoryId";
 
 export class Point {
@@ -36,8 +31,21 @@ class PointSegmentResult {
     distance: number;
 }
 
+function coerceScreenLineWidth(value: unknown): number {
+    if (typeof value === "number" && Number.isFinite(value)) {
+        return Math.max(0, value);
+    }
+    if (value && typeof value === "object") {
+        const raw = (value as { onScreen?: unknown }).onScreen;
+        if (typeof raw === "number" && Number.isFinite(raw)) {
+            return Math.max(0, raw);
+        }
+    }
+    return 0;
+}
+
 export class DrawablePolylinePack implements PrimitivePack {
-    public constructor(points: Point[], closed: boolean, lineWidth: Size,
+    public constructor(points: Point[], closed: boolean, lineWidth: number,
                        fill: boolean, fillColor: Rgba,
                        stroke: boolean, strokeColor: Rgba) {
         this.points = points;
@@ -53,7 +61,7 @@ export class DrawablePolylinePack implements PrimitivePack {
 
     points: Point[];
     closed: boolean;
-    lineWidth: Size;
+    lineWidth: number;
 
     fill: boolean;
     fillColor: Rgba;
@@ -78,7 +86,7 @@ export class DrawablePolylinePicker {
         let dx = p2.x - p1.x;
         let dy = p2.y - p1.y;
         let dd = DrawablePolylinePicker.sqr(dx, dy);
-        if (dd < 0.0001) return null;
+        if (dd < 1e-12) return null;
 
         let scalar = ((x - p1.x) * dx + (y - p1.y) * dy) / dd;
         if (scalar > 1) scalar = 1;
@@ -118,6 +126,7 @@ export class DrawablePolylinePicker {
         let points = this.points;
         let length = points.length;
         for (let i = 0, j = length - 1; i < length; j = i++) {
+            if (i === 0 && !this.polyline.style.closed) continue;
             let result = DrawablePolylinePicker.testPointSegment(points, i, j, canvasX, canvasY);
             if (result && result.distance < radius) {
                 if (result.distance < minDistance) {
@@ -130,7 +139,8 @@ export class DrawablePolylinePicker {
     }
     public pickShape(canvasX: number, canvasY: number, radius: number): boolean {
         if (this.polyline.style.fill) {
-            return DrawablePolylinePicker.testPointPolygon(this.points, canvasX, canvasY);
+            return DrawablePolylinePicker.testPointPolygon(this.points, canvasX, canvasY)
+                || (this.polyline.style.stroke && !!this.pickLine(canvasX, canvasY, radius));
         } else {
             return !!this.pickLine(canvasX, canvasY, radius);
         }
@@ -204,6 +214,7 @@ export class DrawablePolylineEditor {
         for (const point of this.points) {
             point.x = xx - point.x;
         }
+        this.polyline.invalidate();
     }
     public flipY(centerY?: number) {
         if (centerY === undefined) {
@@ -219,6 +230,7 @@ export class DrawablePolylineEditor {
         for (const point of this.points) {
             point.y = yy - point.y;
         }
+        this.polyline.invalidate();
     }
     public rotateCW(centerX?: number, centerY?: number) {
         if(centerX === undefined || centerY === undefined) {
@@ -232,6 +244,7 @@ export class DrawablePolylineEditor {
             point.x = centerX - dy;
             point.y = centerY + dx;
         }
+        this.polyline.invalidate();
     }
     public rotateCCW(centerX?: number, centerY?: number) {
         if(centerX === undefined || centerY === undefined) {
@@ -245,6 +258,7 @@ export class DrawablePolylineEditor {
             point.x = centerX + dy;
             point.y = centerY - dx;
         }
+        this.polyline.invalidate();
     }
 }
 
@@ -420,7 +434,7 @@ export class DrawablePolylineCalculator {
 export class DrawablePolylineStyle {
     public constructor(pack: DrawablePolylinePack) {
         this._closed = pack.closed;
-        this._lineWidth = new Size(pack.lineWidth.onScreen, pack.lineWidth.onCanvas);
+        this._lineWidth = coerceScreenLineWidth(pack.lineWidth);
 
         this._fill = pack.fill;
         this._fillColor = pack.fillColor;
@@ -432,7 +446,7 @@ export class DrawablePolylineStyle {
         this.normalizeRenderableState();
     }
     protected _closed: boolean;
-    protected _lineWidth: Size;
+    protected _lineWidth: number;
 
     protected _fill: boolean;
     protected _fillColor: Rgba;
@@ -445,7 +459,7 @@ export class DrawablePolylineStyle {
     get closed(): boolean {
         return this._closed;
     }
-    get lineWidth(): Size {
+    get lineWidth(): number {
         return this._lineWidth;
     }
 
@@ -469,18 +483,11 @@ export class DrawablePolylineStyle {
         return this._strokeString;
     }
 
-    get onScreen(): number {
-        return this._lineWidth.onScreen;
-    }
-    get onCanvas(): number {
-        return this._lineWidth.onCanvas;
-    }
-
     public pack(): DrawablePolylinePack {
         return new DrawablePolylinePack(
             null,
             this._closed,
-            this._lineWidth.clone(),
+            this._lineWidth,
 
             this._fill,
             this._fillColor,
@@ -492,7 +499,7 @@ export class DrawablePolylineStyle {
 
     public applyPack(pack: DrawablePolylinePack): void {
         this._closed = pack.closed;
-        this._lineWidth = new Size(pack.lineWidth.onScreen, pack.lineWidth.onCanvas);
+        this._lineWidth = coerceScreenLineWidth(pack.lineWidth);
 
         this._fill = pack.fill;
         this._fillColor = pack.fillColor;
@@ -516,11 +523,8 @@ export class DrawablePolylineStyle {
         if (!value && !this._fill) this._fill = true;
     }
 
-    set onScreen(onScreen: number) {
-        this._lineWidth.onScreen = onScreen;
-    }
-    set onCanvas(onCanvas: number) {
-        this._lineWidth.onCanvas = onCanvas;
+    set lineWidth(value: number) {
+        this._lineWidth = coerceScreenLineWidth(value);
     }
 
     public setFillColor(rgb?: number, alpha?: number) {
@@ -539,36 +543,25 @@ export class DrawablePolylineStyle {
     }
 }
 
-export class DrawablePolylineEditUi {
-    private readonly polyline: DrawablePolyline;
-    constructor(polyline: DrawablePolyline) {
-        this.polyline = polyline;
-    }
-
-    render(canvas: Canvas, chipContent: ChipContent): TemplateResult {
-        return html`<polylineedit-element .polylines=${[this.polyline]} .canvas=${canvas} .chipContent=${chipContent}></polylineedit-element>`;
-    }
-}
-
 export class DrawablePolyline implements EditablePick, EditableDeleteClone, EditableColor, EditableMove, Drawable, Primitive {
     pickType = SelectType.POLYLINE;
     isEditablePick = true;
     isEditableMove = true;
     isEditableDeleteClone = true;
     isEditableColor = true;
+    public isMask: boolean = false;
+    public maskOwnerId: string = null;
 
     private readonly points: Point[];
 
     public constructor(pack: DrawablePolylinePack, historyId: number = createHistoryId()) {
         reserveHistoryId(historyId);
         this.historyId = historyId;
-        this.points = pack.points;
+        this.points = pack.points.map(p => new Point(p.x, p.y));
         this.style = new DrawablePolylineStyle(pack);
         this.picker = new DrawablePolylinePicker(this, this.points);
         this.editor = new DrawablePolylineEditor(this, this.points);
         this.calculator = new DrawablePolylineCalculator(this, this.points);
-
-        this.ui = new DrawablePolylineEditUi(this);
     }
 
     public readonly style: DrawablePolylineStyle;
@@ -576,7 +569,6 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
     public readonly editor: DrawablePolylineEditor;
     public readonly calculator: DrawablePolylineCalculator;
 
-    public readonly ui: DrawablePolylineEditUi;
     public readonly historyId: number;
 
     public check(): boolean {
@@ -588,15 +580,14 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
     }
     public pack(): DrawablePolylinePack {
         let pack = this.style.pack();
-        pack.points = this.points;
+        pack.points = this.points.map(p => new Point(p.x, p.y));
         return pack;
     }
 
     public applyPack(pack: DrawablePolylinePack): void {
+        const points = pack.points.map(p => new Point(p.x, p.y));
         this.points.length = 0;
-        for (const point of pack.points) {
-            this.points.push(new Point(point.x, point.y));
-        }
+        for (const point of points) this.points.push(point);
         this.style.applyPack(pack);
         this.invalidate();
     }
@@ -609,7 +600,8 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
         this.editor.move(dx, dy);
     }
     public aabb(): AABB {
-        return this.calculator.aabb();
+        this.validate();
+        return new AABB(this.canvasAABB.x1, this.canvasAABB.y1, this.canvasAABB.x2, this.canvasAABB.y2);
     }
     public flipX(centerX: number): void {
         this.editor.flipX(centerX);
@@ -627,8 +619,11 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
         this.style.setFillColor(rgb, alpha);
     }
     public deleteOnCanvas(canvas: Canvas): void {
-        let layerView = <LayerPolylineView>canvas.findLayer(LayerName.POLYLINE_VIEW);
-        layerView.deletePolyline(this);
+        if (this.isMask) {
+            canvas.env.removeMask(this);
+        } else {
+            canvas.env.removePolyline(this);
+        }
         Selection.deselect(SelectType.POLYLINE);
         Selection.deselect(SelectType.POLYLINE_CREATE);
         canvas.requestRender();
@@ -642,34 +637,75 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
         pack.points = points;
         return pack;
     }
-    public cloneOnCanvas(canvas:Canvas, offsetX: number, offsetY: number): Drawable {
+    public cloneOnCanvas(canvas: Canvas, offsetX: number, offsetY: number): Drawable {
         if (!this.check()) return undefined;
-        let layerView = <LayerPolylineView>canvas.findLayer(LayerName.POLYLINE_VIEW);
+        if (this.isMask) {
+            const offsetPoints = this.points.map(point => new Point(point.x + offsetX, point.y + offsetY));
+            const clone = createMaskPolyline(offsetPoints, this.maskOwnerId);
+            canvas.env.addMask(clone);
+            canvas.requestRender();
+            return clone;
+        }
         let newPolyline = new DrawablePolyline(this.clone(offsetX, offsetY));
-        layerView.addPolyline(newPolyline);
+        canvas.env.addPolyline(newPolyline);
         canvas.requestRender();
         return newPolyline;
     }
 
     public invalidate() {
         this.valid = false;
+        this._geometryVersion++;
     }
     private canvasAABB: AABB = new AABB();
     private valid: boolean = false;
+    private _geometryVersion: number = 1;
+    public get geometryVersion(): number {
+        return this._geometryVersion;
+    }
+    public getPoints(): readonly Point[] {
+        return this.points;
+    }
+    public getLocalAABB(): AABB {
+        this.validate();
+        return this.canvasAABB;
+    }
     private validate() {
         if (!this.valid) {
             this.calculator.aabb(this.canvasAABB);
+            this.valid = true;
         }
     }
 
-    public render(canvas: Canvas, renderer: Renderer, camera: Camera): void {
+    public render(renderer: Renderer, projection: Projection2D, _options?: RenderOptions): void {
         this.validate();
-        let inScreen = camera.canvasAABBInScreen(this.canvasAABB);
+        let inScreen = projection.localAABBInScreen(this.canvasAABB);
         if (inScreen) {
             renderer.setFillColor(this.style.fillString);
             renderer.setStrokeColor(this.style.strokeString);
-            renderer.renderPolyline(camera, this.points, this.style.closed, this.style.fill, this.style.stroke, this.style.lineWidth);
+            renderer.renderPolyline(projection, this.points, this.style.closed, this.style.fill, this.style.stroke, this.style.lineWidth);
         }
     }
 
+}
+
+const MASK_STROKE = packRgba(52, 211, 153, 242);
+const MASK_FILL = packRgba(52, 211, 153, 18);
+
+export function createMaskPolyline(
+    points: Point[] = [],
+    ownerId: string = null,
+    historyId?: number,
+): DrawablePolyline {
+    const polyline = new DrawablePolyline(new DrawablePolylinePack(
+        points,
+        true,
+        2,
+        true,
+        MASK_FILL,
+        true,
+        MASK_STROKE,
+    ), historyId);
+    polyline.isMask = true;
+    polyline.maskOwnerId = ownerId;
+    return polyline;
 }

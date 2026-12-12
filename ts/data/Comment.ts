@@ -1,6 +1,6 @@
 export class Comment {
     cid: number;
-    chipName: string;
+    chipName?: string;
     annotation: number;
 
     userId: number;

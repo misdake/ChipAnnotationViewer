@@ -1,3 +1,16 @@
+export class HttpError extends Error {
+    readonly status: number;
+    readonly responseText: string;
+
+    constructor(status: number, responseText: string = '') {
+        super(`Request failed with status ${status}`);
+        this.name = 'HttpError';
+        this.status = status;
+        this.responseText = responseText;
+        Object.setPrototypeOf(this, HttpError.prototype);
+    }
+}
+
 export class NetUtil {
     private static readonly TIMEOUT_MS = 15000;
 
@@ -43,7 +56,7 @@ export class NetUtil {
             if (request.status >= 200 && request.status < 300) {
                 if (onSuccess) onSuccess(request.responseText);
             } else if (onError) {
-                onError(new Error(`Request failed with status ${request.status}`));
+                onError(new HttpError(request.status, request.responseText || ''));
             }
         };
         request.onerror = () => {

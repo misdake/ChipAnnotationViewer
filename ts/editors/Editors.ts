@@ -6,19 +6,12 @@ import {EditorPolylineEdit} from "./EditorPolylineEdit";
 import {EditorTextEdit} from "./EditorTextEdit";
 import {EditorPolylineCreate} from "./EditorPolylineCreate";
 import {EditorTextCreate} from "./EditorTextCreate";
-import {EditorMultiple} from "./EditorMultiple";
+import { EditorMultiple } from "./EditorMultiple";
 import { EditorRectCreate } from "./EditorRectCreate";
+import { EditorChipSelect } from "./EditorChipSelect";
+import { EditorRectEdit } from "./EditorRectEdit";
 
-export enum EditorName {
-    CAMERA_CONTROL = 1,
-    SELECT,
-    POLYLINE_EDIT,
-    POLYLINE_CREATE,
-    RECT_CREATE,
-    TEXT_EDIT,
-    TEXT_CREATE,
-    MULTIPLE_EDIT,
-}
+export { EditorName } from "./EditorName";
 
 export class Editors {
 
@@ -32,6 +25,8 @@ export class Editors {
             new EditorTextEdit(canvas),
             new EditorTextCreate(canvas),
             new EditorMultiple(canvas),
+            new EditorChipSelect(canvas),
+            new EditorRectEdit(canvas),
         ];
     }
 

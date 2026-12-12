@@ -1,13 +1,12 @@
 import { Editor, Usage, UsageType } from "./Editor";
 import { MouseIn, MouseListener } from "../MouseListener";
-import { EditorName } from "./Editors";
+import { EditorName } from "./EditorName";
 import { Canvas } from "../Canvas";
 import { Env } from "../Env";
+import { Renderer } from "../Renderer";
 import { DrawablePolyline } from "../editable/DrawablePolyline";
-import { Selection, SelectType } from "../layers/Selection";
+import { Selection, SelectType } from "../scene/Selection";
 import { Ui } from "../util/Ui";
-import { LayerName } from "../layers/Layers";
-import { LayerPolylineView } from "../layers/LayerPolylineView";
 import { annotationHistory } from "../history/AnnotationHistory";
 
 export class EditorRectCreate extends Editor {
@@ -30,7 +29,6 @@ export class EditorRectCreate extends Editor {
 
     enter(env: Env): void {
         this.selected = undefined;
-        const layerView = <LayerPolylineView>env.canvas.findLayer(LayerName.POLYLINE_VIEW);
 
         const { item, type } = Selection.getSelected();
         if (type !== SelectType.POLYLINE_CREATE) return;
@@ -57,7 +55,7 @@ export class EditorRectCreate extends Editor {
         };
 
         const updateRectPreview = (event: MouseIn) => {
-            const position = this.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+            const position = this.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
             let x2 = position.x;
             let y2 = position.y;
             if (event.shiftKey) {
@@ -75,10 +73,13 @@ export class EditorRectCreate extends Editor {
             this.canvas.requestRender();
         };
 
+        const thisCanvas = this.canvas;
+        const selectedRef = this;
+
         this._mouseListener = new class extends MouseListener {
             onmousedown(event: MouseIn): boolean {
                 if (event.button === 0) {
-                    const p = thisCamera.screenXyToCanvas(event.offsetX, event.offsetY);
+                    const p = thisCanvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
                     anchorX = p.x;
                     anchorY = p.y;
                     started = true;
@@ -89,7 +90,8 @@ export class EditorRectCreate extends Editor {
                 }
                 if (event.button === 2) {
                     if (started) {
-                        layerView.deletePolyline(polyline);
+                        if (polyline.isMask) env.removeMask(polyline);
+                        else env.removePolyline(polyline);
                         selectedRef.selected = undefined;
                         Selection.deselect(SelectType.POLYLINE_CREATE);
                         thisCanvas.requestRender();
@@ -112,35 +114,38 @@ export class EditorRectCreate extends Editor {
                 dragging = false;
                 updateRectPreview(event);
                 selectedRef.selected = undefined;
-                annotationHistory.recordCreated(env.canvas, [polyline], "polyline.create.rect");
-                setTimeout(() => {
-                    Selection.select(SelectType.POLYLINE, polyline);
-                });
+                annotationHistory.recordCreated(env.canvas, [polyline], polyline.isMask ? "mask.create.rect" : "polyline.create.rect");
+                Selection.select(SelectType.POLYLINE, polyline);
                 return true;
             }
         };
 
-        const thisCanvas = this.canvas;
-        const thisCamera = this.camera;
-        const selectedRef = this;
-        this._keyboardListener = Ui.createKeyboardListener(this.canvas, this.camera, polyline, () => {
-            layerView.deletePolyline(polyline);
+        this._keyboardListener = Ui.createKeyboardListener(this.canvas, () => this.canvas.getActiveProjection(), polyline, () => {
+            if (polyline.isMask) env.removeMask(polyline);
+            else env.removePolyline(polyline);
             this.selected = undefined;
             Selection.deselect(SelectType.POLYLINE_CREATE);
             env.canvas.requestRender();
         });
     }
 
+    public interruptDrag(env: Env): void {
+        const editor = this.selected?.editor;
+        while (editor?.pointCount()) editor.removePoint(-1);
+        this.enter(env);
+        this.canvas.requestRender();
+    }
+
     exit(env: Env): void {
         if (this.selected) {
-            const layerView = <LayerPolylineView>env.canvas.findLayer(LayerName.POLYLINE_VIEW);
-            layerView.deletePolyline(this.selected);
+            if (this.selected.isMask) env.removeMask(this.selected);
+            else env.removePolyline(this.selected);
             this.selected = undefined;
             Selection.deselect(SelectType.POLYLINE_CREATE);
             env.canvas.requestRender();
         }
     }
 
-    render(env: Env): void {
+    render(env: Env, renderer: Renderer): void {
     }
 }

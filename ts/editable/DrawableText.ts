@@ -1,20 +1,25 @@
-import { Drawable } from "../drawable/Drawable";
+import { Drawable } from "./Drawable";
 import { Canvas } from "../Canvas";
-import { Renderer } from "../Renderer";
-import { Camera } from "../Camera";
-import { Size } from "../util/Size";
-import { alphaOf, Rgba, rgbaToCss, rgbOf, withAlpha, withRgb } from "../util/Color";
+import { Renderer, RenderOptions } from "../Renderer";
+import { Projection2D } from "../scene/Projection2D";
+import { alphaOf, Rgba, rgbaToCss, withAlpha, withRgb } from "../util/Color";
+import { coercePhysicalSize } from "../util/PhysicalUnit";
 import { AABB } from "../util/AABB";
-import { html, TemplateResult } from "lit-html";
+import { deviceScale } from "../render/RenderMetrics";
 import { Primitive, PrimitivePack } from "./Primitive";
 import { EditableColor, EditableDeleteClone, EditableMove, EditablePick } from "./Editable";
-import { LayerTextView } from "../layers/LayerTextView";
-import { LayerName } from "../layers/Layers";
-import { Selection, SelectType } from "../layers/Selection";
+import { Selection, SelectType } from "../scene/Selection";
 import { createHistoryId, reserveHistoryId } from "../history/HistoryId";
 
+export interface DrawableTextRenderState {
+    readonly screenFontSize: number;
+    readonly aabb: AABB;
+    readonly displayText: string;
+    readonly alpha: number;
+}
+
 export class DrawableTextPack implements PrimitivePack {
-    public constructor(text: string, color: Rgba, fontSize: Size, x: number, y: number, multiline: boolean = false) {
+    public constructor(text: string, color: Rgba, fontSize: number, x: number, y: number, multiline: boolean = false) {
         this.text = text;
         this.color = color;
         this.fontSize = fontSize;
@@ -24,7 +29,7 @@ export class DrawableTextPack implements PrimitivePack {
     }
     text: string = "";
     color: Rgba;
-    fontSize: Size;
+    fontSize: number;
     x: number;
     y: number;
     multiline: boolean;
@@ -46,7 +51,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
 
     public color: Rgba;
     public colorString: string;
-    protected readonly fontSize: Size;
+    protected _fontSize: number;
     public readonly historyId: number;
 
     public constructor(pack: DrawableTextPack, historyId: number = createHistoryId()) {
@@ -54,7 +59,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this.historyId = historyId;
         this.color = pack.color;
         this.colorString = rgbaToCss(this.color);
-        this.fontSize = new Size(pack.fontSize.onScreen, pack.fontSize.onCanvas);
+        this._fontSize = coercePhysicalSize(pack.fontSize);
         this._x = pack.x;
         this._y = pack.y;
         this._multiline = !!pack.multiline;
@@ -68,14 +73,16 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
     private _canvasAABB: AABB = new AABB();
     private sizeValid: boolean = false;
     private canvasScale: number = -1;
+    private canvasDpr: number = 0;
     private canvasWidth: number = 0;
     private canvasHeight: number = 0;
-    private screenWidth: number = 0;
-    private screenHeight: number = 0;
     private screenFontSize: number = 0;
 
     get text(): string {
         return this._sourceText;
+    }
+    get displayText(): string {
+        return this.renderText;
     }
     get link(): string {
         return this._link;
@@ -98,23 +105,16 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this._multiline = next;
         this.text = this._sourceText;
     }
-    public validateCanvasAABB(camera: Camera, renderer: Renderer): AABB {
-        this.validate(camera, renderer);
+    public validateCanvasAABB(projection: Projection2D, renderer: Renderer): AABB {
+        this.validate(projection, renderer);
         return this._canvasAABB;
     }
 
-    get onScreen(): number {
-        return this.fontSize.onScreen;
+    get fontSize(): number {
+        return this._fontSize;
     }
-    get onCanvas(): number {
-        return this.fontSize.onCanvas;
-    }
-    set onScreen(onScreen: number) {
-        this.fontSize.onScreen = onScreen;
-        this.invalidate();
-    }
-    set onCanvas(onCanvas: number) {
-        this.fontSize.onCanvas = onCanvas;
+    set fontSize(value: number) {
+        this._fontSize = coercePhysicalSize(value);
         this.invalidate();
     }
 
@@ -150,10 +150,6 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this._text = this._text.replace(DrawableText.CHIP_LINK_REGEX, "");
         this._text = this._text.replace(DrawableText.ANNOTATION_LINK_REGEX, "");
         if (chipLink || annotationLink) this._text = this._text.replace(/\s+$/, "");
-
-        if (chipLink || annotationLink) {
-            console.log(this._link);
-        }
 
         this.invalidate();
     }
@@ -193,8 +189,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this.colorString = rgbaToCss(this.color);
     }
     public deleteOnCanvas(canvas: Canvas): void {
-        let layerView = <LayerTextView>canvas.findLayer(LayerName.TEXT_VIEW);
-        layerView.deleteText(this);
+        canvas.env.removeText(this);
         Selection.deselect(SelectType.TEXT);
         Selection.deselect(SelectType.TEXT_CREATE);
         canvas.requestRender();
@@ -203,16 +198,15 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         return new DrawableTextPack(
             this._sourceText,
             this.color,
-            this.fontSize.clone(),
+            this._fontSize,
             this._x + offsetX,
             this._y + offsetY,
             this._multiline,
         )
     }
     public cloneOnCanvas(canvas: Canvas, offsetX: number, offsetY: number): Drawable {
-        let layerView = <LayerTextView>canvas.findLayer(LayerName.TEXT_VIEW);
         let newText = new DrawableText(this.clone(offsetX, offsetY));
-        layerView.addText(newText);
+        canvas.env.addText(newText);
         canvas.requestRender();
         return newText;
     }
@@ -221,7 +215,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         return new DrawableTextPack(
             this._sourceText,
             this.color,
-            this.fontSize.clone(),
+            this._fontSize,
             this._x,
             this._y,
             this._multiline,
@@ -231,8 +225,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
     public applyPack(pack: DrawableTextPack): void {
         this.color = pack.color;
         this.colorString = rgbaToCss(this.color);
-        this.fontSize.onScreen = pack.fontSize.onScreen;
-        this.fontSize.onCanvas = pack.fontSize.onCanvas;
+        this._fontSize = coercePhysicalSize(pack.fontSize);
         this._x = pack.x;
         this._y = pack.y;
         this._multiline = !!pack.multiline;
@@ -240,35 +233,54 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this.invalidate();
     }
 
-    public render(canvas: Canvas, renderer: Renderer, camera: Camera): void {
+    public render(renderer: Renderer, projection: Projection2D, _options?: RenderOptions): void {
+        const alpha = alphaOf(this.color) / 255;
+        this.validate(projection, renderer);
+        if (this.screenFontSize < 3 || alpha <= 0) return;
         renderer.setColor(this.colorString);
-        this.validate(camera, renderer);
-        let inScreen = camera.canvasAABBInScreen(this._canvasAABB);
+        let inScreen = projection.localAABBInScreen(this._canvasAABB);
         if (inScreen) {
-            renderer.renderText(camera, this.renderText, this.screenFontSize, this._x, this._y, "center", "middle");
+            renderer.renderText(projection, this.renderText, this.screenFontSize, this._x, this._y, "center", "middle", alpha);
 
             if (this._link) { //draw underline
-                let p1 = camera.canvasToScreen(this._canvasAABB.x1, this._canvasAABB.y1);
-                let p2 = camera.canvasToScreen(this._canvasAABB.x2, this._canvasAABB.y2);
+                let p1 = projection.toScreen(this._canvasAABB.x1, this._canvasAABB.y1);
+                let p2 = projection.toScreen(this._canvasAABB.x2, this._canvasAABB.y2);
+                const minX = Math.min(p1.x, p2.x);
+                const maxX = Math.max(p1.x, p2.x);
+                const maxY = Math.max(p1.y, p2.y);
                 renderer.drawRect(
-                    p1.x, p2.y, p2.x, p2.y,
-                    false, true, 2
+                    minX, maxY, maxX, maxY,
+                    false, true, 2 * deviceScale()
                 );
             }
         }
     }
 
-    private validate(camera: Camera, renderer: Renderer) {
-        if (!this.sizeValid || this.canvasScale !== camera.getScale()) {
+    public syncRenderState(
+        projection: Projection2D,
+        renderer: Renderer,
+    ): DrawableTextRenderState {
+        this.validate(projection, renderer);
+        return {
+            screenFontSize: this.screenFontSize,
+            aabb: this._canvasAABB,
+            displayText: this.renderText,
+            alpha: alphaOf(this.color) / 255,
+        };
+    }
+
+    private validate(projection: Projection2D, renderer: Renderer) {
+        const dpr = deviceScale();
+        if (!this.sizeValid || this.canvasScale !== projection.getScale() || this.canvasDpr !== dpr) {
+            if (!renderer) return;
             this.sizeValid = true;
 
-            let { width, totalHeight, fontSize } = renderer.measureText(camera, this.renderText, this.fontSize);
-            let ratio = camera.screenSizeToCanvas(1);
-            this.canvasScale = camera.getScale();
+            let { width, totalHeight, fontSize } = renderer.measureText(projection, this.renderText, this._fontSize);
+            let ratio = projection.sizeToLocal(1);
+            this.canvasScale = projection.getScale();
+            this.canvasDpr = dpr;
             this.canvasWidth = width * ratio / 2;
             this.canvasHeight = totalHeight * ratio / 2;
-            this.screenWidth = width;
-            this.screenHeight = totalHeight;
             this.screenFontSize = fontSize;
 
             this.calcCanvasAABB();
@@ -293,7 +305,4 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         return this._canvasAABB;
     }
 
-    public renderUi(canvas: Canvas): TemplateResult {
-        return html`<textedit-element .texts=${[this]} .canvas=${canvas}></textedit-element>`;
-    }
 }

@@ -10,48 +10,125 @@
     <div id="container" class="editor-shell">
         <header id="topBar" class="ui-panel">
             <div id="selectPanel"></div>
+            <div id="viewSettingsPanel"></div>
+            <button id="buttonOpenExportDialog" class="topbar-export-btn" type="button" hidden title="Export high-resolution image of Export View" aria-label="Export image">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+                <span>Export</span>
+            </button>
             <div id="annotationTitle"></div>
         </header>
 
         <aside id="toolRail" class="ui-panel" aria-label="Editor tools">
-            <div class="rail-label ui-section-label">Tools</div>
-            <button id="buttonSelect" class="tool-button active" type="button" title="Select and edit (1)" aria-label="Select and edit">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 2.5 11 8 7.5 9 6 13 3 2.5Z"/><g transform="translate(8 7) scale(.65)"><path d="M8 11V6a2 2 0 0 1 4 0v4-6a2 2 0 0 1 4 0v6-4a2 2 0 0 1 4 0v8c0 5-3 8-8 8-3 0-5-2-7-5l-2-3a2 2 0 0 1 3-3l2 2Z"/></g></svg><span>1</span>
-            </button>
-            <button id="buttonPan" class="tool-button" type="button" title="Pan (2)" aria-label="Pan">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11V6a2 2 0 0 1 4 0v4-6a2 2 0 0 1 4 0v6-4a2 2 0 0 1 4 0v8c0 5-3 8-8 8-3 0-5-2-7-5l-2-3a2 2 0 0 1 3-3l2 2Z"/></svg><span>2</span>
-            </button>
-            <div id="editControls" hidden>
-                <div class="rail-separator"></div>
-                <button id="buttonCreatePolyline" class="tool-button" type="button" title="Polyline (3)" aria-label="New polyline">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 18 5-11 6 4 5-7M4 18h.01M9 7h.01M15 11h.01M20 4h.01"/></svg><span>3</span>
+            <div id="modeTabs" class="mode-tabs" role="tablist" aria-label="Edit mode" hidden>
+                <button id="buttonModeChip" class="mode-tab" type="button" role="tab" aria-selected="false" title="Arrange chips, edit masks and set view frames">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
+                    <span>Chip</span>
                 </button>
-                <button id="buttonCreateRect" class="tool-button" type="button" title="Rectangle (4)" aria-label="New rectangle">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1"/></svg><span>4</span>
+                <button id="buttonModeAnnotate" class="mode-tab active" type="button" role="tab" aria-selected="true" title="Draw mode (edit polylines and texts)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                    <span>Draw</span>
                 </button>
-                <button id="buttonCreateText" class="tool-button" type="button" title="Text (5)" aria-label="New text">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M12 5v14M8 19h8"/></svg><span>5</span>
-                </button>
-                <div class="rail-separator"></div>
-                <button id="buttonUndo" class="tool-button history-tool-button" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a7 7 0 1 1 0 14h-1"/></svg>
-                </button>
-                <button id="buttonRedo" class="tool-button history-tool-button" type="button" title="Redo (Ctrl+Y / Ctrl+Shift+Z)" aria-label="Redo" disabled>
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a7 7 0 1 0 0 14h1"/></svg>
-                </button>
+            </div>
+            <div class="rail-body">
+                <div id="toolsRailLabel" class="rail-label ui-section-label">Tools</div>
+                <div class="tool-grid">
+                    <button id="buttonSelect" class="tool-button active" type="button" title="Select and edit (1)" aria-label="Select and edit">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 2.5 11 8 7.5 9 6 13 3 2.5Z"/><g transform="translate(8 7) scale(.65)"><path d="M8 11V6a2 2 0 0 1 4 0v4-6a2 2 0 0 1 4 0v6-4a2 2 0 0 1 4 0v8c0 5-3 8-8 8-3 0-5-2-7-5l-2-3a2 2 0 0 1 3-3l2 2Z"/></g></svg><span>1</span>
+                    </button>
+                    <button id="buttonPan" class="tool-button" type="button" title="Pan (2)" aria-label="Pan">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11V6a2 2 0 0 1 4 0v4-6a2 2 0 0 1 4 0v6-4a2 2 0 0 1 4 0v8c0 5-3 8-8 8-3 0-5-2-7-5l-2-3a2 2 0 0 1 3-3l2 2Z"/></svg><span>2</span>
+                    </button>
+                </div>
+                <div id="annotateEditControls" class="rail-group" hidden>
+                    <div class="rail-separator"></div>
+                    <div class="tool-grid">
+                        <button id="buttonCreatePolyline" class="tool-button" type="button" title="Polyline (3)" aria-label="New polyline">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 18 5-11 6 4 5-7M4 18h.01M9 7h.01M15 11h.01M20 4h.01"/></svg><span>3</span>
+                        </button>
+                        <button id="buttonCreateRect" class="tool-button" type="button" title="Rectangle (4)" aria-label="New rectangle">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1"/></svg><span>4</span>
+                        </button>
+                        <button id="buttonCreateText" class="tool-button" type="button" title="Text (5)" aria-label="New text">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M12 5v14M8 19h8"/></svg><span>5</span>
+                        </button>
+                    </div>
+                </div>
+                <div id="chipEditControls" class="rail-group" hidden>
+                    <div class="rail-separator"></div>
+                    <div class="rail-action-stack">
+                        <button id="buttonAddChip" class="rail-row-btn" type="button" title="Add chip" aria-label="Add chip">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 2.5h12A2 2 0 0 1 21.5 4.5v12"/><rect x="2.5" y="6.5" width="15" height="15" rx="2"/><path d="M10 10.5v7M6.5 14h7"/></svg>
+                            <span>Add Chip</span>
+                        </button>
+                        <button id="buttonChipCamera" class="rail-row-btn camera-row-btn" type="button" title="Initial View (3)" aria-label="Initial View">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H5a2 2 0 0 0-2 2v4M15 3h4a2 2 0 0 1 2 2v4M21 15v4a2 2 0 0 1-2 2h-4M9 21H5a2 2 0 0 1-2-2v-4"/><rect x="7" y="8" width="10" height="8" rx="1"/></svg>
+                            <span>Initial View</span>
+                        </button>
+                        <div id="exportViewFlyoutAnchor" class="rail-flyout-anchor">
+                            <button id="buttonChipExportView" class="rail-row-btn export-view-row-btn" type="button" title="Export View options (6)" aria-haspopup="menu" aria-expanded="false" aria-label="Export View">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><rect x="7" y="8" width="10" height="8" rx="1"/><path d="M12 10v4M10.5 12.5 12 14l1.5-1.5"/></svg>
+                                <span>Export View</span>
+                            </button>
+                            <div id="exportViewFlyout" class="rail-flyout-menu" role="menu" hidden>
+                                <button id="buttonExportViewFit" class="rail-flyout-item" type="button" role="menuitem">Fit (+0.5 mm)</button>
+                                <button id="buttonExportViewCurrent" class="rail-flyout-item" type="button" role="menuitem">Current View</button>
+                                <button id="buttonExportViewInitial" class="rail-flyout-item" type="button" role="menuitem">Initial View</button>
+                                <button id="buttonExportViewCustom" class="rail-flyout-item" type="button" role="menuitem">Custom</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="rail-separator"></div>
+                    <div class="rail-sublabel">Mask</div>
+                    <div class="tool-grid">
+                        <button id="buttonCreateMaskPolyline" class="tool-button mask-tool-button" type="button" title="Mask polygon (4)" aria-label="New mask polygon">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 18 5-11 6 4 5-7M4 18h.01M9 7h.01M15 11h.01M20 4h.01"/></svg><span>4</span>
+                        </button>
+                        <button id="buttonCreateMaskRect" class="tool-button mask-tool-button" type="button" title="Mask rectangle (5)" aria-label="New mask rectangle">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1"/></svg><span>5</span>
+                        </button>
+                    </div>
+                    <div class="rail-separator"></div>
+                    <div class="rail-visibility-stack">
+                        <button id="buttonToggleMaskOutside" class="rail-visibility-btn muted" type="button" role="switch" aria-checked="false" disabled title="Select a chip with a mask to toggle masked-out area" aria-label="Toggle masked-out area visibility">
+                            <svg class="rail-vis-eye icon-visible" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                            <svg class="rail-vis-eye icon-hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6 0 10 7 10 7a16.8 16.8 0 0 1-3.4 4.3"/><path d="M6.6 6.6A17.6 17.6 0 0 0 2 12s4 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/></svg>
+                            <span class="rail-vis-label">Masked Out</span>
+                        </button>
+                        <button id="buttonToggleAnnotations" class="rail-visibility-btn muted" type="button" role="switch" aria-checked="false" disabled title="No annotations to display" aria-label="Toggle annotations visibility">
+                            <svg class="rail-vis-eye icon-visible" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                            <svg class="rail-vis-eye icon-hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6 0 10 7 10 7a16.8 16.8 0 0 1-3.4 4.3"/><path d="M6.6 6.6A17.6 17.6 0 0 0 2 12s4 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/></svg>
+                            <span class="rail-vis-label">Annotations</span>
+                        </button>
+                    </div>
+                </div>
+                <div id="historyControls" class="rail-group" hidden>
+                    <div class="rail-separator"></div>
+                    <div class="tool-grid">
+                        <button id="buttonUndo" class="tool-button history-tool-button" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a7 7 0 1 1 0 14h-1"/></svg>
+                        </button>
+                        <button id="buttonRedo" class="tool-button history-tool-button" type="button" title="Redo (Ctrl+Y / Ctrl+Shift+Z)" aria-label="Redo" disabled>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a7 7 0 1 0 0 14h1"/></svg>
+                        </button>
+                    </div>
+                </div>
             </div>
         </aside>
 
         <aside id="propertyPanel" class="ui-panel">
+            <div id="panelChipList" hidden></div>
             <div class="property-panel-label ui-section-label">Properties</div>
             <div id="panelSelected"></div>
         </aside>
 
+        <div id="scaleBarPanel" class="ui-panel"></div>
         <div id="cameraPanel" class="ui-panel"></div>
         <div id="hint" class="ui-panel" role="tooltip"></div>
         <div id="toast" class="ui-panel"></div>
     </div>
     <div id="advancedChipModalRoot"></div>
+    <div id="exportModalRoot"></div>
+    <script src="pixi.js"></script>
     <script src="app.js"></script>
 </body>
 </html>

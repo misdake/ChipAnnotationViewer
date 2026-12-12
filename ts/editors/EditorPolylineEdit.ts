@@ -1,13 +1,12 @@
 import { Editor, Usage, UsageType } from "./Editor";
 import { MouseIn, MouseListener } from "../MouseListener";
-import { EditorName } from "./Editors";
+import { EditorName } from "./EditorName";
 import { Canvas } from "../Canvas";
 import { Env } from "../Env";
+import { Renderer } from "../Renderer";
 import { DrawablePolyline } from "../editable/DrawablePolyline";
-import { Selection, SelectType } from "../layers/Selection";
+import { Selection, SelectType } from "../scene/Selection";
 import { Ui } from "../util/Ui";
-import { LayerName } from "../layers/Layers";
-import { LayerPolylineView } from "../layers/LayerPolylineView";
 import { annotationHistory, HistoryTransaction } from "../history/AnnotationHistory";
 
 export class EditorPolylineEdit extends Editor {
@@ -20,7 +19,7 @@ export class EditorPolylineEdit extends Editor {
         return [
             Editor.usage("hold left button to drag points", UsageType.MOUSE),
             Editor.usage("hold ctrl to help with horizontal/vertical line", UsageType.MOUSE),
-            Editor.usage("hold ctrl on polyline and drag to clone polyline", UsageType.MOUSE),
+            Editor.usage("hold alt + ctrl and drag to clone polyline", UsageType.MOUSE),
             Editor.usage("double click on line to create point", UsageType.MOUSE),
             Editor.usage("right-click / double left-click point to delete it", UsageType.MOUSE),
             Editor.usage("WSAD ↑↓←→ to move, hold shift to speed up", UsageType.KEYBOARD),
@@ -31,8 +30,6 @@ export class EditorPolylineEdit extends Editor {
     private static readonly MAG_RADIUS = 10;
 
     enter(env: Env): void {
-        let layerView = <LayerPolylineView>env.canvas.findLayer(LayerName.POLYLINE_VIEW);
-
         let { item: item, type: type } = Selection.getSelected();
         if (type !== SelectType.POLYLINE) return;
         let polyline = <DrawablePolyline>item;
@@ -57,15 +54,17 @@ export class EditorPolylineEdit extends Editor {
                     this.down = true;
 
                     //test point
-                    let position = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
-                    let pointIndex = polyline.picker.pickPoint(position.x, position.y, self.camera.screenSizeToCanvas(5));
+                    const proj = self.canvas.getActiveProjection();
+                    let position = proj.toLocal(event.offsetX, event.offsetY);
+                    const pickRadius = proj.sizeToLocal(Renderer.cssPx(5));
+                    let pointIndex = polyline.picker.pickPoint(position.x, position.y, pickRadius);
                     if (pointIndex !== null && pointIndex !== undefined) { //start dragging this point
                         this.dragPointIndex = pointIndex;
                         this.transaction = annotationHistory.begin(self.canvas, [polyline], "polyline.point.move");
                         return true;
                     }
 
-                    let shape = polyline.picker.pickShape(position.x, position.y, self.camera.screenSizeToCanvas(5));
+                    let shape = polyline.picker.pickShape(position.x, position.y, pickRadius);
                     if ((pointIndex === null || pointIndex === undefined) && shape && event.altKey) {
                         this.transaction = annotationHistory.begin(self.canvas, [polyline], event.ctrlKey ? "polyline.clone.drag" : "polyline.move");
                         if (event.ctrlKey) {
@@ -100,9 +99,10 @@ export class EditorPolylineEdit extends Editor {
                 } else if (event.button === 2) {
                     let hit = false;
                     if (!this.moved) {
-                        let position = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+                        const proj = self.canvas.getActiveProjection();
+                        let position = proj.toLocal(event.offsetX, event.offsetY);
                         //test points
-                        let pointIndex = polyline.picker.pickPoint(position.x, position.y, self.camera.screenSizeToCanvas(5));
+                        let pointIndex = polyline.picker.pickPoint(position.x, position.y, proj.sizeToLocal(Renderer.cssPx(5)));
                         if (pointIndex !== null && pointIndex !== undefined) { //delete point
                             if (polyline.editor.pointCount() > 3) { //so it will be at least a triangle
                                 annotationHistory.mutatePolyline(self.canvas, polyline, "polyline.point.remove", draft => {
@@ -119,10 +119,13 @@ export class EditorPolylineEdit extends Editor {
             }
             ondblclick(event: MouseIn): boolean { //double click => remove point on selection or add point on segment
                 if (event.button === 0) {
-                    let position = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+                    const proj = self.canvas.getActiveProjection();
+                    let position = proj.toLocal(event.offsetX, event.offsetY);
+
+                    const pickRadius = proj.sizeToLocal(Renderer.cssPx(5));
 
                     //test points
-                    let pointIndex = polyline.picker.pickPoint(position.x, position.y, self.camera.screenSizeToCanvas(5));
+                    let pointIndex = polyline.picker.pickPoint(position.x, position.y, pickRadius);
                     if (pointIndex !== null && pointIndex !== undefined) { //delete point
                         if (polyline.editor.pointCount() > 3) { //so it will be at least a triangle
                             annotationHistory.mutatePolyline(self.canvas, polyline, "polyline.point.remove", draft => {
@@ -133,7 +136,7 @@ export class EditorPolylineEdit extends Editor {
                     }
 
                     //test segments
-                    let segment = polyline.picker.pickLine(position.x, position.y, self.camera.screenSizeToCanvas(5));
+                    let segment = polyline.picker.pickLine(position.x, position.y, pickRadius);
                     if (segment) { //add point
                         let newIndex = segment.p1Index; //insert point after p1
                         annotationHistory.mutatePolyline(self.canvas, polyline, "polyline.point.insert", draft => {
@@ -154,13 +157,14 @@ export class EditorPolylineEdit extends Editor {
                         this.transaction = null;
                         return false;
                     }
-                    let position = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+                    const proj = self.canvas.getActiveProjection();
+                    let position = proj.toLocal(event.offsetX, event.offsetY);
 
                     if (this.dragPointIndex !== null && this.dragPointIndex !== undefined) {
                         polyline.editor.setPoint(this.dragPointIndex, position.x, position.y);
                         if (event.ctrlKey) {
-                            let radius = self.camera.screenSizeToCanvas(EditorPolylineEdit.MAG_RADIUS);
-                            let result = layerView.tryAlignPoint(polyline.editor.getPoint(this.dragPointIndex), polyline, radius);
+                            let radius = proj.sizeToLocal(Renderer.cssPx(EditorPolylineEdit.MAG_RADIUS));
+                            let result = env.tryAlignPoint(polyline.editor.getPoint(this.dragPointIndex), polyline, radius);
                             if (!result) result = polyline.calculator.alignPoint(this.dragPointIndex, radius);
                             if (result) polyline.editor.setPoint(this.dragPointIndex, result.x, result.y);
                         }
@@ -179,8 +183,9 @@ export class EditorPolylineEdit extends Editor {
                 } else if (event.buttons & 2) {
                     this.moved = true;
                 } else {
-                    let position = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
-                    let pointIndex = polyline.picker.pickPoint(position.x, position.y, self.camera.screenSizeToCanvas(5));
+                    const proj = self.canvas.getActiveProjection();
+                    let position = proj.toLocal(event.offsetX, event.offsetY);
+                    let pointIndex = polyline.picker.pickPoint(position.x, position.y, proj.sizeToLocal(Renderer.cssPx(5)));
                     if (pointIndex !== null && pointIndex !== undefined) {
                         self.canvas.getElement().style.cursor = "crosshair";
                         return true;
@@ -189,8 +194,8 @@ export class EditorPolylineEdit extends Editor {
                 return false;
             }
         };
-        this._keyboardListener = Ui.createKeyboardListener(self.canvas, self.camera, polyline, () => {
-            annotationHistory.removeDrawables(env.canvas, [polyline], "polyline.delete");
+        this._keyboardListener = Ui.createKeyboardListener(self.canvas, () => self.canvas.getActiveProjection(), polyline, () => {
+            annotationHistory.removeDrawables(env.canvas, [polyline], polyline.isMask ? "mask.delete" : "polyline.delete");
         }, (dx, dy) => {
             annotationHistory.mutatePolyline(env.canvas, polyline, "polyline.move.keyboard", draft => {
                 draft.move(dx, dy);
@@ -202,7 +207,7 @@ export class EditorPolylineEdit extends Editor {
         annotationHistory.commitActive(env.canvas);
     }
 
-    render(env: Env): void {
+    render(env: Env, renderer: Renderer): void {
     }
 
 }

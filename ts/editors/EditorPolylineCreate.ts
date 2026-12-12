@@ -1,13 +1,12 @@
 import {Editor, Usage, UsageType} from "./Editor";
 import {MouseIn, MouseListener} from "../MouseListener";
-import {EditorName} from "./Editors";
+import {EditorName} from "./EditorName";
 import {Canvas} from "../Canvas";
 import {Env} from "../Env";
+import {Renderer} from "../Renderer";
 import {DrawablePolyline} from "../editable/DrawablePolyline";
-import {Selection, SelectType} from "../layers/Selection";
+import {Selection, SelectType} from "../scene/Selection";
 import {Ui} from "../util/Ui";
-import {LayerName} from "../layers/Layers";
-import {LayerPolylineView} from "../layers/LayerPolylineView";
 import {Position} from "../util/Transform";
 import {annotationHistory} from "../history/AnnotationHistory";
 
@@ -34,7 +33,6 @@ export class EditorPolylineCreate extends Editor {
 
     enter(env: Env): void {
         this.selected = undefined;
-        let layerView = <LayerPolylineView>env.canvas.findLayer(LayerName.POLYLINE_VIEW);
 
         let {item: item, type: type} = Selection.getSelected();
         if (type !== SelectType.POLYLINE_CREATE) return;
@@ -50,11 +48,11 @@ export class EditorPolylineCreate extends Editor {
             private preview(position: Position, magnetic: boolean): void {
                 polyline.editor.setPoint(-1, position.x, position.y);
                 if (magnetic) {
-                    let radius = self.camera.screenSizeToCanvas(EditorPolylineCreate.MAG_RADIUS);
+                    let radius = self.canvas.getActiveProjection().sizeToLocal(Renderer.cssPx(EditorPolylineCreate.MAG_RADIUS));
                     let result = undefined;
                     if (!result) {
                         let p = polyline.editor.getPoint(-1);
-                        result = layerView.tryAlignPoint(p, polyline, radius);
+                        result = env.tryAlignPoint(p, polyline, radius);
                     }
                     if (!result) {
                         result = polyline.calculator.alignPoint(-1, radius);
@@ -67,7 +65,7 @@ export class EditorPolylineCreate extends Editor {
             onmousedown(event: MouseIn): boolean {
                 if (event.button === 0 && !this.down) { //left button down => add point
                     this.down = true;
-                    let position = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+                    let position = self.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
                     polyline.editor.addPoint(position.x, position.y);
                     self.canvas.requestRender();
                     return true;
@@ -79,7 +77,7 @@ export class EditorPolylineCreate extends Editor {
             onmouseup(event: MouseIn): boolean {
                 if (event.button === 0) { //left button up => update last point
                     this.down = false;
-                    let position = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+                    let position = self.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
                     this.preview(position, event.ctrlKey);
                     self.canvas.requestRender();
                     return true;
@@ -87,11 +85,8 @@ export class EditorPolylineCreate extends Editor {
                     if (!this.moved) {
                         if (polyline.check()) {
                             self.selected = undefined;
-                            annotationHistory.recordCreated(env.canvas, [polyline], "polyline.create");
-                            //pass it to polyline edit
-                            setTimeout(() => {
-                                Selection.select(SelectType.POLYLINE, polyline);
-                            });
+                            annotationHistory.recordCreated(env.canvas, [polyline], polyline.isMask ? "mask.create" : "polyline.create");
+                            Selection.select(SelectType.POLYLINE, polyline);
                         }
                     }
                     this.moved = false;
@@ -101,7 +96,7 @@ export class EditorPolylineCreate extends Editor {
             }
             onmousemove(event: MouseIn): boolean {
                 if (this.down) { //left button is down => show modification
-                    let position = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+                    let position = self.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
                     this.preview(position, event.ctrlKey);
                     self.canvas.requestRender();
                     return true;
@@ -111,25 +106,31 @@ export class EditorPolylineCreate extends Editor {
                 return false;
             }
         };
-        this._keyboardListener = Ui.createKeyboardListener(self.canvas, self.camera, polyline, () => {
-            layerView.deletePolyline(polyline);
+        this._keyboardListener = Ui.createKeyboardListener(self.canvas, () => self.canvas.getActiveProjection(), polyline, () => {
+            if (polyline.isMask) env.removeMask(polyline);
+            else env.removePolyline(polyline);
             this.selected = undefined;
             Selection.deselect(SelectType.POLYLINE_CREATE);
             env.canvas.requestRender();
         });
     }
 
+    public interruptDrag(env: Env): void {
+        // Keep the unfinished drawing and reset only the pointer gesture.
+        this.enter(env);
+    }
+
     exit(env: Env): void {
         if (this.selected) {
-            let layerView = <LayerPolylineView>env.canvas.findLayer(LayerName.POLYLINE_VIEW);
-            layerView.deletePolyline(this.selected);
+            if (this.selected.isMask) env.removeMask(this.selected);
+            else env.removePolyline(this.selected);
             this.selected = undefined;
             Selection.deselect(SelectType.POLYLINE_CREATE);
             env.canvas.requestRender();
         }
     }
 
-    render(env: Env): void {
+    render(env: Env, renderer: Renderer): void {
     }
 
 }

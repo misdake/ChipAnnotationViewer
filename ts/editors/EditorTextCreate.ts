@@ -1,13 +1,12 @@
 import {Editor, Usage, UsageType} from "./Editor";
 import {MouseIn, MouseListener} from "../MouseListener";
-import {EditorName} from "./Editors";
+import {EditorName} from "./EditorName";
 import {Canvas} from "../Canvas";
 import {Env} from "../Env";
-import {Selection, SelectType} from "../layers/Selection";
+import {Renderer} from "../Renderer";
+import {Selection, SelectType} from "../scene/Selection";
 import {Ui} from "../util/Ui";
-import {LayerName} from "../layers/Layers";
 import {DrawableText} from "../editable/DrawableText";
-import {LayerTextView} from "../layers/LayerTextView";
 import {annotationHistory} from "../history/AnnotationHistory";
 
 export class EditorTextCreate extends Editor {
@@ -26,7 +25,6 @@ export class EditorTextCreate extends Editor {
 
     enter(env: Env): void {
         this.selected = undefined;
-        let layerView = <LayerTextView>env.canvas.findLayer(LayerName.TEXT_VIEW);
 
         let {item: item, type: type} = Selection.getSelected();
         if (type !== SelectType.TEXT_CREATE) return;
@@ -47,9 +45,9 @@ export class EditorTextCreate extends Editor {
                 return false;
             }
             onmouseup(event: MouseIn): boolean {
-                if (event.button === 0) { //left button up => update last point
+                if (event.button === 0 && this.down) {
                     this.down = false;
-                    let position = self.camera.screenXyToCanvas(event.offsetX, event.offsetY);
+                    let position = self.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
                     text.setPosition(position.x, position.y);
                     self.selected = undefined;
                     annotationHistory.recordCreated(env.canvas, [text], "text.create");
@@ -65,25 +63,29 @@ export class EditorTextCreate extends Editor {
             }
         };
 
-        this._keyboardListener = Ui.createKeyboardListener(self.canvas, self.camera, text, () => {
-            layerView.deleteText(text);
+        this._keyboardListener = Ui.createKeyboardListener(self.canvas, () => self.canvas.getActiveProjection(), text, () => {
+            env.removeText(text);
             this.selected = undefined;
             Selection.deselect(SelectType.TEXT_CREATE);
             env.canvas.requestRender();
         });
     }
 
+    public interruptDrag(env: Env): void {
+        // Keep the unfinished drawing and reset only the pointer gesture.
+        this.enter(env);
+    }
+
     exit(env: Env): void {
         if (this.selected) {
-            let layerView = <LayerTextView>env.canvas.findLayer(LayerName.TEXT_VIEW);
-            layerView.deleteText(this.selected);
+            env.removeText(this.selected);
             this.selected = undefined;
             Selection.deselect(SelectType.TEXT_CREATE);
             env.canvas.requestRender();
         }
     }
 
-    render(env: Env): void {
+    render(env: Env, renderer: Renderer): void {
     }
 
 }

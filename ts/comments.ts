@@ -353,7 +353,7 @@ form.onsubmit = async event => {
 
 textarea.addEventListener('input', updateSubmitState);
 textarea.addEventListener('keydown', event => {
-    if (event.ctrlKey && event.key === 'Enter' && !submitButton.disabled) {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing && !submitButton.disabled) {
         event.preventDefault();
         form.requestSubmit();
     }

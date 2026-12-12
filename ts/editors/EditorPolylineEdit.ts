@@ -1,6 +1,6 @@
 import { Editor, Usage, UsageType } from "./Editor";
 import { MouseIn, MouseListener } from "../MouseListener";
-import { EditorName } from "./Editors";
+import { EditorName } from "./EditorName";
 import { Canvas } from "../Canvas";
 import { Env } from "../Env";
 import { Renderer } from "../Renderer";
@@ -19,7 +19,7 @@ export class EditorPolylineEdit extends Editor {
         return [
             Editor.usage("hold left button to drag points", UsageType.MOUSE),
             Editor.usage("hold ctrl to help with horizontal/vertical line", UsageType.MOUSE),
-            Editor.usage("hold ctrl on polyline and drag to clone polyline", UsageType.MOUSE),
+            Editor.usage("hold alt + ctrl and drag to clone polyline", UsageType.MOUSE),
             Editor.usage("double click on line to create point", UsageType.MOUSE),
             Editor.usage("right-click / double left-click point to delete it", UsageType.MOUSE),
             Editor.usage("WSAD ↑↓←→ to move, hold shift to speed up", UsageType.KEYBOARD),
@@ -195,7 +195,7 @@ export class EditorPolylineEdit extends Editor {
             }
         };
         this._keyboardListener = Ui.createKeyboardListener(self.canvas, () => self.canvas.getActiveProjection(), polyline, () => {
-            annotationHistory.removeDrawables(env.canvas, [polyline], "polyline.delete");
+            annotationHistory.removeDrawables(env.canvas, [polyline], polyline.isMask ? "mask.delete" : "polyline.delete");
         }, (dx, dy) => {
             annotationHistory.mutatePolyline(env.canvas, polyline, "polyline.move.keyboard", draft => {
                 draft.move(dx, dy);

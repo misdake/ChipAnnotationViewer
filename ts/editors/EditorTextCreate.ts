@@ -1,6 +1,6 @@
 import {Editor, Usage, UsageType} from "./Editor";
 import {MouseIn, MouseListener} from "../MouseListener";
-import {EditorName} from "./Editors";
+import {EditorName} from "./EditorName";
 import {Canvas} from "../Canvas";
 import {Env} from "../Env";
 import {Renderer} from "../Renderer";
@@ -45,7 +45,7 @@ export class EditorTextCreate extends Editor {
                 return false;
             }
             onmouseup(event: MouseIn): boolean {
-                if (event.button === 0) { //left button up => update last point
+                if (event.button === 0 && this.down) {
                     this.down = false;
                     let position = self.canvas.getActiveProjection().toLocal(event.offsetX, event.offsetY);
                     text.setPosition(position.x, position.y);
@@ -69,6 +69,11 @@ export class EditorTextCreate extends Editor {
             Selection.deselect(SelectType.TEXT_CREATE);
             env.canvas.requestRender();
         });
+    }
+
+    public interruptDrag(env: Env): void {
+        // Keep the unfinished drawing and reset only the pointer gesture.
+        this.enter(env);
     }
 
     exit(env: Env): void {

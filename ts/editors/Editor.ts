@@ -3,7 +3,7 @@ import {BoardViewport} from "../scene/BoardViewport";
 import {Renderer} from "../Renderer";
 import {MouseListener} from "../MouseListener";
 import {KeyboardListener} from "../KeyboardListener";
-import {EditorName} from "./Editors";
+import {EditorName} from "./EditorName";
 import {Env} from "../Env";
 
 export enum UsageType {
@@ -44,6 +44,12 @@ export abstract class Editor {
         return {content: content, type: type};
     }
     public abstract usages(): Usage[];
+
+    public interruptDrag(env: Env): void {
+        // Commit the gesture and replace listeners holding mouse-down state.
+        this.exit(env);
+        this.enter(env);
+    }
 
     public resetRuntimeState(): void {
         this._mouseListener = null;

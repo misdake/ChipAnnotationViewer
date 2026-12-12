@@ -11,9 +11,28 @@ export class ZoomElement extends LitElement {
     @property()
     viewport: BoardViewport;
 
+    private unsubscribeRender: () => void = null;
+
+    private connectRender(): void {
+        if (this.canvas && !this.unsubscribeRender) {
+            this.unsubscribeRender = this.canvas.registerAfterRender(() => this.refreshState());
+        }
+    }
+
+    connectedCallback(): void {
+        super.connectedCallback();
+        this.connectRender();
+    }
+
+    disconnectedCallback(): void {
+        this.unsubscribeRender?.();
+        this.unsubscribeRender = null;
+        super.disconnectedCallback();
+    }
+
     protected firstUpdated(_changedProperties: Map<PropertyKey, unknown>): void {
         super.firstUpdated(_changedProperties);
-        this.canvas.registerAfterRender(() => this.refreshState());
+        this.connectRender();
     }
 
     private getScaleHelper(): SceneScaleHelper {

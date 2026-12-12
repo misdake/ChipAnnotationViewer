@@ -81,6 +81,9 @@ export class ExportTilePool<T extends ExportTileResource> {
     private readonly owned: Map<string, OwnedEntry<T>> = new Map();
     private readonly inFlight: Map<string, Promise<T | null>> = new Map();
     private ownedBytes: number = 0;
+    private disposed = false;
+    // A fallback may never appear in the prepass. Pin all acquisitions through draw.
+    private readonly drawing = new Set<string>();
 
     public constructor(options: ExportTilePoolOptions<T>) {
         this.schedule = options.schedule;
@@ -102,18 +105,16 @@ export class ExportTilePool<T extends ExportTileResource> {
         currentStrip: number,
         signal?: AbortSignal,
     ): Promise<ExportTileAcquisition<T> | null> {
+        if (this.disposed || signal?.aborted) throw new DOMException('Export aborted', 'AbortError');
         const borrowed = this.getBorrowed ? this.getBorrowed(src) : null;
         if (borrowed) {
             return { resource: borrowed, borrowed: true };
         }
 
+        this.drawing.add(src);
         if (this.owned.has(src)) {
             const entry = this.owned.get(src);
             return entry.resource ? { resource: entry.resource, borrowed: false } : null;
-        }
-
-        if (signal?.aborted) {
-            throw new DOMException('Export aborted', 'AbortError');
         }
 
         let promise = this.inFlight.get(src);
@@ -121,6 +122,10 @@ export class ExportTilePool<T extends ExportTileResource> {
             promise = this.fetchTile(src, signal)
                 .then(resource => {
                     this.inFlight.delete(src);
+                    if (this.disposed || signal?.aborted) {
+                        resource?.close?.();
+                        throw new DOMException('Export aborted', 'AbortError');
+                    }
                     this.storeOwned(src, resource ?? null, currentStrip);
                     return resource ?? null;
                 })
@@ -132,6 +137,7 @@ export class ExportTilePool<T extends ExportTileResource> {
         }
 
         const resolved = await promise;
+        if (this.disposed || signal?.aborted) throw new DOMException('Export aborted', 'AbortError');
         return resolved ? { resource: resolved, borrowed: false } : null;
     }
 
@@ -142,10 +148,15 @@ export class ExportTilePool<T extends ExportTileResource> {
             : 0;
         this.owned.set(src, { resource, weightBytes });
         this.ownedBytes += weightBytes;
-        this.evictOverBudget(currentStrip, src);
+        this.evictOverBudget(currentStrip);
     }
 
-    private evictOverBudget(currentStrip: number, keepSrc: string): void {
+    public releaseBatch(strip: number): void {
+        this.drawing.clear();
+        this.evictOverBudget(strip);
+    }
+
+    private evictOverBudget(currentStrip: number): void {
         if (this.ownedBytes <= this.maxBytes) return;
 
         while (this.ownedBytes > this.maxBytes) {
@@ -153,8 +164,7 @@ export class ExportTilePool<T extends ExportTileResource> {
             let farthestNextStrip = -1;
 
             for (const [candidateSrc, entry] of this.owned) {
-                if (candidateSrc === keepSrc || entry.weightBytes <= 0) continue;
-                if (this.schedule.isNeededInStrip(candidateSrc, currentStrip)) continue;
+                if (this.drawing.has(candidateSrc) || entry.weightBytes <= 0) continue;
                 const nextStrip = this.schedule.getNextStripAfter(candidateSrc, currentStrip);
                 if (nextStrip > farthestNextStrip) {
                     farthestNextStrip = nextStrip;
@@ -183,6 +193,7 @@ export class ExportTilePool<T extends ExportTileResource> {
     }
 
     public releaseAfterStrip(stripIndex: number): void {
+        this.drawing.clear();
         const toRelease: string[] = [];
         for (const src of this.owned.keys()) {
             if (this.schedule.getNextStripAfter(src, stripIndex) === Infinity) {
@@ -195,6 +206,8 @@ export class ExportTilePool<T extends ExportTileResource> {
     }
 
     public dispose(): void {
+        this.disposed = true;
+        this.drawing.clear();
         for (const entry of this.owned.values()) {
             if (entry.resource && typeof entry.resource.close === 'function') {
                 try {

@@ -4,12 +4,7 @@ import { DrawableText } from '../editable/DrawableText';
 import type { RenderOptions, Renderer } from '../Renderer';
 import { ChipNode } from '../scene/ChipNode';
 import { Projection2D } from '../scene/Projection2D';
-import {
-    computeEffectiveMaskBounds,
-    ensureClockwisePolygon,
-    prepareMaskPolygons,
-} from '../scene/MaskGeometry';
-import type { TileRenderOptions } from '../tile/ChipTileMap';
+import type { PreparedMaskPolygon } from '../scene/MaskGeometry';
 import { Rgba, unpackRgba } from '../util/Color';
 import { PixiLayerPool } from './PixiLayerPool';
 import {
@@ -96,16 +91,14 @@ class ChipNodeView {
     public readonly root: Container = new Container();
     public epoch: number = 0;
     private readonly baseTileLayer: PixiLayerPool = new PixiLayerPool();
-    private readonly veilGraphics: Graphics = new Graphics();
     private readonly maskedTileLayer: PixiLayerPool = new PixiLayerPool();
     private readonly maskGraphics: Graphics = new Graphics();
+    private stencil?: { polygons: PreparedMaskPolygon[]; scale: number; tx: number; ty: number; rotation: number; flipX: boolean };
 
     public constructor() {
-        this.veilGraphics.visible = false;
         this.maskedTileLayer.root.visible = false;
         this.maskGraphics.visible = false;
         this.root.addChild(this.baseTileLayer.root);
-        this.root.addChild(this.veilGraphics);
         this.root.addChild(this.maskedTileLayer.root);
         this.root.addChild(this.maskGraphics);
     }
@@ -123,17 +116,17 @@ class ChipNodeView {
         showEditMask: boolean,
         maskOutsideAlpha: number,
     ): void {
-        const preparedLocalMasks = prepareMaskPolygons(node.getMaskPolygons());
+        const { polygons: preparedLocalMasks, bounds: effectiveLocalBounds } = node.getMaskGeometry();
         const hasActiveMasks = preparedLocalMasks.length > 0;
         const tileMap = node.getTileMap();
 
         if (!hasActiveMasks) {
             this.baseTileLayer.root.mask = null;
             this.baseTileLayer.root.alpha = 1;
-            this.veilGraphics.visible = false;
             this.maskedTileLayer.root.visible = false;
             this.maskedTileLayer.root.mask = null;
             this.maskGraphics.visible = false;
+            this.stencil = undefined;
 
             const visible = worldProjection.localAABBInScreen(node.getWorldAABB());
             this.root.visible = visible;
@@ -146,28 +139,26 @@ class ChipNodeView {
             return;
         }
 
-        // Build screen-space stencil mask normalized to CW winding so even Flip-X chips union cleanly on WebGL & Canvas2D.
+        // Tile loads can redraw the same view many times without moving the mask.
         const mg = this.maskGraphics;
-        mg.clear();
-        mg.position.set(0, 0);
-        mg.scale.set(1, 1);
-        mg.rotation = 0;
-        for (const poly of preparedLocalMasks) {
-            const screenPts = poly.points.map(pt => node.projection.toScreen(pt.x, pt.y));
-            const cwScreenPts = ensureClockwisePolygon(screenPts);
-            if (cwScreenPts.length >= 3) {
-                tracePolylinePath(mg, cwScreenPts, true);
+        const {scale, tx, ty, rotation, flipX} = node.projection;
+        const prev = this.stencil;
+        if (!prev || prev.polygons !== preparedLocalMasks || prev.scale !== scale ||
+            prev.tx !== tx || prev.ty !== ty || prev.rotation !== rotation || prev.flipX !== flipX) {
+            mg.clear();
+            for (const poly of preparedLocalMasks) {
+                const pts = poly.points.map(pt => node.projection.toScreen(pt.x, pt.y));
+                // Prepared polygons are clockwise. Only reflection changes the winding.
+                tracePolylinePath(mg, flipX ? pts.reverse() : pts, true);
             }
+            mg.fill({ color: 0xffffff, alpha: 1 });
+            this.stencil = {polygons: preparedLocalMasks, scale, tx, ty, rotation, flipX};
         }
-        mg.fill({ color: 0xffffff, alpha: 1 });
         mg.visible = true;
-
-        const effectiveLocalBounds = computeEffectiveMaskBounds(node.getLocalAABB(), preparedLocalMasks);
 
         if (!showEditMask || maskOutsideAlpha <= 0) {
             this.baseTileLayer.root.mask = mg;
             this.baseTileLayer.root.alpha = 1;
-            this.veilGraphics.visible = false;
             this.maskedTileLayer.root.visible = false;
             this.maskedTileLayer.root.mask = null;
 
@@ -193,7 +184,6 @@ class ChipNodeView {
         // Edit mode (focused chip): translucent outside region beneath + full-brightness masked interior on top.
         this.baseTileLayer.root.mask = null;
         this.baseTileLayer.root.alpha = maskOutsideAlpha;
-        this.veilGraphics.visible = false;
         const visible = worldProjection.localAABBInScreen(node.getWorldAABB());
         this.root.visible = visible;
         if (!visible) {
@@ -226,7 +216,6 @@ class ChipNodeView {
         this.maskedTileLayer.root.mask = null;
         this.baseTileLayer.destroy();
         this.maskedTileLayer.destroy();
-        if (!this.veilGraphics.destroyed) this.veilGraphics.destroy();
         if (!this.maskGraphics.destroyed) this.maskGraphics.destroy();
         this.root.removeFromParent();
         if (!this.root.destroyed) this.root.destroy({ children: true });

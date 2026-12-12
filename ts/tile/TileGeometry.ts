@@ -65,8 +65,9 @@ export function isTileRectVisible(
     screenHeight: number,
     margin: number,
 ): boolean {
-    if (rect.left - margin > screenWidth || rect.top - margin > screenHeight) return false;
-    if (rect.left + rect.width + margin < 0 || rect.top + rect.height + margin < 0) return false;
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    if (rect.left - margin >= screenWidth || rect.top - margin >= screenHeight) return false;
+    if (rect.left + rect.width + margin <= 0 || rect.top + rect.height + margin <= 0) return false;
     return true;
 }
 

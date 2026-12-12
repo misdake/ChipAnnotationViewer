@@ -120,7 +120,8 @@ export class TileCache<T extends TileImageLike = HTMLImageElement> {
 
     public constructor(maxEntries: number, maxBytes: number, loader: TileLoader<T>) {
         this.lru = new LRU<string, TileEntry<T>>(maxEntries, maxBytes, (src, entry) => {
-            if (entry && entry.img) {
+            if (!entry.loaded) entry.cancel();
+            if (entry.img) {
                 for (const listener of this.evictListeners) {
                     listener(entry.img, src);
                 }
@@ -258,6 +259,7 @@ export class BrowserTileLoader implements TileLoader<HTMLImageElement> {
 
         const finish = () => {
             if (cancelled) return;
+            img.onload = img.onerror = null;
             onReady(img);
         };
 

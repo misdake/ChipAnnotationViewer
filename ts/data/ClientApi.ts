@@ -1,5 +1,5 @@
 import { NetUtil } from '../util/NetUtil';
-import { ANNOTATION_DATA_VERSION, Annotation, AnnotationContent, AnnotationData } from './Annotation';
+import { Annotation, AnnotationContent, AnnotationData } from './Annotation';
 import { Comment } from './Comment';
 
 declare const __API_SERVER__: string;
@@ -54,6 +54,7 @@ export class ClientApi {
 
     static openLoginTab() {
         let newWindow = window.open(`${API_SERVER}/login/github`, '_blank');
+        if (!newWindow) return;
         openedWindows.push(newWindow);
         newWindow.focus();
     }
@@ -116,10 +117,10 @@ export class ClientApi {
     }
 
     static createAnnotation(title: string, content: AnnotationData): Promise<Annotation> {
-        return ClientApi.post(`${API_SERVER}/annotation/create`, {title, content, version: ANNOTATION_DATA_VERSION});
+        return ClientApi.post(`${API_SERVER}/annotation/create`, {title, content});
     }
     static updateAnnotation(aid: number, title: string, content: AnnotationData): Promise<Annotation> {
-        return ClientApi.post(`${API_SERVER}/annotation/update/${aid}`, {title, content, version: ANNOTATION_DATA_VERSION});
+        return ClientApi.post(`${API_SERVER}/annotation/update/${aid}`, {title, content});
     }
     static deleteAnnotation(aid: number): Promise<boolean> {
         return ClientApi.get(`${API_SERVER}/annotation/delete/${aid}`);

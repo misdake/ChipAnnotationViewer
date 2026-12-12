@@ -152,6 +152,10 @@ export class TextEdit extends LitElement {
     };
 
     private onLinkInputKeydown = (event: KeyboardEvent) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+            this.applyLink((event.target as HTMLInputElement).value);
+            return;
+        }
         if (event.key === 'Enter') {
             this.applyLink((event.target as HTMLInputElement).value);
             event.preventDefault();

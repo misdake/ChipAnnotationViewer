@@ -12,7 +12,7 @@ export class TriStateCheckboxElement extends LitElement {
     @property()
     onChange: (state: 'none' | 'all') => void;
 
-    @property({ type: Boolean })
+    @property({ type: Boolean, reflect: true })
     disabled: boolean = false;
 
     static override styles = css`
@@ -70,6 +70,25 @@ export class TriStateCheckboxElement extends LitElement {
             cursor: not-allowed;
         }
     `;
+
+    protected updated(): void {
+        this.tabIndex = this.disabled ? -1 : 0;
+        this.setAttribute('role', 'checkbox');
+        this.setAttribute('aria-checked', this.state === 'some' ? 'mixed' : String(this.state === 'all'));
+        this.setAttribute('aria-disabled', String(this.disabled));
+        const label = this.label || this.previousElementSibling?.textContent?.trim();
+        if (label) this.setAttribute('aria-label', label);
+    }
+
+    constructor() {
+        super();
+        this.addEventListener('keydown', event => {
+            if (event.key !== ' ' && event.key !== 'Enter') return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) this.toggle();
+        });
+    }
 
     private toggle() {
         if (this.disabled) return;

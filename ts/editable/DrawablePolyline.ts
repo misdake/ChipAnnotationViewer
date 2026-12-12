@@ -4,8 +4,6 @@ import {Renderer, RenderOptions} from "../Renderer";
 import {Projection2D} from "../scene/Projection2D";
 import {packRgba, Rgba, rgbaToCss, withAlpha, withRgb} from "../util/Color";
 import {AABB} from "../util/AABB";
-import {html, TemplateResult} from "lit-html";
-import {ChipContent} from "../data/Chip";
 import {Primitive, PrimitivePack} from "./Primitive";
 import {EditableColor, EditableDeleteClone, EditableMove, EditablePick} from "./Editable";
 import {Selection, SelectType} from "../scene/Selection";
@@ -128,6 +126,7 @@ export class DrawablePolylinePicker {
         let points = this.points;
         let length = points.length;
         for (let i = 0, j = length - 1; i < length; j = i++) {
+            if (i === 0 && !this.polyline.style.closed) continue;
             let result = DrawablePolylinePicker.testPointSegment(points, i, j, canvasX, canvasY);
             if (result && result.distance < radius) {
                 if (result.distance < minDistance) {
@@ -140,7 +139,8 @@ export class DrawablePolylinePicker {
     }
     public pickShape(canvasX: number, canvasY: number, radius: number): boolean {
         if (this.polyline.style.fill) {
-            return DrawablePolylinePicker.testPointPolygon(this.points, canvasX, canvasY);
+            return DrawablePolylinePicker.testPointPolygon(this.points, canvasX, canvasY)
+                || (this.polyline.style.stroke && !!this.pickLine(canvasX, canvasY, radius));
         } else {
             return !!this.pickLine(canvasX, canvasY, radius);
         }
@@ -543,17 +543,6 @@ export class DrawablePolylineStyle {
     }
 }
 
-export class DrawablePolylineEditUi {
-    private readonly polyline: DrawablePolyline;
-    constructor(polyline: DrawablePolyline) {
-        this.polyline = polyline;
-    }
-
-    render(canvas: Canvas, chipContent: ChipContent): TemplateResult {
-        return html`<polylineedit-element .polylines=${[this.polyline]} .canvas=${canvas} .chipContent=${chipContent}></polylineedit-element>`;
-    }
-}
-
 export class DrawablePolyline implements EditablePick, EditableDeleteClone, EditableColor, EditableMove, Drawable, Primitive {
     pickType = SelectType.POLYLINE;
     isEditablePick = true;
@@ -568,13 +557,11 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
     public constructor(pack: DrawablePolylinePack, historyId: number = createHistoryId()) {
         reserveHistoryId(historyId);
         this.historyId = historyId;
-        this.points = pack.points;
+        this.points = pack.points.map(p => new Point(p.x, p.y));
         this.style = new DrawablePolylineStyle(pack);
         this.picker = new DrawablePolylinePicker(this, this.points);
         this.editor = new DrawablePolylineEditor(this, this.points);
         this.calculator = new DrawablePolylineCalculator(this, this.points);
-
-        this.ui = new DrawablePolylineEditUi(this);
     }
 
     public readonly style: DrawablePolylineStyle;
@@ -582,7 +569,6 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
     public readonly editor: DrawablePolylineEditor;
     public readonly calculator: DrawablePolylineCalculator;
 
-    public readonly ui: DrawablePolylineEditUi;
     public readonly historyId: number;
 
     public check(): boolean {
@@ -594,15 +580,14 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
     }
     public pack(): DrawablePolylinePack {
         let pack = this.style.pack();
-        pack.points = this.points;
+        pack.points = this.points.map(p => new Point(p.x, p.y));
         return pack;
     }
 
     public applyPack(pack: DrawablePolylinePack): void {
+        const points = pack.points.map(p => new Point(p.x, p.y));
         this.points.length = 0;
-        for (const point of pack.points) {
-            this.points.push(new Point(point.x, point.y));
-        }
+        for (const point of points) this.points.push(point);
         this.style.applyPack(pack);
         this.invalidate();
     }

@@ -1,3 +1,4 @@
+import { validateExportDimensions } from './ExportMath';
 import { Zlib } from 'fflate';
 
 const PNG_SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -62,8 +63,9 @@ export class StreamingPngEncoder {
     private finished: boolean = false;
 
     public constructor(options: StreamingPngEncoderOptions) {
-        this.width = Math.max(1, Math.floor(options.width));
-        this.height = Math.max(1, Math.floor(options.height));
+        validateExportDimensions(options.width, options.height);
+        this.width = options.width;
+        this.height = options.height;
         this.transparent = !!options.transparent;
         this.bpp = this.transparent ? 4 : 3;
         this.rowBuffer = new Uint8Array(1 + this.width * this.bpp);

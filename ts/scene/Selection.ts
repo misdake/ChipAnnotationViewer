@@ -32,7 +32,6 @@ export type SelectionItemMap = {
     [SelectType.EXPORT_VIEW]: EditableRectTarget;
 };
 
-type SelectionItem = SelectionItemMap[SelectType];
 type SelectionAnyItem = Drawable | Drawable[] | ChipNode | EditableRectTarget;
 type SelectedState =
     | { type: null; item: null }
@@ -111,7 +110,9 @@ export class Selection {
 
     public static deselect(typeName: SelectType) {
         if (this.selectedType === typeName) {
-            let ondeselect = this.mapDeselect[typeName];
+            this.selectedType = null;
+            this.selected = null;
+            const ondeselect = this.mapDeselect[typeName];
             if (ondeselect) {
                 for (let func of ondeselect) {
                     func.callback();
@@ -120,19 +121,12 @@ export class Selection {
             for (let func of this.listDeselect) {
                 func.callback();
             }
-
-            // console.log("deselect", typeName);
-
-            this.selectedType = null;
-            this.selected = null;
         }
     }
     public static select<T extends SelectType>(typeName: T, item: SelectionItemMap[T]): void;
     public static select(typeName: SelectType, item: SelectionAnyItem): void;
     public static select(typeName: SelectType, item: SelectionAnyItem): void {
         if (this.selectedType !== typeName) this.deselectAny();
-
-        // console.log("select", typeName, item);
 
         this.selected = item;
         this.selectedType = typeName;
@@ -145,6 +139,11 @@ export class Selection {
         for (let func of this.listSelect) {
             func.callback(item);
         }
+    }
+
+    public static pendingCreation(): DrawablePolyline | DrawableText | null {
+        const state = this.getSelected();
+        return state.type === SelectType.POLYLINE_CREATE || state.type === SelectType.TEXT_CREATE ? state.item : null;
     }
 
     public static getSelected(): SelectedState {

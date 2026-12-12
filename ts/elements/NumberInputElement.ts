@@ -238,6 +238,10 @@ export class NumberInputElement extends LitElement {
 
     private handleKeyDown(e: KeyboardEvent) {
         if (this.disabled) return;
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+            this.commitDraft();
+            return;
+        }
         if (e.key === 'Enter') {
             e.preventDefault();
             e.stopPropagation();

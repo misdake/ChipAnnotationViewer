@@ -14,7 +14,8 @@ import { TriState, getTriState, getUnifiedValue } from "../util/MultiSelect";
 import { AABB } from "../util/AABB";
 import { DeleteConfirmation } from "../util/DeleteConfirmation";
 import { annotationHistory } from "../history/AnnotationHistory";
-import { computeChipScale } from "../scene/ChipScale";
+import { createScaleHelper } from "../scene/ScaleHelper";
+import { loadPreferredLengthUnit, formatUnitLabel, mmToDisplayUnit, formatCleanNumber, subscribeLengthUnit } from "../util/PhysicalUnit";
 
 @customElement("polylineedit-element")
 export class PolylineEdit extends LitElement {
@@ -70,10 +71,14 @@ export class PolylineEdit extends LitElement {
     @property()
     measurementValue: string = "";
     private measurementTimer: number = null;
+    private unsubscribeUnit: () => void = null;
     private unsubscribeHistory: () => void = null;
 
     connectedCallback() {
         super.connectedCallback();
+        this.unsubscribeUnit = subscribeLengthUnit(() => {
+            if (this.showMeasurement) this.calculateMeasurement();
+        });
         this.unsubscribeHistory = annotationHistory.subscribe(() => {
             if (!this.showMeasurement) return;
             if (this.measurementTimer !== null) window.clearTimeout(this.measurementTimer);
@@ -85,35 +90,36 @@ export class PolylineEdit extends LitElement {
     }
 
     disconnectedCallback() {
+        this.unsubscribeUnit?.();
         if (this.unsubscribeHistory) this.unsubscribeHistory();
         if (this.measurementTimer !== null) window.clearTimeout(this.measurementTimer);
         super.disconnectedCallback();
     }
 
-    firstUpdated() {
-        if (this.showMeasurement) this.calculateMeasurement();
-    }
-
     private calculateMeasurement() {
-        const scale = computeChipScale(this.chipContent);
-        const lengthUnit = scale.isPhysical ? "mm" : "pixels";
-        const areaUnit = scale.isPhysical ? "mm²" : "pixels²";
-        const mmToDisplayLength = scale.isPhysical ? 1 : 1 / scale.mmPerPixel;
-        const mmToDisplayArea = scale.isPhysical ? 1 : 1 / (scale.mmPerPixel * scale.mmPerPixel);
+        const nodes = this.canvas?.getNodes() || [];
+        const physical = createScaleHelper(nodes).hasPhysicalScale();
+        const unit = loadPreferredLengthUnit();
+        const lengthUnit = physical ? formatUnitLabel(unit) : "pixels";
+        const areaUnit = lengthUnit + "²";
+        const worldToDisplay = physical ? mmToDisplayUnit(1, unit) : 1 / (nodes[0]?.chipScale.mmPerPixel || 1);
         let totalArea = 0;
         let totalLength = 0;
         let hasArea = false;
         let hasLength = false;
         for (const polyline of this.polylines) {
+            // Masks are chip-local. Ordinary annotation points are already in world coordinates.
+            const localScale = polyline.isMask ? this.canvas.findNodeById(polyline.maskOwnerId)?.transform.scale ?? 1 : 1;
+            const factor = worldToDisplay * localScale;
             if (polyline.style.fill) {
-                totalArea += polyline.calculator.area() * mmToDisplayArea;
+                totalArea += polyline.calculator.area() * factor * factor;
                 hasArea = true;
             } else {
-                totalLength += polyline.calculator.length() * mmToDisplayLength;
+                totalLength += polyline.calculator.length() * factor;
                 hasLength = true;
             }
         }
-        const format = (value: number) => Math.round(value * 100) / 100;
+        const format = (value: number) => formatCleanNumber(value, 5);
         this.measurementLabel = hasArea && hasLength ? "Area / Length" : hasArea ? "Area" : "Length";
         this.measurementValue = [
             hasArea ? `${format(totalArea)} ${areaUnit}` : "",
@@ -198,7 +204,9 @@ export class PolylineEdit extends LitElement {
         if (changedProperties.has("polylines")) {
             this.strokeChangedByUser = false;
             this.fillChangedByUser = false;
-            if (this.showMeasurement && this.chipContent) this.calculateMeasurement();
+        }
+        if (this.showMeasurement && (changedProperties.has("polylines") || changedProperties.has("showMeasurement"))) {
+            this.calculateMeasurement();
         }
     }
 

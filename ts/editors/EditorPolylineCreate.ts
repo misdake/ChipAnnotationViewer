@@ -1,6 +1,6 @@
 import {Editor, Usage, UsageType} from "./Editor";
 import {MouseIn, MouseListener} from "../MouseListener";
-import {EditorName} from "./Editors";
+import {EditorName} from "./EditorName";
 import {Canvas} from "../Canvas";
 import {Env} from "../Env";
 import {Renderer} from "../Renderer";
@@ -86,10 +86,7 @@ export class EditorPolylineCreate extends Editor {
                         if (polyline.check()) {
                             self.selected = undefined;
                             annotationHistory.recordCreated(env.canvas, [polyline], polyline.isMask ? "mask.create" : "polyline.create");
-                            //pass it to polyline edit
-                            setTimeout(() => {
-                                Selection.select(SelectType.POLYLINE, polyline);
-                            });
+                            Selection.select(SelectType.POLYLINE, polyline);
                         }
                     }
                     this.moved = false;
@@ -116,6 +113,11 @@ export class EditorPolylineCreate extends Editor {
             Selection.deselect(SelectType.POLYLINE_CREATE);
             env.canvas.requestRender();
         });
+    }
+
+    public interruptDrag(env: Env): void {
+        // Keep the unfinished drawing and reset only the pointer gesture.
+        this.enter(env);
     }
 
     exit(env: Env): void {

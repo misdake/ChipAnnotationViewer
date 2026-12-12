@@ -1,4 +1,4 @@
-import type { AnnotationChipInstance, AnnotationData, AnnotationMask, AnnotationMaskPoint } from "./Annotation";
+import type { Annotation, AnnotationChipInstance, AnnotationData, AnnotationMask, AnnotationMaskPoint } from "./Annotation";
 import { ANNOTATION_DATA_VERSION } from "./AnnotationVersion";
 import type { ChipScale } from "../scene/ChipScale";
 import { CHIP_SCALE_EPSILON, ChipTransform, normalizeChipScale, QuarterTurn } from "../scene/ChipTransform";
@@ -202,7 +202,8 @@ const upgradeV3ToV4: Upgrade = (data, { chipScale, chipName }) => {
     if (Array.isArray(data.chips)) {
         for (const item of data.chips) {
             const normalized = normalizeChipEntry(item);
-            if (normalized) chips.push(normalized);
+            if (!normalized) throw new Error("Invalid chip instance");
+            chips.push(normalized);
         }
     } else if (typeof chipName === "string" && chipName.trim()) {
         const w = typeof data.w === "number" && Number.isFinite(data.w) && data.w > 0
@@ -217,6 +218,17 @@ const upgradeV3ToV4: Upgrade = (data, { chipScale, chipName }) => {
         chips = [instance];
     }
 
+    const single = chips.length === 1 ? chips[0] : null;
+    if (single && !single.x && !single.y && (single.rotation || single.flipX)) {
+        const w = single.w || chipScale?.widthMm;
+        const h = single.h || chipScale?.heightMm;
+        if (w && h) {
+            const tx = new ChipTransform(0, 0, normalizeChipScale(single.scale), single.rotation, !!single.flipX);
+            tx.alignLocalAABBTopLeftTo(new AABB(0, 0, w, h), 0, 0);
+            single.x = tx.x;
+            single.y = tx.y;
+        }
+    }
     const upgraded: JsonObject = {
         version: 4,
         chips,
@@ -401,6 +413,32 @@ function normalizeSizesInData(data: JsonObject, context: AnnotationUpgradeContex
     };
 }
 
+function assertStoredMasks(masks: unknown): void {
+    if (masks === undefined) return;
+    if (!Array.isArray(masks) || masks.some(mask => !mask || mask.enabled === false
+        || !Array.isArray(mask.points) || mask.points.length < 3
+        || mask.points.some((pt: AnnotationMaskPoint) => !pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)))) {
+        throw new Error("Invalid stored mask");
+    }
+}
+
+// Import and clipboard normalization may discard malformed entries. Never do that to a saved document.
+export function upgradeStoredAnnotation(annotation: Annotation, context: AnnotationUpgradeContext): AnnotationData {
+    const data = annotation.content as JsonObject;
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Missing annotation content");
+    const version = annotation.version ?? data.version ?? 1;
+    if (data.version !== undefined && data.version !== version) throw new Error("Annotation version mismatch");
+    assertStoredMasks(data.masks);
+    if (Array.isArray(data.chips)) {
+        for (const entry of data.chips) {
+            if (!entry) throw new Error("Invalid stored chip");
+            assertStoredMasks(entry.masks);
+        }
+        if (data.chips.every((entry: JsonObject) => entry.listed === false)) throw new Error("No listed chip");
+    }
+    return upgradeAnnotationData({ ...data, version }, context);
+}
+
 export function upgradeAnnotationData(
     input: unknown,
     scaleOrContext?: ChipScale | AnnotationUpgradeContext,
@@ -426,6 +464,9 @@ export function upgradeAnnotationData(
         version = data.version;
     }
 
+    if (data.chips !== undefined && !Array.isArray(data.chips)) {
+        throw new Error("Invalid chip instances");
+    }
     if (Array.isArray(data.chips) || data.masks !== undefined) {
         const copy = { ...data };
         if (Array.isArray(copy.chips)) {
@@ -434,6 +475,7 @@ export function upgradeAnnotationData(
                 const normalized = normalizeChipEntry(item);
                 if (normalized) normalizedChips.push(normalized);
             }
+            if (normalizedChips.length !== copy.chips.length) throw new Error("Invalid chip instance");
             copy.chips = normalizedChips;
             if (copy.masks !== undefined) {
                 migrateTopLevelMasks(normalizedChips, copy.masks, context.chipScale);
@@ -444,5 +486,13 @@ export function upgradeAnnotationData(
         data = copy;
     }
 
-    return normalizeSizesInData(data, context) as AnnotationData;
+    const polylines = data.polylines ?? [];
+    const texts = data.texts ?? [];
+    if (!Array.isArray(polylines) || !Array.isArray(texts)
+        || polylines.some(p => !p || !Array.isArray(p.points)
+            || p.points.some((pt: JsonObject) => !pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)))
+        || texts.some(t => !t || typeof t.text !== "string" || !Number.isFinite(t.x) || !Number.isFinite(t.y))) {
+        throw new Error("Invalid annotation geometry");
+    }
+    return normalizeSizesInData({ ...data, polylines, texts }, context) as AnnotationData;
 }

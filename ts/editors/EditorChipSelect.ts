@@ -1,7 +1,7 @@
 import { Editor, Usage, UsageType } from "./Editor";
 import { MouseIn, MouseListener } from "../MouseListener";
 import { KeyboardIn, KeyboardListener } from "../KeyboardListener";
-import { EditorName } from "./Editors";
+import { EditorName } from "./EditorName";
 import { Canvas } from "../Canvas";
 import { Env } from "../Env";
 import { Renderer } from "../Renderer";
@@ -53,6 +53,7 @@ export class EditorChipSelect extends Editor {
     }
 
     public resetRuntimeState(): void {
+        super.resetRuntimeState();
         this.leftDown = false;
         this.leftMoved = false;
         this.rightMoved = false;

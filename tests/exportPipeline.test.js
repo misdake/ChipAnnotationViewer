@@ -352,25 +352,15 @@ test('ExportTileSchedule and ExportTilePool borrow cached tiles, retain shared t
     pool.dispose();
 });
 
-test('chooseExportStripGeometry scales strip/tile dimensions cleanly within 64 MiB bounds', () => {
-    const cases = [
-        { w: 4000, h: 4000, expectedStripH: 2048, expectedTileW: 8192, expectedStrips: 2, expectedTilesPerStrip: 1 },
-        { w: 8000, h: 8000, expectedStripH: 2048, expectedTileW: 8192, expectedStrips: 4, expectedTilesPerStrip: 1 },
-        { w: 10000, h: 10000, expectedStripH: 1664, expectedTileW: 8192, expectedStrips: 7, expectedTilesPerStrip: 2 },
-        { w: 16000, h: 16000, expectedStripH: 1040, expectedTileW: 8192, expectedStrips: 16, expectedTilesPerStrip: 2 },
-        { w: 32000, h: 32000, expectedStripH: 512, expectedTileW: 8192, expectedStrips: 63, expectedTilesPerStrip: 4 },
-        { w: 65535, h: 65535, expectedStripH: 256, expectedTileW: 8192, expectedStrips: 256, expectedTilesPerStrip: 8 },
-    ];
-    for (const c of cases) {
-        const geom = chooseExportStripGeometry(c.w, c.h);
-        assert.equal(geom.stripHeight, c.expectedStripH, `${c.w}x${c.h} stripHeight`);
-        assert.equal(geom.maxTileWidth, c.expectedTileW, `${c.w}x${c.h} maxTileWidth`);
-        assert.equal(geom.stripHeight % 16, 0, `${c.w}x${c.h} stripHeight aligned to 16`);
-        assert.ok(c.w * Math.min(c.h, geom.stripHeight) <= 16 * 1024 * 1024);
-        assert.ok(geom.maxTileWidth * geom.stripHeight <= 16 * 1024 * 1024);
-        const strips = planExportStrips(c.w, c.h, geom.maxTileWidth, geom.stripHeight);
-        assert.equal(strips.length, c.expectedStrips, `${c.w}x${c.h} strip count`);
-        assert.equal(strips[0].tiles.length, c.expectedTilesPerStrip, `${c.w}x${c.h} tiles per strip`);
+test('export strips stay within 16 MiB, cover every row and align to JPEG blocks', () => {
+    for (const width of [4000, 8000, 8192, 10000, 16000, 32000, 65535]) {
+        const { stripHeight, maxTileWidth } = chooseExportStripGeometry(width, width);
+        assert.equal(stripHeight % 16, 0);
+        assert.ok(width * stripHeight * 4 <= 16 * 1024 * 1024);
+        if (width === 8192) assert.equal(stripHeight, 512);
+        const strips = planExportStrips(width, width, maxTileWidth, stripHeight);
+        assert.equal(strips.reduce((rows, strip) => rows + strip.height, 0), width);
+        assert.equal(strips[0].tiles.length, Math.ceil(width / 8192));
     }
 });
 

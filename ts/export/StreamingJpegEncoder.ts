@@ -1,3 +1,4 @@
+import { validateExportDimensions } from './ExportMath';
 // Standard ITU-T.81 Annex K quantization tables in natural 8x8 row-major order.
 const STD_LUMINANCE_Q = new Uint8Array([
     16, 11, 10, 16, 24, 40, 51, 61,
@@ -172,7 +173,6 @@ export class StreamingJpegEncoder {
     private readonly height: number;
     private readonly subsample420: boolean;
     private readonly mcuH: number;
-    private readonly mcuW: number;
     private readonly qLum: { natural: Uint8Array; inv: Float64Array };
     private readonly qChr: { natural: Uint8Array; inv: Float64Array };
     private readonly onChunk: (chunk: Uint8Array) => void;
@@ -204,11 +204,11 @@ export class StreamingJpegEncoder {
     private readonly dctQuant: Int32Array = new Int32Array(64);
 
     public constructor(options: StreamingJpegEncoderOptions) {
-        this.width = Math.max(1, Math.min(65535, Math.floor(options.width)));
-        this.height = Math.max(1, Math.min(65535, Math.floor(options.height)));
+        validateExportDimensions(options.width, options.height);
+        this.width = options.width;
+        this.height = options.height;
         const quality = Math.max(1, Math.min(100, Math.round(options.quality ?? 92)));
         this.subsample420 = quality < 90;
-        this.mcuW = this.subsample420 ? 16 : 8;
         this.mcuH = this.subsample420 ? 16 : 8;
         this.qLum = scaleQuantTable(STD_LUMINANCE_Q, quality);
         this.qChr = scaleQuantTable(STD_CHROMINANCE_Q, quality);

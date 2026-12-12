@@ -19,10 +19,29 @@ export class ScaleBarElement extends LitElement {
     @property({ type: Number })
     private barWidthPx: number = 0;
 
+    private unsubscribeRender: () => void = null;
+
+    private connectRender(): void {
+        if (this.canvas && !this.unsubscribeRender) {
+            this.unsubscribeRender = this.canvas.registerAfterRender(() => this.refreshState());
+        }
+    }
+
+    connectedCallback(): void {
+        super.connectedCallback();
+        this.connectRender();
+    }
+
+    disconnectedCallback(): void {
+        this.unsubscribeRender?.();
+        this.unsubscribeRender = null;
+        super.disconnectedCallback();
+    }
+
     protected firstUpdated(_changedProperties: Map<PropertyKey, unknown>): void {
         super.firstUpdated(_changedProperties);
         if (this.canvas) {
-            this.canvas.registerAfterRender(() => this.refreshState());
+            this.connectRender();
             this.refreshState();
         }
     }
@@ -52,7 +71,9 @@ export class ScaleBarElement extends LitElement {
 
         const nextWidth = Math.max(12, Math.round(metrics.widthCssPx));
         if (!this.visible) this.visible = true;
-        if (this.label !== metrics.label) this.label = metrics.label;
+        const label = nodes.some(node => Math.abs(node.transform.scale - 1) > 1e-6)
+            ? metrics.label + ' (1×)' : metrics.label;
+        if (this.label !== label) this.label = label;
         if (this.barWidthPx !== nextWidth) this.barWidthPx = nextWidth;
     }
 

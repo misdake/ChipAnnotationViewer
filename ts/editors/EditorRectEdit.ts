@@ -1,7 +1,7 @@
 import { Editor, Usage, UsageType } from "./Editor";
 import { MouseIn, MouseListener } from "../MouseListener";
 import { KeyboardIn, KeyboardListener } from "../KeyboardListener";
-import { EditorName } from "./Editors";
+import { EditorName } from "./EditorName";
 import { Canvas } from "../Canvas";
 import { Env } from "../Env";
 import { Renderer } from "../Renderer";
@@ -83,6 +83,7 @@ export class EditorRectEdit extends Editor {
     }
 
     public setTarget(target: EditableRectTarget | null): void {
+        if (this.editing) this.exit(this.canvas.env);
         this.target = target;
         this.clearTransientState();
     }
@@ -390,6 +391,10 @@ export class EditorRectEdit extends Editor {
                 return false;
             }
         };
+    }
+
+    public interruptDrag(env: Env): void {
+        this.exit(env);
     }
 
     public exit(_env: Env): void {

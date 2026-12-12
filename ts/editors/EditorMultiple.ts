@@ -1,6 +1,6 @@
 import { Editor, Usage, UsageType } from "./Editor";
 import { MouseIn, MouseListener } from "../MouseListener";
-import { EditorName } from "./Editors";
+import { EditorName } from "./EditorName";
 import { Canvas } from "../Canvas";
 import { Env } from "../Env";
 import { Renderer } from "../Renderer";

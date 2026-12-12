@@ -1,78 +1,15 @@
-import { customElement, html, LitElement, property } from "lit-element";
-import { Canvas } from "../Canvas";
+import { customElement, html, property } from "lit-element";
+import { ViewFramePanel } from "./ViewFramePanel";
 import { aabbToWorldRect } from "../editors/RectGeometry";
 import { EXPORT_VIEW_FIT_PADDING_MM, padWorldRect } from "../export/ExportMath";
 import { annotationHistory } from "../history/AnnotationHistory";
 import { Selection, SelectType } from "../scene/Selection";
 import { deleteIcon } from "../util/Icons";
 
-function formatMm(value: number): string {
-    return `${Math.round(value * 100) / 100}`;
-}
-
 @customElement("exportviewedit-element")
-export class ExportViewEditElement extends LitElement {
-    @property()
-    canvas: Canvas;
-
-    @property()
-    onOpenExportDialog?: () => void;
-
-    private lastRectKey: string = "";
-    private unsubscribeHistory: () => void = null;
-    private afterRenderRegistered: boolean = false;
-
-    connectedCallback(): void {
-        super.connectedCallback();
-        this.unsubscribeHistory = annotationHistory.subscribe(() => {
-            this.syncFromCanvas();
-        });
-        if (this.canvas && !this.afterRenderRegistered) {
-            this.registerCanvasSync();
-        }
-    }
-
-    protected firstUpdated(_changedProperties: Map<PropertyKey, unknown>): void {
-        super.firstUpdated(_changedProperties);
-        if (this.canvas && !this.afterRenderRegistered) {
-            this.registerCanvasSync();
-        }
-    }
-
-    disconnectedCallback(): void {
-        if (this.unsubscribeHistory) {
-            this.unsubscribeHistory();
-            this.unsubscribeHistory = null;
-        }
-        super.disconnectedCallback();
-    }
-
-    private registerCanvasSync(): void {
-        if (!this.canvas || this.afterRenderRegistered) return;
-        this.afterRenderRegistered = true;
-        this.canvas.registerAfterRender(() => {
-            if (!this.isConnected) return;
-            this.syncFromCanvas();
-        });
-    }
-
-    private syncFromCanvas(): void {
-        const rect = this.canvas ? this.canvas.getExportRect() : null;
-        const nextKey = rect ? `${rect.x1.toFixed(4)},${rect.y1.toFixed(4)},${rect.x2.toFixed(4)},${rect.y2.toFixed(4)}` : "";
-        if (nextKey !== this.lastRectKey) {
-            this.lastRectKey = nextKey;
-            this.requestUpdate();
-        }
-    }
-
-    private setFromCurrentView(): void {
-        if (!this.canvas) return;
-        const visible = this.canvas.getVisibleWorldAABB();
-        if (!visible) return;
-        annotationHistory.setExportView(this.canvas, aabbToWorldRect(visible), "exportView.setFromView");
-        this.canvas.getElement().focus({ preventScroll: true });
-        this.requestUpdate();
-    }
+export class ExportViewEditElement extends ViewFramePanel {
+    protected readonly isExport = true;
+    @property() onOpenExportDialog?: () => void;
 
     private setFromInitialView(): void {
         if (!this.canvas) return;
@@ -108,14 +45,11 @@ export class ExportViewEditElement extends LitElement {
     }
 
     render() {
-        const rect = this.canvas ? this.canvas.getExportRect() : null;
+        const rect = this.frame;
         const hasRect = !!rect;
         const hasCam = !!(this.canvas && this.canvas.getCameraRect());
         const hasChips = !!(this.canvas && this.canvas.getNodes().length > 0);
         const hasContent = hasChips || !!(this.canvas && (this.canvas.env.polylines.length + this.canvas.env.texts.length) > 0);
-        const w = rect ? rect.x2 - rect.x1 : 0;
-        const h = rect ? rect.y2 - rect.y1 : 0;
-        const aspect = rect && h > 0 ? Math.round((w / h) * 100) / 100 : 0;
 
         return html`
             <button
@@ -165,28 +99,9 @@ export class ExportViewEditElement extends LitElement {
                     @click=${() => this.clearExportRect()}
                 >${deleteIcon}</button>
             </div>
-            ${hasRect ? html`
-                <div class="chipEditInfo">
-                    <div class="chipEditRow">
-                        <span class="chipEditLabel">Frame</span>
-                        <strong class="chipEditValue">${formatMm(w)} × ${formatMm(h)} mm</strong>
-                    </div>
-                    <div class="chipEditRow">
-                        <span class="chipEditLabel">Aspect</span>
-                        <strong class="chipEditValue">${aspect} : 1</strong>
-                    </div>
-                    <div class="chipEditRow">
-                        <span class="chipEditLabel">Origin</span>
-                        <strong class="chipEditValue">${formatMm(rect.x1)}, ${formatMm(rect.y1)} mm</strong>
-                    </div>
-                </div>
-            ` : html`
+            ${hasRect ? this.renderFrameInfo(rect) : html`
                 <div class="cameraEmptyHint">Drag on the canvas to draw an export frame, or click Fit / Current View.</div>
             `}
         `;
-    }
-
-    createRenderRoot() {
-        return this;
     }
 }

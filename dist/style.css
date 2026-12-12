@@ -2,13 +2,27 @@
 * {
     margin: 0;
     padding: 0;
+    scrollbar-color: #315f9f #111c2d;
+    scrollbar-width: thin;
 }
 
 :root {
+    --editor-top: 45px;
+    --editor-tools: 80px;
+    --editor-inspector: 294px;
+    --panel-0: #0b0f16;
+    --panel-1: #111722;
+    --panel-2: #171f2c;
+    --panel-3: #202a3a;
+    --line: #293446;
+    --line-strong: #3b4960;
+    --ink: #e6ebf2;
+    --ink-muted: #8995a8;
+    --brand: #4f8cff;
+    --brand-hover: #6ca0ff;
     --primary-color: #3B82F6;
     --secondary-color: #60A5FA;
     --accent-color: #22D3EE;
-    --background-dark: #0F172A;
     --surface-color: #1E293B;
     --text-primary: #F1F5F9;
     --text-secondary: #94A3B8;
@@ -21,9 +35,9 @@ html,
 body {
     height: 100%;
     overflow: hidden;
-    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-    color: var(--text-primary);
-    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+    background: var(--panel-0);
+    color: var(--ink);
+    font: 13px/1.4 Inter, "Segoe UI", system-ui, sans-serif;
 }
 
 #container {
@@ -53,12 +67,6 @@ body {
 #propertyPanel::-webkit-scrollbar-thumb {
     background: #315f9f;
     border-radius: 3px;
-}
-
-.panel-divider {
-    height: 1px;
-    margin: 8px 0;
-    background: rgba(255, 255, 255, 0.1);
 }
 
 /* Hint */
@@ -137,78 +145,7 @@ input[type="number"]:focus {
     box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
 }
 
-.configText {
-    margin: 4px;
-    color: var(--text-secondary);
-    font-size: 14px;
-}
-
-.sizeInput {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 6px 0;
-}
-
-.sizeInput label {
-    color: var(--text-secondary);
-    font-size: 13px;
-    white-space: nowrap;
-}
-
-.sizeInput input[type="number"] {
-    width: 60px;
-    padding: 4px 8px;
-    border-radius: 4px;
-    text-align: center;
-    font-size: 13px;
-}
-
-.sizeInput input[type="number"]:focus {
-    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
-}
-
-.checkboxRow {
-    display: flex;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin: 8px 0;
-}
-
-.checkboxLabel {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    color: var(--text-secondary);
-    font-size: 14px;
-    cursor: pointer;
-    user-select: none;
-}
-
-.checkboxLabel input[type="checkbox"] {
-    width: 16px;
-    height: 16px;
-    accent-color: var(--primary-color);
-    cursor: pointer;
-}
-
-.configCheckbox {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 8px 0;
-    cursor: pointer;
-}
-
-.configCheckbox input[type="checkbox"] {
-    width: 18px;
-    height: 18px;
-    accent-color: var(--primary-color);
-    cursor: pointer;
-}
-
-.configColorButton,
-.configAlphaButton {
+.configColorButton {
     width: 14px;
     height: 28px;
     margin: 4px 0 4px 4px;
@@ -218,8 +155,7 @@ input[type="number"]:focus {
     transition: all 0.2s ease;
 }
 
-.configColorButton:hover,
-.configAlphaButton:hover {
+.configColorButton:hover {
     transform: scale(1.1);
     border-color: var(--primary-color);
     box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
@@ -227,7 +163,6 @@ input[type="number"]:focus {
 
 /* Buttons */
 .configButton,
-.hintToggleButton,
 .iconButton {
     border: none;
     border-radius: 8px;
@@ -238,8 +173,7 @@ input[type="number"]:focus {
     background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
 }
 
-.configButton,
-.hintToggleButton {
+.configButton {
     position: relative;
     margin: 3px;
     padding: 3px 7px;
@@ -248,14 +182,12 @@ input[type="number"]:focus {
 }
 
 .configButton:hover,
-.hintToggleButton:hover,
 .iconButton:hover {
     transform: translateY(-1px);
     box-shadow: 0 0 20px rgba(102, 126, 234, 0.4);
 }
 
 .configButton:active,
-.hintToggleButton:active,
 .iconButton:active {
     transform: translateY(0);
 }
@@ -266,12 +198,6 @@ input[type="number"]:focus {
 
 .userMenuDropdown {
     margin-top: 6px;
-}
-
-#propertyPanel .configButton,
-#propertyPanel .hintToggleButton,
-#propertyPanel .iconButton {
-    margin: 2px;
 }
 
 .toolButtonRow {
@@ -333,96 +259,88 @@ input[type="number"]:focus {
     background: linear-gradient(135deg, #dc2626 0%, #991b1b 100%);
 }
 
-.createIconButton {
-    background: linear-gradient(135deg, #0891b2 0%, #0f766e 100%);
+/* Zoom controls */
+.zoomControls {
+    display: flex;
+    align-items: center;
+    max-width: 100%;
+    gap: 4px;
+}
+
+.zoomButton,
+.viewButton {
+    flex: 0 0 auto;
+    height: 29px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--panel-2);
+    cursor: pointer;
+    box-shadow: none;
 }
 
 .zoomButton {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--panel-2);
-    cursor: pointer;
+    width: 29px;
     transition: border-color .15s ease, background-color .15s ease;
-    box-shadow: none;
 }
 
 .zoomButton img {
-    width: 18px;
-    height: 18px;
+    width: 14px;
+    height: 14px;
 }
 
-.zoomButton:hover {
+.viewButton {
+    min-width: 44px;
+    padding: 0 7px;
+    color: var(--text-primary);
+    font-size: 11px;
+    font-weight: 500;
+    transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+}
+
+.zoomButton:hover,
+.viewButton:hover {
     border-color: var(--brand-hover);
     background: rgba(79, 140, 255, .18);
-    transform: none;
-    box-shadow: none;
 }
 
-.zoomButton:active {
+.viewButton:hover {
+    color: #fff;
+}
+
+.zoomButton:active,
+.viewButton:active {
     border-color: var(--brand);
     background: rgba(79, 140, 255, .26);
-    transform: none;
-    box-shadow: none;
 }
 
 .zoomText {
     display: inline-flex;
+    flex: 0 0 auto;
     align-items: center;
     justify-content: center;
-    width: 48px;
-    color: var(--text-secondary);
-    font-size: 14px;
+    width: 52px;
+    color: var(--ink-muted);
+    font-size: 11px;
     font-weight: 500;
 }
 
-.zoomControls {
-    display: flex;
-    align-items: center;
-    max-width: 100%;
-    gap: 8px;
-}
-
 .zoomSlider {
-    flex: 1 1 120px;
-    min-width: 72px;
-    width: 150px;
+    display: block;
+    flex: 0 1 140px;
+    width: 140px;
+    min-width: 0;
+    max-width: 140px;
     accent-color: var(--primary-color);
     cursor: pointer;
 }
 
-.viewButton {
-    min-width: 40px;
-    height: 28px;
-    padding: 0 8px;
-    border: 1px solid rgba(148, 163, 184, 0.35);
-    border-radius: 8px;
-    background: rgba(15, 23, 42, 0.5);
-    color: var(--text-primary);
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: border-color .15s ease, background-color .15s ease, color .15s ease;
-    box-shadow: none;
-}
-
-.viewButton:hover {
-    border-color: var(--brand-hover);
-    background: rgba(79, 140, 255, .18);
-    color: #fff;
-    box-shadow: none;
-    transform: none;
-}
-
-.viewButton:active {
-    border-color: var(--brand);
-    background: rgba(79, 140, 255, .26);
-    box-shadow: none;
-    transform: none;
+@media (max-width: 300px) {
+    .zoomSlider {
+        display: none;
+    }
 }
 
 .commentCount {
@@ -787,43 +705,7 @@ button.chipInfoCloseButton,
     margin: 6px 0;
 }
 
-.uploadHelper {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 20px;
-    height: 20px;
-    box-sizing: border-box;
-    margin-left: 4px;
-    padding: 0;
-    border: 1px solid var(--border-color);
-    border-radius: 50%;
-    background: transparent;
-    color: var(--text-secondary);
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 1;
-    text-decoration: none;
-    transition: all 0.2s ease;
-    vertical-align: middle;
-}
-
-.uploadHelper:hover {
-    border-color: var(--primary-color);
-    color: var(--primary-color);
-    background: rgba(59, 130, 246, 0.1);
-}
-
 /* Misc text blocks */
-.imageSourceLabel,
-.imageSource {
-    color: var(--text-secondary);
-    font-size: 12px;
-}
-
-.imageSource {
-    margin-left: 4px;
-}
 
 .label {
     margin-bottom: 6px;
@@ -843,8 +725,8 @@ button.chipInfoCloseButton,
 /* Toast */
 #toast {
     position: absolute;
-    right: 20px;
-    bottom: 20px;
+    right: 18px;
+    bottom: 44px;
     z-index: 1000;
     display: none;
     padding: 12px 24px;
@@ -859,11 +741,6 @@ button.chipInfoCloseButton,
 #toast.toast-saving {
     background: linear-gradient(135deg, #3b82f6, #2563eb);
     box-shadow: 0 10px 30px rgba(37, 99, 235, 0.3);
-}
-
-#toast.toast-success {
-    background: linear-gradient(135deg, var(--success-color), #059669);
-    box-shadow: 0 10px 30px rgba(16, 185, 129, 0.3);
 }
 
 #toast.toast-copied {
@@ -921,9 +798,11 @@ button.chipInfoCloseButton,
 /* Shared section layout for annotation editors. */
 .editorConfigSection {
     overflow: hidden;
-    margin: 8px 0 0 0;
-    padding: 8px 0 0 0;
-    border-top: 1px solid rgba(148, 163, 184, 0.35);
+    margin-top: 8px;
+    padding-top: 8px;
+    border-color: var(--line);
+    border-top-style: solid;
+    border-top-width: 1px;
 }
 
 .editorConfigSection coloralpha-element {
@@ -944,7 +823,6 @@ button.chipInfoCloseButton,
     pointer-events: none;
 }
 
-.editorConfigSection.collapsed .sizeInput,
 .editorConfigSection.collapsed size-input {
     display: none;
 }
@@ -966,12 +844,6 @@ button.chipInfoCloseButton,
     font-weight: 400;
 }
 
-.editorConfigOptionLabel {
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 400;
-}
-
 .configColorHeaderControls {
     display: flex;
     align-items: center;
@@ -985,41 +857,6 @@ button.chipInfoCloseButton,
 }
 
 /* checkbox style matching TriStateCheckbox */
-.chkBox {
-    display: inline-block;
-    width: 11px;
-    height: 11px;
-    border: 1px solid #666;
-    border-radius: 2px;
-    background: #fff;
-    transition: all 0.2s;
-    vertical-align: middle;
-    text-align: center;
-    cursor: pointer;
-}
-
-.chkBox:hover {
-    border-color: #333;
-}
-
-.chkBox.chkChecked {
-    background: #4a90d9;
-    border-color: #4a90d9;
-}
-
-.chkBox svg {
-    width: 11px;
-    height: 11px;
-    vertical-align: top;
-}
-
-.chkLabel {
-    display: inline;
-    white-space: nowrap;
-    vertical-align: middle;
-    cursor: pointer;
-    user-select: none;
-}
 
 .linkBadge {
     display: inline-flex;
@@ -1142,31 +979,7 @@ input.linkUrlInput {
     width: 12px;
     height: 12px;
 }
-/* Professional editor workspace ------------------------------------------------ */
-:root {
-    --editor-top: 45px;
-    --editor-tools: 80px;
-    --editor-inspector: 294px;
-    --editor-status: 30px;
-    --panel-0: #0b0f16;
-    --panel-1: #111722;
-    --panel-2: #171f2c;
-    --panel-3: #202a3a;
-    --line: #293446;
-    --line-strong: #3b4960;
-    --ink: #e6ebf2;
-    --ink-muted: #8995a8;
-    --brand: #4f8cff;
-    --brand-hover: #6ca0ff;
-}
-
-html,
-body {
-    background: var(--panel-0);
-    color: var(--ink);
-    font: 13px/1.4 Inter, "Segoe UI", system-ui, sans-serif;
-}
-
+/* Editor workspace */
 #container.editor-shell {
     background: #090d13;
 }
@@ -1235,8 +1048,7 @@ body {
     min-width: 0;
 }
 
-.ui-section-label,
-.eyebrow {
+.ui-section-label {
     color: var(--ink-muted);
     font-family: Inter, "Segoe UI", system-ui, sans-serif;
     font-size: 9px;
@@ -3451,17 +3263,9 @@ button.advanced-chip-row.selected {
     stroke-linejoin: round;
 }
 
-.panel-divider {
-    display: none;
-}
-
-.editorConfigSection {
-    border-color: var(--line);
-}
-
 #propertyPanel .configButton,
-#propertyPanel .hintToggleButton,
 #propertyPanel .iconButton {
+    margin: 2px;
     border: 1px solid var(--line);
     background: var(--panel-2);
     color: var(--ink);
@@ -3471,7 +3275,6 @@ button.advanced-chip-row.selected {
 }
 
 #propertyPanel .configButton:hover:not(:disabled),
-#propertyPanel .hintToggleButton:hover:not(:disabled),
 #propertyPanel .iconButton:hover:not(:disabled) {
     border-color: var(--brand-hover);
     background: rgba(79, 140, 255, .18);
@@ -3481,7 +3284,6 @@ button.advanced-chip-row.selected {
 }
 
 #propertyPanel .configButton:active:not(:disabled),
-#propertyPanel .hintToggleButton:active:not(:disabled),
 #propertyPanel .iconButton:active:not(:disabled) {
     border-color: var(--brand);
     background: rgba(79, 140, 255, .26);
@@ -3507,7 +3309,6 @@ button.advanced-chip-row.selected {
 }
 
 #propertyPanel .configButton:disabled,
-#propertyPanel .hintToggleButton:disabled,
 #propertyPanel .iconButton:disabled {
     border-color: var(--line);
     background: var(--panel-3);
@@ -3530,11 +3331,6 @@ button.advanced-chip-row.selected {
     background: rgba(14, 25, 43, .68);
 }
 
-* {
-    scrollbar-color: #315f9f #111c2d;
-    scrollbar-width: thin;
-}
-
 *::-webkit-scrollbar {
     width: 8px;
     height: 8px;
@@ -3552,62 +3348,6 @@ button.advanced-chip-row.selected {
 
 *::-webkit-scrollbar-thumb:hover {
     background: #477bbf;
-}
-
-.zoomControls {
-    gap: 4px;
-}
-
-.zoomButton {
-    flex: 0 0 auto;
-    display: inline-flex;
-    width: 29px;
-    height: 29px;
-    border-color: var(--line);
-    border-radius: 5px;
-    background: var(--panel-2);
-}
-
-.zoomButton img {
-    width: 14px;
-    height: 14px;
-}
-
-.zoomSlider {
-    display: block;
-    flex: 0 1 140px;
-    width: 140px;
-    min-width: 0;
-    max-width: 140px;
-}
-
-.zoomText {
-    flex: 0 0 auto;
-    width: 52px;
-    color: var(--ink-muted);
-    font-size: 11px;
-}
-
-.viewButton {
-    flex: 0 0 auto;
-    min-width: 44px;
-    height: 29px;
-    padding: 0 7px;
-    border-color: var(--line);
-    border-radius: 5px;
-    background: var(--panel-2);
-    font-size: 11px;
-}
-
-@media (max-width: 300px) {
-    .zoomSlider {
-        display: none;
-    }
-}
-
-#toast {
-    right: 18px;
-    bottom: 44px;
 }
 
 .jsPanel.comments-dock-panel {
@@ -3740,15 +3480,8 @@ body.comments-panel-visible #toast {
         max-width: none;
     }
 
-    #viewSettingsPanel {
-        margin-top: 6px;
+    #buttonOpenExportDialog {
         pointer-events: auto;
-    }
-
-    #viewSettingsPanel .viewSettingsPopover {
-        right: auto;
-        left: 0;
-        width: min(296px, calc(100vw - 16px));
     }
 }
 
@@ -3813,6 +3546,19 @@ body.comments-panel-visible #toast {
     -webkit-backdrop-filter: blur(12px);
     color: var(--ink);
     font-size: 12px;
+}
+
+@media (max-width: 899.98px) {
+    #viewSettingsPanel {
+        margin-top: 6px;
+        pointer-events: auto;
+    }
+
+    .viewSettingsPopover {
+        right: auto;
+        left: 0;
+        width: min(296px, calc(100vw - 16px));
+    }
 }
 
 .viewSettingsSection {
@@ -4097,13 +3843,13 @@ body.comments-panel-visible #toast {
     font-size: 12px;
 }
 
-.viewSettingsFixedInputRow span,
-.viewSettingsUnitToggle {
+.viewSettingsFixedInputRow span {
     font-size: 11px;
     color: var(--ink-muted);
 }
 
 .viewSettingsUnitToggle {
+    color: var(--ink-muted);
     padding: 2px 6px;
     border: 1px solid var(--line);
     border-radius: 4px;

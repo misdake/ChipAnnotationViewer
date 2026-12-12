@@ -3,8 +3,8 @@ import type { DrawablePolyline } from "../editable/DrawablePolyline";
 import { AABB } from "../util/AABB";
 import { ChipScale, computeChipScale } from "./ChipScale";
 import { ChipTransform } from "./ChipTransform";
-import { computeEffectiveMaskBounds, MaskPolygon, pointInPolygon, prepareMaskPolygons } from "./MaskGeometry";
-import { AffineProjection2D, snapNearPowerOfTwo } from "./Projection2D";
+import { computeEffectiveMaskBounds, PreparedMaskPolygon, pointInPolygon, prepareMaskPolygons } from "./MaskGeometry";
+import { AffineProjection2D, Projection2D, snapNearPowerOfTwo } from "./Projection2D";
 import { BoardViewport, ViewportBoundsItem } from "./BoardViewport";
 import { ChipTileMap } from "../tile/ChipTileMap";
 
@@ -51,21 +51,15 @@ export class ChipNode implements ViewportBoundsItem {
     }
 
     public syncProjection(viewport: BoardViewport): void {
-        const viewportWidth = viewport.getViewportWidth();
-        const viewportHeight = viewport.getViewportHeight();
-        this.projection.composeFrom(
-            viewport.worldProjection,
-            this.transform,
-            viewportWidth,
-            viewportHeight,
-        );
-        this.tileProjection.composeFrom(
-            this.projection,
-            this.pixelToMmTransform,
-            viewportWidth,
-            viewportHeight,
-        );
-        this.tileProjection.scale = snapNearPowerOfTwo(this.tileProjection.scale);
+        this.composeProjections(viewport.worldProjection, viewport.getViewportWidth(), viewport.getViewportHeight(),
+            this.projection, this.tileProjection);
+    }
+
+    public composeProjections(world: Projection2D, width: number, height: number,
+                              chip: AffineProjection2D, tile: AffineProjection2D): void {
+        chip.composeFrom(world, this.transform, width, height);
+        tile.composeFrom(chip, this.pixelToMmTransform, width, height);
+        tile.scale = snapNearPowerOfTwo(tile.scale);
     }
 
     public getLocalAABB(): AABB {
@@ -76,28 +70,31 @@ export class ChipNode implements ViewportBoundsItem {
         return this.transform.localAABBToWorld(this.getLocalAABB());
     }
 
-    public getEffectiveWorldAABB(): AABB | null {
-        const prepared = prepareMaskPolygons(this.getMaskPolygons());
-        if (prepared.length === 0) return this.getWorldAABB();
-        const localBounds = computeEffectiveMaskBounds(this.getLocalAABB(), prepared);
-        return localBounds ? this.transform.localAABBToWorld(localBounds) : null;
+    private maskSources: { mask: DrawablePolyline; version: number }[] = [];
+    private maskGeometry: { polygons: PreparedMaskPolygon[]; bounds: AABB | null } | null = null;
+
+    // Clip in chip coordinates once. Moving the chip or camera only changes the projection.
+    public getMaskGeometry() {
+        const sources = this.maskSources;
+        if (!this.maskGeometry || sources.length !== this.masks.length ||
+            this.masks.some((mask, i) => mask !== sources[i].mask || mask.geometryVersion !== sources[i].version)) {
+            this.maskSources = this.masks.map(mask => ({ mask, version: mask.geometryVersion }));
+            const polygons = prepareMaskPolygons(this.masks.map(mask => ({
+                points: mask.getPoints(),
+            })));
+            const chip = this.getLocalAABB();
+            this.maskGeometry = { polygons, bounds: polygons.length ? computeEffectiveMaskBounds(chip, polygons) : chip };
+        }
+        return this.maskGeometry;
     }
 
-    public getMaskPolygons(): MaskPolygon[] {
-        const result: MaskPolygon[] = [];
-        for (const mask of this.masks) {
-            if (mask.editor.pointCount() < 3) continue;
-            result.push({
-                points: mask.getPoints().map(pt => ({ x: pt.x, y: pt.y })),
-            });
-        }
-        return result;
+    public getEffectiveWorldAABB(): AABB | null {
+        const { bounds } = this.getMaskGeometry();
+        return bounds ? this.transform.localAABBToWorld(bounds) : null;
     }
 
     public hasHiddenMaskClip(): boolean {
-        const prepared = prepareMaskPolygons(this.getMaskPolygons());
-        if (prepared.length === 0) return false;
-        return computeEffectiveMaskBounds(this.getLocalAABB(), prepared) === null;
+        return this.getMaskGeometry().bounds === null;
     }
 
     public hitTestWorld(wx: number, wy: number, respectMasks: boolean = false): boolean {
@@ -106,7 +103,7 @@ export class ChipNode implements ViewportBoundsItem {
             && local.y >= 0 && local.y <= this.chipScale.heightMm;
         if (!insideChip) return false;
         if (!respectMasks) return true;
-        const prepared = prepareMaskPolygons(this.getMaskPolygons());
+        const prepared = this.getMaskGeometry().polygons;
         if (prepared.length === 0) return true;
         for (const poly of prepared) {
             if (pointInPolygon(local.x, local.y, poly.points)) {

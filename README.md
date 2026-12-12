@@ -1,15 +1,29 @@
-A die shot & annotation viewer. Webpage: <https://misdake.github.io/ChipAnnotationViewer/>
+# ChipAnnotationViewer
 
-This project is WIP, with minimal UI.
+[Open the viewer](https://misdake.github.io/ChipAnnotationViewer/) · [Explore Fiji](https://misdake.github.io/ChipAnnotationViewer/?chip=Fiji) · [Create an annotation](guide/contribute.md)
 
-Features:
-1. view die shot like a tiled-map
-2. view posted annotations stored in Github issues ([example viewer link](https://misdake.github.io/ChipAnnotationViewer/?chip=Fiji&annotation=453739448), corresponding [issue comment](https://github.com/misdake/ChipAnnotationData/issues/1#issuecomment-453739448))
-3. place polygons, polylines, labels
-4. calculate polygon area and polyline length
-5. export current annotations as json and share it by posting it as an issue comment (then select it in 2.)
+Explore tiled die photographs, measure features, and share annotated chip layouts.
 
-Current die shots:
+- Arrange multiple chips on one canvas. Rotate, mirror, scale, reorder, and mask individual instances.
+- Draw polygons, paths, rectangles, and labels. Use the grid and scale bar to check distances.
+- Save annotations to ChipAnnotationServer and share a link. Readers can comment on a chip or on an annotation.
+- Set the opening view and export area independently. Export JPEG or PNG with optional annotations, grid, and scale bar.
+
+## Development
+
+Use Node.js 24 and run `npm ci`. For local development, start a matching [ChipAnnotationServer](https://github.com/misdake/ChipAnnotationServer) and run `npm run dev`. The [example configuration](viewer_conf.dev.example.json) uses port 9000 for the viewer and 8082 for the API. To override it, create `viewer_conf.dev.json`.
+
+| Command | Purpose |
+| --- | --- |
+| `npm test` | Compile and run unit tests |
+| `npm run test:browser` | Build and test in Chrome with simulated services and touch input. Set `CHROME_PATH` if needed |
+| `npm run build` | Build the production site in `dist/`. Serve the entire directory, including the dynamically loaded scripts |
+
+See the [annotation JSON format](guide/annotation-json-format.md) for coordinates, masks, and storage conventions.
+
+## Selected die shots
+
+Use **Advanced chip browser** in the viewer to browse the full catalog.
 
 - ATI/AMD GPU:
     - (Pre-DX10) [R420](https://misdake.github.io/ChipAnnotationViewer/?chip=R420), [R430](https://misdake.github.io/ChipAnnotationViewer/?chip=R430), [R520](https://misdake.github.io/ChipAnnotationViewer/?chip=R520), [R580](https://misdake.github.io/ChipAnnotationViewer/?chip=R580), [RV350](https://misdake.github.io/ChipAnnotationViewer/?chip=RV350), [RV570](https://misdake.github.io/ChipAnnotationViewer/?chip=RV570)
@@ -21,7 +35,7 @@ Current die shots:
     - (Pre-Zen) [K6](https://misdake.github.io/ChipAnnotationViewer/?chip=K6), [Zacate](https://misdake.github.io/ChipAnnotationViewer/?chip=Zacate), [Llano](https://misdake.github.io/ChipAnnotationViewer/?chip=Llano), [Kaveri](https://misdake.github.io/ChipAnnotationViewer/?chip=Kaveri)
     - (Zen - Zen2) [Zeppelin](https://misdake.github.io/ChipAnnotationViewer/?chip=Zeppelin), [Raven_Ridge](https://misdake.github.io/ChipAnnotationViewer/?chip=Raven_Ridge), [Matisse_IOD](https://misdake.github.io/ChipAnnotationViewer/?chip=Matisse_IOD), [Rome_IOD](https://misdake.github.io/ChipAnnotationViewer/?chip=Rome_IOD), [Zen2_CCD](https://misdake.github.io/ChipAnnotationViewer/?chip=Zen2_CCD), [Zen2_Core](https://misdake.github.io/ChipAnnotationViewer/?chip=Zen2_Core), [Renoir](https://misdake.github.io/ChipAnnotationViewer/?chip=Renoir)
 - Intel CPU:
-    - [P54C](https://misdake.github.io/ChipAnnotationViewer/?chip=P54C), [Coppermine](https://misdake.github.io/ChipAnnotationViewer/?chip=Coppermine), [Conroe](https://misdake.github.io/ChipAnnotationViewer/?chip=Conroe), [SandyBridge_4+2](https://misdake.github.io/ChipAnnotationViewer/?chip=SandyBridge_4+2), [SandyBridge_Core](https://misdake.github.io/ChipAnnotationViewer/?chip=SandyBridge_Core), [SandyBridge_IGP](https://misdake.github.io/ChipAnnotationViewer/?chip=SandyBridge_IGP), [IvyBridge_2+2](https://misdake.github.io/ChipAnnotationViewer/?chip=IvyBridge_2+2), [Skylake_Core](https://misdake.github.io/ChipAnnotationViewer/?chip=Skylake_Core), [Skylake_LCC](https://misdake.github.io/ChipAnnotationViewer/?chip=Skylake_LCC), [Kabylake_2+2](https://misdake.github.io/ChipAnnotationViewer/?chip=Kabylake_2+2)
+    - [P54C](https://misdake.github.io/ChipAnnotationViewer/?chip=P54C), [Coppermine](https://misdake.github.io/ChipAnnotationViewer/?chip=Coppermine), [Conroe](https://misdake.github.io/ChipAnnotationViewer/?chip=Conroe), [SandyBridge_4+2](https://misdake.github.io/ChipAnnotationViewer/?chip=SandyBridge_4%2B2), [SandyBridge_Core](https://misdake.github.io/ChipAnnotationViewer/?chip=SandyBridge_Core), [SandyBridge_IGP](https://misdake.github.io/ChipAnnotationViewer/?chip=SandyBridge_IGP), [IvyBridge_2+2](https://misdake.github.io/ChipAnnotationViewer/?chip=IvyBridge_2%2B2), [Skylake_Core](https://misdake.github.io/ChipAnnotationViewer/?chip=Skylake_Core), [Skylake_LCC](https://misdake.github.io/ChipAnnotationViewer/?chip=Skylake_LCC), [Kabylake_2+2](https://misdake.github.io/ChipAnnotationViewer/?chip=Kabylake_2%2B2)
 - nVIDIA GPU:
     - (Pre-DX10) [NV40](https://misdake.github.io/ChipAnnotationViewer/?chip=NV40), [NV42](https://misdake.github.io/ChipAnnotationViewer/?chip=NV42), [NV43](https://misdake.github.io/ChipAnnotationViewer/?chip=NV43), [G70](https://misdake.github.io/ChipAnnotationViewer/?chip=G70), [G71](https://misdake.github.io/ChipAnnotationViewer/?chip=G71), [G72](https://misdake.github.io/ChipAnnotationViewer/?chip=G72), [G73](https://misdake.github.io/ChipAnnotationViewer/?chip=G73)
     - (Tesla) [G80](https://misdake.github.io/ChipAnnotationViewer/?chip=G80), [G84](https://misdake.github.io/ChipAnnotationViewer/?chip=G84), [G86](https://misdake.github.io/ChipAnnotationViewer/?chip=G86), [G92](https://misdake.github.io/ChipAnnotationViewer/?chip=G92), [G94](https://misdake.github.io/ChipAnnotationViewer/?chip=G94), [GT200](https://misdake.github.io/ChipAnnotationViewer/?chip=GT200), [GT218](https://misdake.github.io/ChipAnnotationViewer/?chip=GT218)
@@ -34,6 +48,7 @@ Current die shots:
     - (Microsoft) [Xbox_One](https://misdake.github.io/ChipAnnotationViewer/?chip=Xbox_One), [Xbox_Series_X](https://misdake.github.io/ChipAnnotationViewer/?chip=Xbox_Series_X)
     - (Sony) [RSX(PS3)](https://misdake.github.io/ChipAnnotationViewer/?chip=RSX), [PS4](https://misdake.github.io/ChipAnnotationViewer/?chip=PS4), [PS4Pro](https://misdake.github.io/ChipAnnotationViewer/?chip=PS4Pro)
 
-Extra links:
+## Related projects
+
 - Image storage: <https://github.com/misdake/ChipAnnotationData>, [Data2](https://github.com/misdake/ChipAnnotationData2), [Data3](https://github.com/misdake/ChipAnnotationData3)
 - Image processor: <https://github.com/misdake/ChipAnnotationTool>

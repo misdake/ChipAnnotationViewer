@@ -39,6 +39,19 @@ module.exports = env => {
             path: path.join(__dirname, 'dist'),
             filename: '[name].js'
         },
+        // Keep the stable renderer cacheable across editor releases.
+        optimization: {
+            splitChunks: {
+                cacheGroups: {
+                    pixi: {
+                        test: /[\\/]node_modules[\\/]pixi\.js[\\/]/,
+                        chunks: chunk => chunk.name === 'app',
+                        name: 'pixi',
+                        enforce: true,
+                    },
+                },
+            },
+        },
         plugins: [
             new webpack.DefinePlugin({
                 __API_SERVER__: JSON.stringify(conf.API_SERVER),

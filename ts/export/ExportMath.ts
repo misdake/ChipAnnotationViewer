@@ -1,9 +1,13 @@
 import { AnnotationCameraRect } from '../data/Annotation';
 import { computeTextStrokeWidth } from '../render/RenderMetrics';
-import { ChipNode } from '../scene/ChipNode';
 
 export const MM_PER_INCH = 25.4;
 export const MAX_EXPORT_DIMENSION = 65535;
+export function validateExportDimensions(width: number, height: number): void {
+    for (const size of [width, height]) {
+        if (!Number.isInteger(size) || size <= 0 || size > MAX_EXPORT_DIMENSION) throw new RangeError('Invalid export dimensions');
+    }
+}
 export const EXPORT_HIGH_MP_WARNING = 200;
 export const EXPORT_VIEW_FIT_PADDING_MM = 0.5;
 
@@ -246,11 +250,11 @@ export function computeDefaultExportPxPerMm(
                         }
                     }
                 }
-                chosen = snapped > 0 ? snapped : Math.max(1, maxDefaultLongSidePx / longSideMm);
+                chosen = snapped > 0 ? snapped : maxDefaultLongSidePx / longSideMm;
             }
         }
     }
-    return Math.round(chosen * 1000) / 1000;
+    return chosen < 1 ? chosen : Math.round(chosen * 1000) / 1000;
 }
 
 export function computeExportUiScale(width: number, height: number): number {
@@ -265,8 +269,8 @@ export function computeExportTextStrokeWidth(fontSizePx: number): number {
 
 export const MAX_EXPORT_TILE_WIDTH = 8192;
 export const MAX_EXPORT_STRIP_HEIGHT = 2048;
-export const MIN_EXPORT_STRIP_HEIGHT = 256;
-export const TARGET_EXPORT_STRIP_PIXELS = 16 * 1024 * 1024; // 16M px = 64 MiB RGBA
+export const MIN_EXPORT_STRIP_HEIGHT = 64;
+export const TARGET_EXPORT_STRIP_PIXELS = 4 * 1024 * 1024; // 16 MiB RGBA
 
 export interface ExportStripGeometry {
     readonly maxTileWidth: number;
@@ -274,17 +278,13 @@ export interface ExportStripGeometry {
 }
 
 export function chooseExportStripGeometry(width: number, height: number): ExportStripGeometry {
-    const safeW = Math.max(1, Math.floor(width));
-    const safeH = Math.max(1, Math.floor(height));
-    const rawStripH = Math.floor(TARGET_EXPORT_STRIP_PIXELS / safeW);
-    const alignedStripH = Math.floor(rawStripH / 16) * 16;
-    const stripHeight = Math.max(
-        MIN_EXPORT_STRIP_HEIGHT,
-        Math.min(MAX_EXPORT_STRIP_HEIGHT, alignedStripH),
-    );
-    const rawTileW = Math.floor(TARGET_EXPORT_STRIP_PIXELS / Math.max(1, Math.min(safeH, stripHeight)) / 16) * 16;
-    const maxTileWidth = Math.min(MAX_EXPORT_TILE_WIDTH, Math.max(1024, rawTileW));
-    return { maxTileWidth, stripHeight };
+    // Power-of-two strips align with native tiles and the JPEG encoder's MCU rows.
+    // Limit the whole strip, including when it needs several canvas readbacks.
+    let stripHeight = MAX_EXPORT_STRIP_HEIGHT;
+    while (stripHeight > MIN_EXPORT_STRIP_HEIGHT && width * Math.min(height, stripHeight) > TARGET_EXPORT_STRIP_PIXELS) {
+        stripHeight /= 2;
+    }
+    return { maxTileWidth: MAX_EXPORT_TILE_WIDTH, stripHeight };
 }
 
 export function planExportStrips(
@@ -314,8 +314,4 @@ export function planExportStrips(
         index++;
     }
     return strips;
-}
-
-export function isSingleChipNodes(nodes: readonly ChipNode[]): boolean {
-    return nodes.length === 1;
 }

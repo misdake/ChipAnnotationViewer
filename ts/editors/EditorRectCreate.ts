@@ -1,6 +1,6 @@
 import { Editor, Usage, UsageType } from "./Editor";
 import { MouseIn, MouseListener } from "../MouseListener";
-import { EditorName } from "./Editors";
+import { EditorName } from "./EditorName";
 import { Canvas } from "../Canvas";
 import { Env } from "../Env";
 import { Renderer } from "../Renderer";
@@ -115,9 +115,7 @@ export class EditorRectCreate extends Editor {
                 updateRectPreview(event);
                 selectedRef.selected = undefined;
                 annotationHistory.recordCreated(env.canvas, [polyline], polyline.isMask ? "mask.create.rect" : "polyline.create.rect");
-                setTimeout(() => {
-                    Selection.select(SelectType.POLYLINE, polyline);
-                });
+                Selection.select(SelectType.POLYLINE, polyline);
                 return true;
             }
         };
@@ -129,6 +127,13 @@ export class EditorRectCreate extends Editor {
             Selection.deselect(SelectType.POLYLINE_CREATE);
             env.canvas.requestRender();
         });
+    }
+
+    public interruptDrag(env: Env): void {
+        const editor = this.selected?.editor;
+        while (editor?.pointCount()) editor.removePoint(-1);
+        this.enter(env);
+        this.canvas.requestRender();
     }
 
     exit(env: Env): void {

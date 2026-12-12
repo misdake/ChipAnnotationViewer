@@ -1,6 +1,6 @@
 import { Editor, Usage } from "./Editor";
 import { MouseIn, MouseListener } from "../MouseListener";
-import { EditorName } from "./Editors";
+import { EditorName } from "./EditorName";
 import { Canvas } from "../Canvas";
 import { DrawablePolyline, Point } from "../editable/DrawablePolyline";
 import { Selection, SelectType } from "../scene/Selection";
@@ -414,11 +414,29 @@ export class EditorSelect extends Editor {
         };
     }
 
+    public interruptDrag(env: Env): void {
+        if (annotationHistory.isActive(this.moveTransaction)) annotationHistory.commit(env.canvas, this.moveTransaction);
+        this.clearDrag();
+    }
+
+    private clearDrag(): void {
+        this.dragging = this.isDraggingSelected = this.isBoxSelecting = false;
+        this.isRightClickDragging = this.selectedDragMoved = false;
+        this.selectedEditable = null;
+        this.moveTransaction = null;
+        this.previewSelection = [];
+    }
+
+    public resetRuntimeState(): void {
+        super.resetRuntimeState();
+        this.clearDrag();
+    }
+
     exit(env: Env): void {
         annotationHistory.commitActive(env.canvas);
     }
 
-    private resetPickCycle() {
+    public resetPickCycle() {
         this.pickCycle = null;
     }
 

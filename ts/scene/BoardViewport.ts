@@ -183,7 +183,7 @@ export class BoardViewport {
         }
         if (this.panBounds) {
             const fitScale = this.getFitScale();
-            const targetFit = panFit > 0 ? Math.min(fitScale, panFit) : fitScale;
+            const targetFit = Math.min(this.scaleMax, fitScale, panFit > 0 ? panFit : Infinity);
             let min = Math.min(targetFit, Math.max(this.scaleMin, targetFit * 0.5));
             if (this.extraBounds && panFit > 0) {
                 min = Math.min(min, panFit * 0.5);

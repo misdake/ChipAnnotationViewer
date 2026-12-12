@@ -1,3 +1,4 @@
+import { ExportEncoderSession } from './ExportEncoderSession';
 import { AnnotationCameraRect } from '../data/Annotation';
 import { DrawablePolyline } from '../editable/DrawablePolyline';
 import { DrawableText } from '../editable/DrawableText';
@@ -5,16 +6,17 @@ import { CanvasViewSettings, computeGridSpec, computeScaleBar, GridLayer, GridSe
 import { quarterTurnToRadians, splitTextLines } from '../render/RenderMetrics';
 import { ChipNode } from '../scene/ChipNode';
 import { QuarterTurn } from '../scene/ChipTransform';
-import { computeEffectiveMaskBounds, prepareMaskPolygons, rectIntersectsAnyPolygon } from '../scene/MaskGeometry';
-import { AffineProjection2D, computeTileLevel, Projection2D, snapNearPowerOfTwo } from '../scene/Projection2D';
+import { computeVisibleTileRange, PreparedMaskPolygon, rectIntersectsAnyPolygon } from '../scene/MaskGeometry';
+import { AffineProjection2D, computeTileLevel, Projection2D } from '../scene/Projection2D';
 import { createScaleHelper } from '../scene/ScaleHelper';
-import { computeChipScreenRect, computeTileScreenRect, computeTileVertices } from '../tile/TileGeometry';
+import { computeChipScreenRect, computeTileScreenRect, computeTileVertices, isTileRectVisible } from '../tile/TileGeometry';
 import { getDefaultTileCache } from '../tile/TileCache';
 import { AABB } from '../util/AABB';
 import { alphaOf } from '../util/Color';
 import { detectTileCacheBudget } from '../util/TileCacheBudget';
 import { ExportTilePool, ExportTileResource, ExportTileSchedule } from './ExportTileCache';
 import {
+    validateExportDimensions,
     chooseExportStripGeometry,
     computeExportDimensions,
     computeExportTextStrokeWidth,
@@ -161,6 +163,10 @@ async function fetchExportTileBitmap(src: string, signal?: AbortSignal): Promise
                 throw new DOMException('Export aborted', 'AbortError');
             }
             const bitmap = await createImageBitmap(blob);
+            if (signal?.aborted) {
+                bitmap.close();
+                throw new DOMException('Export aborted', 'AbortError');
+            }
             return {
                 image: bitmap,
                 width: bitmap.width,
@@ -414,13 +420,11 @@ function renderGridTile(
 
 function renderScaleBarOverlay(
     ctx: CanvasRenderingContext2D,
-    totalW: number,
     totalH: number,
     tileX: number,
     tileY: number,
     tileW: number,
     tileH: number,
-    pxPerMm: number,
     uiScale: number,
     label: string,
     barWidthPx: number,
@@ -510,9 +514,7 @@ function drawPolygonPath(ctx: CanvasRenderingContext2D, points: readonly { x: nu
 
 export async function runTiledExport(options: TiledExportOptions): Promise<TiledExportResult> {
     const dims = computeExportDimensions(options.rect, options.pxPerMm);
-    if (dims.width <= 0 || dims.height <= 0) {
-        throw new Error('Invalid export dimensions');
-    }
+    validateExportDimensions(dims.width, dims.height);
 
     const totalW = dims.width;
     const totalH = dims.height;
@@ -541,11 +543,12 @@ export async function runTiledExport(options: TiledExportOptions): Promise<Tiled
         clipRect: ReturnType<typeof computeChipScreenRect>;
         zoom: number;
         baseFolder: string;
-        preparedMasks: ReturnType<typeof prepareMaskPolygons>;
+        preparedMasks: PreparedMaskPolygon[];
         hasMasks: boolean;
         visibleJobs: VisibleTileJob[];
     }
 
+    const masks = new Map(options.nodes.map(node => [node, node.getMaskGeometry()] as const));
     const computeNodeTilePlan = (
         node: ChipNode,
         worldProj: Projection2D,
@@ -555,23 +558,10 @@ export async function runTiledExport(options: TiledExportOptions): Promise<Tiled
         yVertices: number[],
     ): NodeTilePlan | null => {
         const chipProjLocal = new AffineProjection2D();
-        chipProjLocal.composeFrom(worldProj, node.transform, viewW, viewH);
         const tileProjLocal = new AffineProjection2D();
-        tileProjLocal.set(
-            snapNearPowerOfTwo(chipProjLocal.scale * node.chipScale.mmPerPixel),
-            chipProjLocal.tx,
-            chipProjLocal.ty,
-            viewW,
-            viewH,
-            chipProjLocal.rotation,
-            chipProjLocal.flipX,
-        );
-
-        const preparedMasks = prepareMaskPolygons(node.getMaskPolygons());
+        node.composeProjections(worldProj, viewW, viewH, chipProjLocal, tileProjLocal);
+        const { polygons: preparedMasks, bounds: effectiveLocalBounds } = masks.get(node);
         const hasMasks = preparedMasks.length > 0;
-        const effectiveLocalBounds = hasMasks
-            ? computeEffectiveMaskBounds(node.getLocalAABB(), preparedMasks)
-            : node.getLocalAABB();
         if (!effectiveLocalBounds) return null;
 
         const effectiveWorldAABB = node.transform.localAABBToWorld(effectiveLocalBounds);
@@ -591,8 +581,13 @@ export async function runTiledExport(options: TiledExportOptions): Promise<Tiled
 
         const visibleJobs: VisibleTileJob[] = [];
         const tileMmSize = targetSize * node.chipScale.mmPerPixel;
-        for (let i = 0; i < levelData.xMax; i++) {
-            for (let j = 0; j < levelData.yMax; j++) {
+        // Inverse D4 projections keep the viewport axis-aligned. Include a pixel of rounding slack.
+        const a = tileProjLocal.toLocal(-1, -1);
+        const b = tileProjLocal.toLocal(viewW + 1, viewH + 1);
+        const range = computeVisibleTileRange(new AABB(a.x, a.y, b.x, b.y), targetSize, levelData.xMax, levelData.yMax);
+        if (!range) return null;
+        for (let i = range.iMin; i <= range.iMax; i++) {
+            for (let j = range.jMin; j <= range.jMax; j++) {
                 if (hasMasks) {
                     const tileRect = new AABB(
                         i * tileMmSize,
@@ -603,16 +598,7 @@ export async function runTiledExport(options: TiledExportOptions): Promise<Tiled
                     if (!rectIntersectsAnyPolygon(tileRect, preparedMasks)) continue;
                 }
                 const dest = computeTileScreenRect(xVertices, yVertices, i, j, tileProjLocal.rotation);
-                if (
-                    dest.width <= 0
-                    || dest.height <= 0
-                    || dest.left > viewW
-                    || dest.top > viewH
-                    || dest.left + dest.width < 0
-                    || dest.top + dest.height < 0
-                ) {
-                    continue;
-                }
+                if (!isTileRectVisible(dest, viewW, viewH, 0)) continue;
                 visibleJobs.push({
                     i,
                     j,
@@ -667,6 +653,31 @@ export async function runTiledExport(options: TiledExportOptions): Promise<Tiled
         });
     };
 
+    const mainTileCache = getDefaultTileCache();
+    const exportBudgetBytes = Math.min(32 * 1024 * 1024, detectTileCacheBudget().maxBytes);
+    const tilePool = new ExportTilePool<ExportCanvasTile>({
+        schedule,
+        maxBytes: exportBudgetBytes,
+        getBorrowed: (src: string) => {
+            const entry = mainTileCache.getCached(src);
+            if (!entry || !entry.loaded || !entry.img) return null;
+            return {
+                image: entry.img,
+                width: entry.img.naturalWidth || entry.img.width,
+                height: entry.img.naturalHeight || entry.img.height,
+            };
+        },
+        fetchTile: fetchExportTileBitmap,
+    });
+    const gridSettings = options.viewSettings.grid;
+    const gridScale = 1;
+    const gridSpec = options.includeGrid ? computeGridSpec(pxPerMm, gridScale, gridSettings) : null;
+    const hasScaleBar = options.includeScaleBar
+        && options.nodes.length > 0
+        && createScaleHelper(options.nodes).hasPhysicalScale();
+    const scaleBarMetrics = hasScaleBar ? computeScaleBar(pxPerMm, uiScale, 128) : null;
+
+    const tileCanvas = document.createElement('canvas');
     // Prompt user for save location while user activation is fresh when supported.
     let fileWritable: FileSystemWritableLike | null = null;
     const pickerWin = window as SaveFilePickerWindow;
@@ -698,104 +709,15 @@ export async function runTiledExport(options: TiledExportOptions): Promise<Tiled
         throw new DOMException('Export aborted', 'AbortError');
     }
 
-    const worker = new Worker(new URL('./ExportEncoderWorker.ts', import.meta.url));
-    const mainTileCache = getDefaultTileCache();
-    const exportBudgetBytes = Math.min(128 * 1024 * 1024, detectTileCacheBudget().maxBytes);
-    const tilePool = new ExportTilePool<ExportCanvasTile>({
-        schedule,
-        maxBytes: exportBudgetBytes,
-        getBorrowed: (src: string) => {
-            const entry = mainTileCache.getCached(src);
-            if (!entry || !entry.loaded || !entry.img) return null;
-            return {
-                image: entry.img,
-                width: entry.img.naturalWidth || entry.img.width,
-                height: entry.img.naturalHeight || entry.img.height,
-            };
-        },
-        fetchTile: fetchExportTileBitmap,
-    });
-    const chunks: Uint8Array[] = [];
-    let bytesWritten = 0;
-    let writeChain: Promise<void> = Promise.resolve();
-    let workerError: Error | null = null;
-
-    let readyResolve: (() => void) | null = null;
-    let ackResolve: (() => void) | null = null;
-    let doneResolve: (() => void) | null = null;
-    let failReject: ((err: Error) => void) | null = null;
-
-    const waitUntil = (assign: (res: () => void) => void): Promise<void> =>
-        new Promise((resolve, reject) => {
-            if (workerError) {
-                reject(workerError);
-                return;
-            }
-            assign(resolve);
-            failReject = reject;
-        });
-
-    worker.onmessage = (ev: MessageEvent<{ type: string; buffer?: ArrayBuffer; message?: string }>) => {
-        const msg = ev.data;
-        if (!msg) return;
-        if (msg.type === 'chunk' && msg.buffer) {
-            const arr = new Uint8Array(msg.buffer);
-            bytesWritten += arr.byteLength;
-            if (fileWritable) {
-                writeChain = writeChain.then(() => fileWritable.write(arr));
-            } else {
-                chunks.push(arr);
-            }
-            return;
-        }
-        if (msg.type === 'ready') {
-            readyResolve?.();
-            readyResolve = null;
-            return;
-        }
-        if (msg.type === 'ack') {
-            ackResolve?.();
-            ackResolve = null;
-            return;
-        }
-        if (msg.type === 'done') {
-            doneResolve?.();
-            doneResolve = null;
-            return;
-        }
-        if (msg.type === 'error') {
-            workerError = new Error(msg.message || 'Image encoder failed');
-            failReject?.(workerError);
-            failReject = null;
-        }
-    };
-
-    worker.onerror = (ev: ErrorEvent) => {
-        workerError = new Error(ev.message || 'Export worker crashed');
-        failReject?.(workerError);
-        failReject = null;
-    };
-
-    const gridSettings = options.viewSettings.grid;
-    const gridScale = 1;
-    const gridSpec = options.includeGrid ? computeGridSpec(pxPerMm, gridScale, gridSettings) : null;
-    const hasScaleBar = options.includeScaleBar
-        && options.nodes.length > 0
-        && createScaleHelper(options.nodes).hasPhysicalScale();
-    const scaleBarMetrics = hasScaleBar ? computeScaleBar(pxPerMm, uiScale, 128) : null;
-
-    const tileCanvas = document.createElement('canvas');
-    const tileCtx = tileCanvas.getContext('2d', { willReadFrequently: true });
-    if (!tileCtx) {
-        worker.terminate();
-        throw new Error('Failed to create offscreen 2D canvas context');
-    }
-
+    let encoder: ExportEncoderSession | null = null;
     try {
-        const readyPromise = waitUntil(res => {
-            readyResolve = res;
-        });
-        worker.postMessage({
+        const tileCtx = tileCanvas.getContext('2d', { willReadFrequently: true });
+        if (!tileCtx) throw new Error('Failed to create offscreen 2D canvas context');
+        encoder = new ExportEncoderSession(
+            new Worker(new URL('./ExportEncoderWorker.ts', import.meta.url)),
+            signal, fileWritable ? chunk => fileWritable.write(chunk) : undefined,
+        );
+        await encoder.send({
             type: 'init',
             format: options.format,
             width: totalW,
@@ -803,8 +725,7 @@ export async function runTiledExport(options: TiledExportOptions): Promise<Tiled
             quality: options.quality,
             pxPerMm,
             transparent: options.format === 'png' && options.transparent,
-        });
-        await readyPromise;
+        }, 'ready');
 
         const tileWorldProj = new AffineProjection2D();
         const xVertices: number[] = [];
@@ -862,49 +783,6 @@ export async function runTiledExport(options: TiledExportOptions): Promise<Tiled
                     if (!plan) continue;
                     const { chipProj, tileProj, clipRect, zoom, baseFolder, preparedMasks, hasMasks, visibleJobs } = plan;
 
-                    const resolvedImages = new Map<string, LoadedTileResult>();
-                    const uniqueSrcs = Array.from(new Set(visibleJobs.map(job => job.src)));
-                    await runWithConcurrency(uniqueSrcs, 6, async src => {
-                        const wasCompleted = completedTileUrls.has(src);
-                        const acquired = await tilePool.acquire(src, sIdx, signal);
-                        if (acquired) {
-                            resolvedImages.set(src, { tile: acquired.resource });
-                        }
-                        if (!wasCompleted) {
-                            completedTileUrls.add(src);
-                            if (completedTileUrls.size > totalTiles) {
-                                totalTiles = completedTileUrls.size;
-                            }
-                            notify('downloading', sIdx, `Downloading tiles (${completedTileUrls.size} / ${totalTiles})`);
-                        }
-                    }, signal);
-
-                    // Fallback lookup for any failed tile
-                    const fallbackJobs = visibleJobs.filter(job => !resolvedImages.has(job.src));
-                    if (fallbackJobs.length > 0) {
-                        await runWithConcurrency(fallbackJobs, 4, async job => {
-                            for (let k = 1; zoom + k <= node.chip.maxLevel; k++) {
-                                const fallbackZoom = zoom + k;
-                                const scale = Math.pow(2, k);
-                                const parentX = Math.floor(job.i / scale);
-                                const parentY = Math.floor(job.j / scale);
-                                const fbSrc = `${baseFolder}/${fallbackZoom}/${parentX}_${parentY}.jpg`;
-                                const acquired = await tilePool.acquire(fbSrc, sIdx, signal);
-                                if (acquired) {
-                                    const srcPixelSize = node.chip.tileSize / scale;
-                                    resolvedImages.set(job.src, {
-                                        tile: acquired.resource,
-                                        cropX: (job.i - parentX * scale) * srcPixelSize,
-                                        cropY: (job.j - parentY * scale) * srcPixelSize,
-                                        cropW: srcPixelSize,
-                                        cropH: srcPixelSize,
-                                    });
-                                    break;
-                                }
-                            }
-                        }, signal);
-                    }
-
                     tileCtx.save();
                     tileCtx.beginPath();
                     tileCtx.rect(clipRect.left, clipRect.top, clipRect.width, clipRect.height);
@@ -918,30 +796,79 @@ export async function runTiledExport(options: TiledExportOptions): Promise<Tiled
                         tileCtx.clip('nonzero');
                     }
 
-                    for (const job of visibleJobs) {
-                        const resolved = resolvedImages.get(job.src);
-                        if (!resolved) continue;
-                        const tileRes = resolved.tile;
-                        const sx = resolved.cropX ?? 0;
-                        const sy = resolved.cropY ?? 0;
-                        const sw = resolved.cropW ?? tileRes.width;
-                        const sh = resolved.cropH ?? tileRes.height;
-                        drawOrientedImage(
-                            tileCtx,
-                            tileRes.image,
-                            sx,
-                            sy,
-                            sw,
-                            sh,
-                            job.destLeft,
-                            job.destTop,
-                            job.destWidth,
-                            job.destHeight,
-                            tileProj.rotation,
-                            tileProj.flipX,
-                        );
-                    }
+                    const batchSize = Math.max(1, Math.floor(exportBudgetBytes / (4 * node.chip.tileSize ** 2)));
+                    for (let offset = 0; offset < visibleJobs.length; offset += batchSize) {
+                        const batch = visibleJobs.slice(offset, offset + batchSize);
+                        const resolvedImages = new Map<string, LoadedTileResult>();
+                        const uniqueSrcs = Array.from(new Set(batch.map(job => job.src)));
+                        await runWithConcurrency(uniqueSrcs, 6, async src => {
+                            const wasCompleted = completedTileUrls.has(src);
+                            const acquired = await tilePool.acquire(src, sIdx, signal);
+                            if (acquired) {
+                                resolvedImages.set(src, { tile: acquired.resource });
+                            }
+                            if (!wasCompleted) {
+                                completedTileUrls.add(src);
+                                if (completedTileUrls.size > totalTiles) {
+                                    totalTiles = completedTileUrls.size;
+                                }
+                                notify('downloading', sIdx, `Downloading tiles (${completedTileUrls.size} / ${totalTiles})`);
+                            }
+                        }, signal);
 
+                        // Fallback lookup for any failed tile
+                        const fallbackJobs = batch.filter(job => !resolvedImages.has(job.src));
+                        if (fallbackJobs.length > 0) {
+                            await runWithConcurrency(fallbackJobs, 4, async job => {
+                                for (let k = 1; zoom + k <= node.chip.maxLevel; k++) {
+                                    const fallbackZoom = zoom + k;
+                                    const scale = Math.pow(2, k);
+                                    const parentX = Math.floor(job.i / scale);
+                                    const parentY = Math.floor(job.j / scale);
+                                    const fbSrc = `${baseFolder}/${fallbackZoom}/${parentX}_${parentY}.jpg`;
+                                    const acquired = await tilePool.acquire(fbSrc, sIdx, signal);
+                                    if (acquired) {
+                                        const srcPixelSize = node.chip.tileSize / scale;
+                                        resolvedImages.set(job.src, {
+                                            tile: acquired.resource,
+                                            cropX: (job.i - parentX * scale) * srcPixelSize,
+                                            cropY: (job.j - parentY * scale) * srcPixelSize,
+                                            cropW: srcPixelSize,
+                                            cropH: srcPixelSize,
+                                        });
+                                        break;
+                                    }
+                                }
+                            }, signal);
+                        }
+
+                        for (const job of batch) {
+                            const resolved = resolvedImages.get(job.src);
+                            if (!resolved) continue;
+                            const tileRes = resolved.tile;
+                            const sx = resolved.cropX ?? 0;
+                            const sy = resolved.cropY ?? 0;
+                            const sw = Math.min(resolved.cropW ?? tileRes.width, tileRes.width - sx);
+                            const sh = Math.min(resolved.cropH ?? tileRes.height, tileRes.height - sy);
+                            if (sw <= 0 || sh <= 0) continue;
+                            drawOrientedImage(
+                                tileCtx,
+                                tileRes.image,
+                                sx,
+                                sy,
+                                sw,
+                                sh,
+                                job.destLeft,
+                                job.destTop,
+                                job.destWidth,
+                                job.destHeight,
+                                tileProj.rotation,
+                                tileProj.flipX,
+                            );
+                        }
+
+                        tilePool.releaseBatch(sIdx);
+                    }
                     tileCtx.restore();
                 }
 
@@ -1069,13 +996,11 @@ export async function runTiledExport(options: TiledExportOptions): Promise<Tiled
                 if (scaleBarMetrics) {
                     renderScaleBarOverlay(
                         tileCtx,
-                        totalW,
                         totalH,
                         tile.x,
                         strip.y,
                         tileW,
                         tileH,
-                        pxPerMm,
                         uiScale,
                         scaleBarMetrics.label,
                         scaleBarMetrics.widthCssPx * uiScale,
@@ -1108,54 +1033,36 @@ export async function runTiledExport(options: TiledExportOptions): Promise<Tiled
 
             // Send completed strip to encoder worker (await ack for backpressure).
             const transferBuffer = singleTileTransfer || stripBuffer.buffer;
-            const ackPromise = waitUntil(res => {
-                ackResolve = res;
-            });
-            worker.postMessage(
-                { type: 'strip', rgba: transferBuffer, rows: strip.height },
-                [transferBuffer],
-            );
-            await ackPromise;
-            await writeChain;
+            await encoder.send({ type: 'strip', rgba: transferBuffer, rows: strip.height }, 'ack', [transferBuffer]);
             notify('encoding', sIdx + 1, `Encoded strip ${sIdx + 1} / ${strips.length}`);
         }
 
         notify('saving', strips.length, 'Finalizing image file...');
-        const donePromise = waitUntil(res => {
-            doneResolve = res;
-        });
-        worker.postMessage({ type: 'finish' });
-        await donePromise;
-        await writeChain;
+        await encoder.send({ type: 'finish' }, 'done');
+        if (signal?.aborted) throw new DOMException('Export aborted', 'AbortError');
 
         if (fileWritable) {
             await fileWritable.close();
         } else {
             const mime = options.format === 'png' ? 'image/png' : 'image/jpeg';
-            const blobParts = chunks.map(chunk => {
-                const ab = new ArrayBuffer(chunk.byteLength);
-                new Uint8Array(ab).set(chunk);
-                return ab;
-            });
-            triggerBlobDownload(new Blob(blobParts, { type: mime }), options.fileName);
+            triggerBlobDownload(encoder.blob(mime), options.fileName);
         }
 
         return {
             cancelled: false,
             width: totalW,
             height: totalH,
-            bytesWritten,
+            bytesWritten: encoder.bytesWritten,
             usedFileStream: !!fileWritable,
         };
     } catch (err) {
-        worker.postMessage({ type: 'cancel' });
         if (fileWritable?.abort) {
             await fileWritable.abort(err).catch(() => {});
         }
         throw err;
     } finally {
         tilePool.dispose();
-        worker.terminate();
+        encoder?.dispose();
         tileCanvas.width = 0;
         tileCanvas.height = 0;
     }

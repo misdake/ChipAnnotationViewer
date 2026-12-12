@@ -22,11 +22,7 @@ interface WorkerFinishMessage {
     type: 'finish';
 }
 
-interface WorkerCancelMessage {
-    type: 'cancel';
-}
-
-type WorkerInMessage = WorkerInitMessage | WorkerStripMessage | WorkerFinishMessage | WorkerCancelMessage;
+type WorkerInMessage = WorkerInitMessage | WorkerStripMessage | WorkerFinishMessage;
 
 const workerSelf = self as unknown as {
     onmessage: ((ev: MessageEvent<WorkerInMessage>) => void) | null;
@@ -34,10 +30,9 @@ const workerSelf = self as unknown as {
 };
 
 let encoder: StreamingPngEncoder | StreamingJpegEncoder | null = null;
-let cancelled = false;
 
 function emitChunk(chunk: Uint8Array): void {
-    if (cancelled || chunk.length === 0) return;
+    if (chunk.length === 0) return;
     const copy = chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength
         ? chunk
         : chunk.slice();
@@ -49,14 +44,7 @@ workerSelf.onmessage = (ev: MessageEvent<WorkerInMessage>) => {
     if (!msg) return;
 
     try {
-        if (msg.type === 'cancel') {
-            cancelled = true;
-            encoder = null;
-            return;
-        }
-
         if (msg.type === 'init') {
-            cancelled = false;
             if (msg.format === 'png') {
                 encoder = new StreamingPngEncoder({
                     width: msg.width,
@@ -80,14 +68,14 @@ workerSelf.onmessage = (ev: MessageEvent<WorkerInMessage>) => {
         }
 
         if (msg.type === 'strip') {
-            if (cancelled || !encoder) return;
+            if (!encoder) return;
             encoder.pushStrip(new Uint8Array(msg.rgba), msg.rows);
             workerSelf.postMessage({ type: 'ack' });
             return;
         }
 
         if (msg.type === 'finish') {
-            if (cancelled || !encoder) return;
+            if (!encoder) return;
             encoder.finish();
             encoder = null;
             workerSelf.postMessage({ type: 'done' });

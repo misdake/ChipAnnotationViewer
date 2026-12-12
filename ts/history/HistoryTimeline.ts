@@ -14,6 +14,7 @@ export class HistoryTimeline<T> {
     public constructor(
         private readonly limit: number,
         private readonly mergeWindowMs: number,
+        private readonly equal?: (a: T, b: T) => boolean,
     ) {
         if (limit < 1) throw new Error("History limit must be positive");
     }
@@ -38,6 +39,7 @@ export class HistoryTimeline<T> {
             previous.after = entry.after;
             previous.kind = entry.kind;
             previous.timestamp = entry.timestamp;
+            if (this.equal?.(previous.before, previous.after)) this.undoEntries.pop();
         } else {
             this.undoEntries.push(entry);
             if (this.undoEntries.length > this.limit) this.undoEntries.shift();

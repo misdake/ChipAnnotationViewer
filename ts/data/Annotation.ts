@@ -47,7 +47,7 @@ export class Annotation {
     createTime: number;
     updateTime: number;
 
-    //listchip may include the full content inline; selection then needs no extra request
+    // Only the detail endpoint includes the document.
     version?: number;
     content?: AnnotationContentPayload;
 }

@@ -2,10 +2,10 @@ import { Drawable } from "./Drawable";
 import { Canvas } from "../Canvas";
 import { Renderer, RenderOptions } from "../Renderer";
 import { Projection2D } from "../scene/Projection2D";
-import { alphaOf, Rgba, rgbaToCss, rgbOf, withAlpha, withRgb } from "../util/Color";
+import { alphaOf, Rgba, rgbaToCss, withAlpha, withRgb } from "../util/Color";
 import { coercePhysicalSize } from "../util/PhysicalUnit";
 import { AABB } from "../util/AABB";
-import { html, TemplateResult } from "lit-html";
+import { deviceScale } from "../render/RenderMetrics";
 import { Primitive, PrimitivePack } from "./Primitive";
 import { EditableColor, EditableDeleteClone, EditableMove, EditablePick } from "./Editable";
 import { Selection, SelectType } from "../scene/Selection";
@@ -76,8 +76,6 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
     private canvasDpr: number = 0;
     private canvasWidth: number = 0;
     private canvasHeight: number = 0;
-    private screenWidth: number = 0;
-    private screenHeight: number = 0;
     private screenFontSize: number = 0;
 
     get text(): string {
@@ -152,10 +150,6 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this._text = this._text.replace(DrawableText.CHIP_LINK_REGEX, "");
         this._text = this._text.replace(DrawableText.ANNOTATION_LINK_REGEX, "");
         if (chipLink || annotationLink) this._text = this._text.replace(/\s+$/, "");
-
-        if (chipLink || annotationLink) {
-            console.log(this._link);
-        }
 
         this.invalidate();
     }
@@ -256,7 +250,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
                 const maxY = Math.max(p1.y, p2.y);
                 renderer.drawRect(
                     minX, maxY, maxX, maxY,
-                    false, true, Renderer.cssPx(2)
+                    false, true, 2 * deviceScale()
                 );
             }
         }
@@ -276,7 +270,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
     }
 
     private validate(projection: Projection2D, renderer: Renderer) {
-        const dpr = Renderer.dpr();
+        const dpr = deviceScale();
         if (!this.sizeValid || this.canvasScale !== projection.getScale() || this.canvasDpr !== dpr) {
             if (!renderer) return;
             this.sizeValid = true;
@@ -287,8 +281,6 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
             this.canvasDpr = dpr;
             this.canvasWidth = width * ratio / 2;
             this.canvasHeight = totalHeight * ratio / 2;
-            this.screenWidth = width;
-            this.screenHeight = totalHeight;
             this.screenFontSize = fontSize;
 
             this.calcCanvasAABB();
@@ -313,7 +305,4 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         return this._canvasAABB;
     }
 
-    public renderUi(canvas: Canvas): TemplateResult {
-        return html`<textedit-element .texts=${[this]} .canvas=${canvas}></textedit-element>`;
-    }
 }

@@ -63,6 +63,9 @@ export class TitleElement extends LitElement {
 
     connectedCallback(): void {
         super.connectedCallback();
+        window.addEventListener('message', this.onLoginMessage);
+        window.addEventListener('storage', this.onLoginStorage);
+        window.addEventListener('chipannotation-open-share', this.onOpenShareEvent);
         document.addEventListener('pointerdown', this.closeUserMenuOnOutsideClick);
     }
 
@@ -70,6 +73,8 @@ export class TitleElement extends LitElement {
         document.removeEventListener('pointerdown', this.closeUserMenuOnOutsideClick);
         window.removeEventListener('chipannotation-open-share', this.onOpenShareEvent);
         this.hideControlsHint();
+        window.removeEventListener('message', this.onLoginMessage);
+        window.removeEventListener('storage', this.onLoginStorage);
         super.disconnectedCallback();
     }
     private toast(message: string, kind: ToastKind = "success") {
@@ -78,7 +83,6 @@ export class TitleElement extends LitElement {
 
     private getLogin() {
         ClientApi.getCurrentLogin().then(({userName, userId}) => {
-            console.log('login:', userName, userId);
             this.userName = userName;
             this.userId = userId;
             if (this.onUserChange) this.onUserChange(userId || 0, userName || '');
@@ -93,22 +97,20 @@ export class TitleElement extends LitElement {
 
         this.getLogin();
 
-        window.addEventListener('message', (e: MessageEvent) => {
-            if (e.data && e.data.type === 'chipannotation-login-done') {
-                ClientApi.storeLoginToken(e);
-                this.getLogin();
-                ClientApi.closeAllLoginTabs();
-            }
-        });
-
-        window.addEventListener('storage', (e) => {
-            if (e.key === 'chipannotation-token' && e.newValue) {
-                this.getLogin();
-            }
-            ClientApi.closeAllLoginTabs();
-        });
-        window.addEventListener('chipannotation-open-share', this.onOpenShareEvent);
     }
+
+    private readonly onLoginMessage = (event: MessageEvent) => {
+        if (event.data?.type === 'chipannotation-login-done' && ClientApi.storeLoginToken(event)) {
+            this.getLogin();
+            ClientApi.closeAllLoginTabs();
+        }
+    };
+
+    private readonly onLoginStorage = (event: StorageEvent) => {
+        if (event.key !== 'chipannotation-token') return;
+        this.getLogin();
+        ClientApi.closeAllLoginTabs();
+    };
 
     private onClickLogin() {
         ClientApi.openLoginTab();
@@ -132,7 +134,8 @@ export class TitleElement extends LitElement {
         const url = new URL(window.location.href);
         url.search = '';
         url.hash = '';
-        if (this.chipContent && this.chipContent.name) url.searchParams.set('chip', this.chipContent.name);
+        if (this.chipContent?.name && (!this.annotation?.aid || (this.annotation.chips?.length === 1 &&
+            this.annotation.chips[0] === this.chipContent.name))) url.searchParams.set('chip', this.chipContent.name);
         if (this.annotation && this.annotation.aid > 0) {
             url.searchParams.set('annotation', String(this.annotation.aid));
             if (focusMode === 'annotation') url.searchParams.set('focus', 'annotation');
@@ -168,7 +171,8 @@ export class TitleElement extends LitElement {
         const hasAnnotation = !!this.annotation && this.annotation.aid > 0;
         const selectionBounds = this.getSelectedAnnotationBounds();
         const viewBounds = this.canvas && this.chipContent ? this.canvas.getVisibleAABB() : null;
-        const storedMode = localStorage.getItem(TitleElement.SHARE_FOCUS_STORAGE_KEY);
+        let storedMode: string = null;
+        try { storedMode = localStorage.getItem(TitleElement.SHARE_FOCUS_STORAGE_KEY); } catch { /* storage disabled */ }
         let focusMode: ShareFocusMode = storedMode === 'annotation' || storedMode === 'selection' || storedMode === 'view'
             ? storedMode : 'none';
         if ((focusMode === 'annotation' && !hasAnnotation)
@@ -189,7 +193,7 @@ export class TitleElement extends LitElement {
                     <div class="shareFocusOptions" role="radiogroup" aria-labelledby="shareFocusLabel"
                         @change=${(event: Event) => {
                             focusMode = (event.target as HTMLInputElement).value as ShareFocusMode;
-                            localStorage.setItem(TitleElement.SHARE_FOCUS_STORAGE_KEY, focusMode);
+                            try { localStorage.setItem(TitleElement.SHARE_FOCUS_STORAGE_KEY, focusMode); } catch { /* storage disabled */ }
                             updateUrl();
                         }}>
                         <label class="shareFocusOption">
@@ -261,8 +265,22 @@ export class TitleElement extends LitElement {
                 <div class="changelog" aria-label="Changes since version 3.0">
                     <details class="changelogRelease" open>
                         <summary>
-                            <span>3.7.0</span>
+                            <span>4.0.0</span>
                             <span class="changelogCurrent">Current</span>
+                            <time datetime="2026-12-12">2026-12-12</time>
+                        </summary>
+                        <ul>
+                            <li>Arrange multiple chips in one annotation. Move, scale, rotate, mirror, and reorder each chip independently.</li>
+                            <li>Draw masks to show only the parts of each chip you need.</li>
+                            <li>Choose which chips list an annotation. Its link and comments stay the same when the layout changes.</li>
+                            <li>Measure in physical units with a configurable grid and scale bar.</li>
+                            <li>Set separate frames for the opening view and image export.</li>
+                            <li>Export high-resolution JPEG or PNG images with optional annotations, grid, and scale bar.</li>
+                        </ul>
+                    </details>
+                    <details class="changelogRelease" open>
+                        <summary>
+                            <span>3.7.0</span>
                             <time datetime="2026-11-20">2026-11-20</time>
                         </summary>
                         <ul>

@@ -60,8 +60,17 @@ export class CanvasViewSettingsElement extends LitElement {
         }
     };
 
+    private unsubscribeRender: () => void = null;
+
+    private connectRender(): void {
+        if (this.canvas && !this.unsubscribeRender) {
+            this.unsubscribeRender = this.canvas.registerAfterRender(() => this.syncChipPhysicalState());
+        }
+    }
+
     connectedCallback(): void {
         super.connectedCallback();
+        this.connectRender();
         this.lengthUnit = loadPreferredLengthUnit();
         this.unsubscribeUnit = subscribeLengthUnit(unit => {
             if (this.lengthUnit !== unit) {
@@ -84,6 +93,8 @@ export class CanvasViewSettingsElement extends LitElement {
             window.clearTimeout(this.savedFeedbackTimer);
             this.savedFeedbackTimer = null;
         }
+        this.unsubscribeRender?.();
+        this.unsubscribeRender = null;
         super.disconnectedCallback();
     }
 
@@ -99,7 +110,7 @@ export class CanvasViewSettingsElement extends LitElement {
         if (this.canvas) {
             this.settings = this.canvas.getViewSettings();
             this.savedDefault = this.canvas.getSavedDefaultViewSettings();
-            this.canvas.registerAfterRender(() => this.syncChipPhysicalState());
+            this.connectRender();
             this.syncChipPhysicalState();
         }
     }

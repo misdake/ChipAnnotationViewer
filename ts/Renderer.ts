@@ -20,7 +20,7 @@ import {
 } from './render/CanvasViewSettings';
 import { PhysicalGridLayer } from './render/PhysicalGridLayer';
 import { PixiLayerPool } from './render/PixiLayerPool';
-import { computeTextStrokeWidth, quantizeFontSize, quantizeStrokeAlpha, splitTextLines } from './render/RenderMetrics';
+import { deviceScale, computeTextStrokeWidth, quantizeFontSize, quantizeStrokeAlpha, splitTextLines } from './render/RenderMetrics';
 import { RetainedScenePresenter, SceneRenderBackend } from './render/RetainedScenePresenter';
 import { TileTextureCache } from './render/TileTextureCache';
 import { ChipNode } from './scene/ChipNode';
@@ -28,21 +28,8 @@ import { QuarterTurn } from './scene/ChipTransform';
 import { Projection2D } from './scene/Projection2D';
 import { ScreenRect } from './util/ScreenRect';
 
-export interface RenderOptions {
-    readonly annotationAlpha: number;
-    readonly showAnnotations: boolean;
-    readonly maskDisplayMode: 'clip' | 'edit';
-    readonly focusedMaskNodeId: string | null;
-    readonly maskOutsideAlpha: number;
-}
-
-export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
-    annotationAlpha: 1,
-    showAnnotations: true,
-    maskDisplayMode: 'clip',
-    focusedMaskNodeId: null,
-    maskOutsideAlpha: 0.35,
-};
+import type { RenderOptions } from './render/RenderOptions';
+export { RenderOptions, DEFAULT_RENDER_OPTIONS } from './render/RenderOptions';
 
 export type RendererBackendPreference = RendererPreference | RendererPreference[];
 
@@ -219,7 +206,7 @@ export class Renderer implements SceneRenderBackend {
     }
 
     public static dpr(): number {
-        return Math.max(1, window.devicePixelRatio || 1);
+        return deviceScale();
     }
 
     public static cssPx(px: number): number {
@@ -333,20 +320,6 @@ export class Renderer implements SceneRenderBackend {
 
     //---------------------------------------------
     //shape
-
-    public renderCircle(
-        projection: Projection2D,
-        x: number,
-        y: number,
-        radius: number,
-        fill: boolean,
-        stroke: boolean,
-        lineWidth?: number,
-    ): void {
-        const position = projection.toScreen(x, y);
-        const size = projection.sizeToScreen(radius);
-        this.drawCircle(position.x, position.y, size, fill, stroke, this.calculateLineWidth(projection, lineWidth));
-    }
 
     public drawCircle(
         x: number,

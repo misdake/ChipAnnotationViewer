@@ -135,7 +135,10 @@ export class SceneScaleHelper {
             const notches = event.deltaMode === 1
                 ? Math.max(1, Math.round(Math.abs(event.deltaY) / 3))
                 : Math.max(1, Math.round(Math.abs(event.deltaY) / 100));
-            return this.getSteppedScale(currentWorldScale, event.deltaY < 0 ? notches : -notches, zoomStep, 0.2);
+            const steps = event.deltaY < 0 ? notches : -notches;
+            // Keep arbitrary multi-chip camera scales reversible across opposite wheel ticks.
+            if (!this.capabilities.snapPixelPowers) return currentWorldScale * Math.pow(zoomStep, steps);
+            return this.getSteppedScale(currentWorldScale, steps, zoomStep, 0.2);
         }
         return currentWorldScale * Math.pow(zoomStep, -event.deltaY / 100);
     }

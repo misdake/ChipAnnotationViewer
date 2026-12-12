@@ -83,7 +83,7 @@ export class AnnotationHistory {
     private exportViewSelectionTargetProvider: () => EditableRectTarget = null;
 
     public constructor(limit: number = 100) {
-        this.timeline = new HistoryTimeline(limit, MERGE_WINDOW_MS);
+        this.timeline = new HistoryTimeline(limit, MERGE_WINDOW_MS, sameChangeSet);
     }
 
     public setCameraSelectionTarget(provider: (() => EditableRectTarget) | null): void {
@@ -146,6 +146,7 @@ export class AnnotationHistory {
 
     public begin(canvas: Canvas, drawables: Drawable[], kind: string, mergeKey?: string): HistoryTransaction {
         if (this.activeTransaction) throw new Error("A history transaction is already active");
+        this.commitActive(canvas);
         const before = this.capture(canvas, requireHistoryDrawables(drawables));
         this.activeTransaction = {
             kind,
@@ -184,7 +185,8 @@ export class AnnotationHistory {
         const committedEntities = this.activeTransaction ? this.commit(canvas, this.activeTransaction) : false;
         const committedCamera = this.activeCameraTransaction ? this.commitCamera(canvas, this.activeCameraTransaction) : false;
         const committedChip = this.activeChipTransaction ? this.commitChipMove(canvas, this.activeChipTransaction) : false;
-        return committedEntities || committedCamera || committedChip;
+        const committedExport = this.activeExportViewTransaction ? this.commitExportView(canvas, this.activeExportViewTransaction) : false;
+        return committedEntities || committedCamera || committedChip || committedExport;
     }
 
     public isActive(transaction: HistoryTransaction): boolean {
@@ -286,7 +288,12 @@ export class AnnotationHistory {
 
     public recordCreated(canvas: Canvas, drawables: HistoryDrawable[], kind: string): void {
         this.commitActive(canvas);
-        const before: EntityChangeSet = { entities: [], selection: emptySelection() };
+        const mask = drawables[0];
+        const ownerId = mask instanceof DrawablePolyline && mask.isMask ? mask.maskOwnerId : null;
+        const before: EntityChangeSet = {
+            entities: [],
+            selection: ownerId ? { type: SelectType.CHIP, chipId: ownerId, items: [] } : emptySelection(),
+        };
         const after = this.capture(canvas, drawables);
         canvas.env.scene?.syncMaskFitBounds();
         this.record(kind, before, after);
@@ -612,7 +619,7 @@ export class AnnotationHistory {
         }
         if (target.chips && target.chips.length > 0) {
             for (const snap of target.chips) {
-                const node = canvas.findNodeById(snap.id) || canvas.getActiveNode();
+                const node = canvas.findNodeById(snap.id);
                 if (node) {
                     canvas.applyChipTransformSnapshot(node, snap);
                 }
@@ -665,7 +672,7 @@ export class AnnotationHistory {
             return;
         }
         if (snapshot.type === SelectType.CHIP) {
-            const node = (snapshot.chipId ? canvas.findNodeById(snapshot.chipId) : null) || canvas.getActiveNode();
+            const node = snapshot.chipId ? canvas.findNodeById(snapshot.chipId) : canvas.getActiveNode();
             if (node) Selection.select(SelectType.CHIP, node);
             else Selection.deselectAny();
             return;
@@ -746,7 +753,7 @@ function captureChipNode(canvas: Canvas, node: ChipNode): ChipNodeSnapshot {
         flipX: node.transform.flipX,
         fixed: !!node.fixed,
         listed: node.listed !== false,
-        masks: node.masks.map(cloneMaskSnapshot),
+        masks: node.masks.map(mask => ({ historyId: mask.historyId, ...cloneMaskSnapshot(mask) })),
     };
 }
 
@@ -876,5 +883,7 @@ function findDrawable(canvas: Canvas, key: string): HistoryDrawable {
 }
 
 function sameChangeSet(a: EntityChangeSet, b: EntityChangeSet): boolean {
+    // Membership snapshots retain immutable chip metadata. Node identity is enough for equality.
+    if ((a.chipMembership?.length || 0) !== (b.chipMembership?.length || 0)) return false;
     return JSON.stringify(a) === JSON.stringify(b);
 }

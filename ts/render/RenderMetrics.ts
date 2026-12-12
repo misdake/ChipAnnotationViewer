@@ -1,3 +1,7 @@
+export function deviceScale(): number {
+    return Math.max(1, window.devicePixelRatio || 1);
+}
+
 export function splitTextLines(text: string): string[] {
     return text.split(/\^\^|\r?\n/);
 }

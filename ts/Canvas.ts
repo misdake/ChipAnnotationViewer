@@ -13,6 +13,7 @@ import {EditorName} from "./editors/Editors";
 import {Env} from "./Env";
 import {AABB} from "./util/AABB";
 import {Drawable} from "./editable/Drawable";
+import {Selection} from "./scene/Selection";
 import {
     CanvasViewSettings,
     loadCanvasViewSettings,
@@ -44,7 +45,6 @@ export class Canvas {
     private height: number;
     private sizeDirty: boolean = true;
     private lastDpr: number = Renderer.dpr();
-    private _isDragging: boolean = false;
 
     private sceneDirty: boolean = true;
     private overlayDirty: boolean = true;
@@ -178,7 +178,6 @@ export class Canvas {
         el.ondblclick = null;
         el.onwheel = null;
         el.onmousedown = null;
-        el.onmouseup = null;
         el.onmousemove = null;
         el.onmouseout = null;
         el.onkeydown = null;
@@ -241,7 +240,22 @@ export class Canvas {
         this.bindCanvasElementEvents();
     }
 
+    private stopDocumentDrag?: () => void;
+
+    public interruptDrag(): void {
+        if (!this.stopDocumentDrag) return;
+        this.stopDocumentDrag();
+        const active = this.currentEditors;
+        for (const editor of active) {
+            if (active !== this.currentEditors) break;
+            editor.interruptDrag(this.env);
+        }
+        this.canvasElement.style.cursor = "";
+        this.requestOverlayRender();
+    }
+
     private bindCanvasElementEvents(): void {
+        this.interruptDrag();
         let self = this;
         let convertMouseEvent = (event: MouseEvent) => {
             const rect = this.canvasElement.getBoundingClientRect();
@@ -283,9 +297,9 @@ export class Canvas {
             event.preventDefault();
             event.stopPropagation();
             event.stopImmediatePropagation();
-            let length = this.currentEditors.length;
-            for (let i = length - 1; i >= 0; i--) {
-                let editor = this.currentEditors[i];
+            const editors = this.currentEditors;
+            for (let i = editors.length - 1; i >= 0 && editors === this.currentEditors; i--) {
+                const editor = editors[i];
                 if (editor.mouseListener && editor.mouseListener.onclick(e)) break;
             }
         };
@@ -294,9 +308,9 @@ export class Canvas {
             event.preventDefault();
             event.stopPropagation();
             event.stopImmediatePropagation();
-            let length = this.currentEditors.length;
-            for (let i = length - 1; i >= 0; i--) {
-                let editor = this.currentEditors[i];
+            const editors = this.currentEditors;
+            for (let i = editors.length - 1; i >= 0 && editors === this.currentEditors; i--) {
+                const editor = editors[i];
                 if (editor.mouseListener && editor.mouseListener.ondblclick(e)) break;
             }
         };
@@ -306,9 +320,9 @@ export class Canvas {
             event.preventDefault();
             event.stopPropagation();
             event.stopImmediatePropagation();
-            let length = this.currentEditors.length;
-            for (let i = length - 1; i >= 0; i--) {
-                let editor = this.currentEditors[i];
+            const editors = this.currentEditors;
+            for (let i = editors.length - 1; i >= 0 && editors === this.currentEditors; i--) {
+                const editor = editors[i];
                 if (editor.mouseListener && editor.mouseListener.onwheel(e)) break;
             }
         };
@@ -318,58 +332,55 @@ export class Canvas {
             event.preventDefault();
             event.stopPropagation();
             event.stopImmediatePropagation();
+            this.interruptDrag();
             this.hooks.onDragStateChange?.(true);
-            self._isDragging = true;
-            let length = this.currentEditors.length;
-            for (let i = length - 1; i >= 0; i--) {
-                let editor = this.currentEditors[i];
+            const editors = this.currentEditors;
+            for (let i = editors.length - 1; i >= 0 && editors === this.currentEditors; i--) {
+                const editor = editors[i];
                 if (editor.mouseListener && editor.mouseListener.onmousedown(e)) break;
             }
 
-            let onDocMouseMove = (docEvent: MouseEvent) => {
+            const interrupt = () => self.interruptDrag();
+            const onDocMouseMove = (docEvent: MouseEvent) => {
+                if (!docEvent.buttons) return interrupt();
                 let docE = convertMouseEvent(docEvent);
-                let len = self.currentEditors.length;
-                for (let i = len - 1; i >= 0; i--) {
-                    let editor = self.currentEditors[i];
+                const editors = self.currentEditors;
+                for (let i = editors.length - 1; i >= 0 && editors === self.currentEditors; i--) {
+                    const editor = editors[i];
                     if (editor.mouseListener && editor.mouseListener.onmousemove(docE)) break;
                 }
             };
-            let onDocMouseUp = (docEvent: MouseEvent) => {
+            const stop = () => {
+                self.stopDocumentDrag = undefined;
+                window.removeEventListener('blur', interrupt);
                 document.removeEventListener('mousemove', onDocMouseMove);
                 document.removeEventListener('mouseup', onDocMouseUp);
                 self.hooks.onDragStateChange?.(false);
-                self._isDragging = false;
+            };
+            const onDocMouseUp = (docEvent: MouseEvent) => {
+                stop();
                 let docE = convertMouseEvent(docEvent);
-                let len = self.currentEditors.length;
-                for (let i = len - 1; i >= 0; i--) {
-                    let editor = self.currentEditors[i];
+                const editors = self.currentEditors;
+                for (let i = editors.length - 1; i >= 0 && editors === self.currentEditors; i--) {
+                    const editor = editors[i];
                     if (editor.mouseListener && editor.mouseListener.onmouseup(docE)) break;
                 }
             };
+            self.stopDocumentDrag = stop;
+            window.addEventListener('blur', interrupt);
             document.addEventListener('mousemove', onDocMouseMove);
             document.addEventListener('mouseup', onDocMouseUp);
         };
-        this.canvasElement.onmouseup = event => {
-            if (self._isDragging) return;
-            let e = convertMouseEvent(event);
-            event.preventDefault();
-            event.stopPropagation();
-            event.stopImmediatePropagation();
-            let length = this.currentEditors.length;
-            for (let i = length - 1; i >= 0; i--) {
-                let editor = this.currentEditors[i];
-                if (editor.mouseListener && editor.mouseListener.onmouseup(e)) break;
-            }
-        };
+        // Only the document listener installed by mousedown handles releases.
         this.canvasElement.onmousemove = event => {
-            if (self._isDragging) return;
+            if (self.stopDocumentDrag) return;
             let e = convertMouseEvent(event);
             event.preventDefault();
             event.stopPropagation();
             event.stopImmediatePropagation();
-            let length = this.currentEditors.length;
-            for (let i = length - 1; i >= 0; i--) {
-                let editor = this.currentEditors[i];
+            const editors = this.currentEditors;
+            for (let i = editors.length - 1; i >= 0 && editors === this.currentEditors; i--) {
+                const editor = editors[i];
                 if (editor.mouseListener && editor.mouseListener.onmousemove(e)) break;
             }
         };
@@ -378,17 +389,17 @@ export class Canvas {
             event.preventDefault();
             event.stopPropagation();
             event.stopImmediatePropagation();
-            let length = this.currentEditors.length;
-            for (let i = length - 1; i >= 0; i--) {
-                let editor = this.currentEditors[i];
+            const editors = this.currentEditors;
+            for (let i = editors.length - 1; i >= 0 && editors === this.currentEditors; i--) {
+                const editor = editors[i];
                 if (editor.mouseListener && editor.mouseListener.onmouseout(e)) break;
             }
         };
 
         this.canvasElement.onkeydown = event => {
-            let length = this.currentEditors.length;
-            for (let i = length - 1; i >= 0; i--) {
-                let editor = this.currentEditors[i];
+            const editors = this.currentEditors;
+            for (let i = editors.length - 1; i >= 0 && editors === this.currentEditors; i--) {
+                const editor = editors[i];
                 if (editor.keyboardListener && editor.keyboardListener.onkeydown(event)) {
                     event.preventDefault();
                     event.stopPropagation();
@@ -398,9 +409,9 @@ export class Canvas {
             }
         };
         this.canvasElement.onkeyup = event => {
-            let length = this.currentEditors.length;
-            for (let i = length - 1; i >= 0; i--) {
-                let editor = this.currentEditors[i];
+            const editors = this.currentEditors;
+            for (let i = editors.length - 1; i >= 0 && editors === this.currentEditors; i--) {
+                const editor = editors[i];
                 if (editor.keyboardListener && editor.keyboardListener.onkeyup(event)) {
                     event.preventDefault();
                     event.stopPropagation();
@@ -410,9 +421,9 @@ export class Canvas {
             }
         };
         this.canvasElement.onkeypress = event => {
-            let length = this.currentEditors.length;
-            for (let i = length - 1; i >= 0; i--) {
-                let editor = this.currentEditors[i];
+            const editors = this.currentEditors;
+            for (let i = editors.length - 1; i >= 0 && editors === this.currentEditors; i--) {
+                const editor = editors[i];
                 if (editor.keyboardListener && editor.keyboardListener.onkeypress(event)) {
                     event.preventDefault();
                     event.stopPropagation();
@@ -434,17 +445,17 @@ export class Canvas {
                 event.deltaX *= dpr;
                 event.deltaY *= dpr;
                 event.preventDefault();
-                let length = this.currentEditors.length;
-                for (let i = length - 1; i >= 0; i--) {
-                    let editor = this.currentEditors[i];
+                const editors = this.currentEditors;
+                for (let i = editors.length - 1; i >= 0 && editors === this.currentEditors; i--) {
+                    const editor = editors[i];
                     if (editor.mouseListener && editor.mouseListener.onpan(event)) break;
                 }
             });
             hammer.on("pinchstart pinchmove pinchend pinchcancel", (event: HammerInput) => {
                 event.preventDefault();
-                let length = this.currentEditors.length;
-                for (let i = length - 1; i >= 0; i--) {
-                    let editor = this.currentEditors[i];
+                const editors = this.currentEditors;
+                for (let i = editors.length - 1; i >= 0 && editors === this.currentEditors; i--) {
+                    const editor = editors[i];
                     if (editor.mouseListener && editor.mouseListener.onpinch(event)) break;
                 }
             });
@@ -751,7 +762,7 @@ export class Canvas {
     }
 
     public save(): AnnotationData {
-        return this.scene.saveActiveData();
+        return this.scene.saveActiveData(Selection.pendingCreation());
     }
 
     private currentEditors: Editor[] = [];
@@ -795,6 +806,8 @@ export class Canvas {
         this.requestOverlayRender();
     }
     public exitEditors() {
+        // A release from the old tool must never reach the next one.
+        this.stopDocumentDrag?.();
         for (let e of this.currentEditors) {
             e.exit(this.env);
             e.resetRuntimeState();
@@ -835,7 +848,7 @@ export class Canvas {
     public render(): void {
         this.ensureSize();
 
-        this.scene.syncProjections();
+        this.scene.syncProjections(this.sceneDirty);
 
         if (!this.renderer.isReady()) return;
 
@@ -869,8 +882,9 @@ export class Canvas {
         }
     }
 
-    private afterRenderList: (() => void)[] = [];
-    public registerAfterRender(callback: () => void) {
-        if (callback) this.afterRenderList.push(callback);
+    private readonly afterRenderList = new Set<() => void>();
+    public registerAfterRender(callback: () => void): () => void {
+        this.afterRenderList.add(callback);
+        return () => this.afterRenderList.delete(callback);
     }
 }

@@ -11,18 +11,7 @@ import { EditorRectCreate } from "./EditorRectCreate";
 import { EditorChipSelect } from "./EditorChipSelect";
 import { EditorRectEdit } from "./EditorRectEdit";
 
-export enum EditorName {
-    CAMERA_CONTROL = 1,
-    SELECT,
-    POLYLINE_EDIT,
-    POLYLINE_CREATE,
-    RECT_CREATE,
-    TEXT_EDIT,
-    TEXT_CREATE,
-    MULTIPLE_EDIT,
-    CHIP_SELECT,
-    RECT_EDIT,
-}
+export { EditorName } from "./EditorName";
 
 export class Editors {
 

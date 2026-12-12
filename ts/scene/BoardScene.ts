@@ -10,13 +10,13 @@ import {
     worldRectsEqual,
     worldRectToAABB,
 } from "../editors/RectGeometry";
-import { DEFAULT_RENDER_OPTIONS, Renderer, RenderOptions } from "../Renderer";
+import type { Renderer } from "../Renderer";
+import { DEFAULT_RENDER_OPTIONS, RenderOptions } from "../render/RenderOptions";
 import { AABB } from "../util/AABB";
 import { BoardViewport } from "./BoardViewport";
 import { ChipNode } from "./ChipNode";
 import { reorderByIds } from "./ChipOrder";
 import { CHIP_SCALE_EPSILON, ChipTransform, normalizeChipScale, normalizeQuarterTurns, QuarterTurn } from "./ChipTransform";
-import { prepareMaskPolygons } from "./MaskGeometry";
 import { Projection2D } from "./Projection2D";
 
 export interface ChipTransformSnapshot {
@@ -41,7 +41,7 @@ export interface ChipNodeSnapshot {
     readonly flipX: boolean;
     readonly fixed: boolean;
     readonly listed: boolean;
-    readonly masks: AnnotationMask[];
+    readonly masks: (AnnotationMask & { historyId: number })[];
 }
 
 /**
@@ -202,6 +202,7 @@ export class BoardScene {
             createMaskPolyline(
                 (mask.points || []).map(pt => new Point(pt.x, pt.y)),
                 snapshot.id,
+                mask.historyId,
             ));
         node.ensureTileMap(this.onTileLoaded);
         const bounded = Math.max(0, Math.min(snapshot.index, this.nodes.length));
@@ -238,6 +239,9 @@ export class BoardScene {
         const index = this.nodes.indexOf(node);
         if (index < 0) return false;
         this.nodes.splice(index, 1);
+        if (this.renderOptions.focusedMaskNodeId === node.id) {
+            this.renderOptions = { ...this.renderOptions, focusedMaskNodeId: null };
+        }
         node.dispose();
         if (this.activeNode === node) {
             this.activeNode = this.nodes[0] || null;
@@ -539,7 +543,7 @@ export class BoardScene {
         const fitBoxes: AABB[] = [];
         const panBoxes: AABB[] = [];
         for (const node of this.nodes) {
-            const hasMask = prepareMaskPolygons(node.getMaskPolygons()).length > 0;
+            const hasMask = node.getMaskGeometry().polygons.length > 0;
             if (hasMask) {
                 anyHasMask = true;
             }
@@ -565,7 +569,6 @@ export class BoardScene {
     private applyChipEntryToNode(
         node: ChipNode,
         chipEntry: AnnotationChipInstance | undefined,
-        singleChipMode: boolean,
     ): void {
         const targetRotation = chipEntry ? normalizeQuarterTurns(chipEntry.rotation) : 0;
         const targetFlipX = !!(chipEntry && chipEntry.flipX);
@@ -573,17 +576,12 @@ export class BoardScene {
         const hasStoredPos = !!chipEntry
             && typeof chipEntry.x === "number" && Number.isFinite(chipEntry.x)
             && typeof chipEntry.y === "number" && Number.isFinite(chipEntry.y);
-        const isLegacyZeroOrigin = !!chipEntry
-            && chipEntry.x === 0 && chipEntry.y === 0
-            && (targetRotation !== 0 || targetFlipX);
         node.fixed = !!(chipEntry && chipEntry.fixed);
         node.listed = chipEntry ? chipEntry.listed !== false : true;
         node.transform.setRotation(targetRotation);
         node.transform.setFlipX(targetFlipX);
         node.transform.setScale(targetScale);
-        if (singleChipMode && (!hasStoredPos || isLegacyZeroOrigin)) {
-            node.transform.alignLocalAABBTopLeftTo(node.getLocalAABB(), 0, 0);
-        } else if (!hasStoredPos) {
+        if (!hasStoredPos) {
             node.transform.alignLocalAABBTopLeftTo(node.getLocalAABB(), 0, 0);
         } else {
             node.transform.setPosition(chipEntry.x, chipEntry.y);
@@ -606,6 +604,11 @@ export class BoardScene {
     ): boolean {
         if (!forceReload && this.data === data) return false;
         if (this.nodes.length === 0 && (!chipContents || chipContents.size === 0)) return false;
+        const chips = data?.chips || [];
+        const resolveContent = (name: string) => chipContents?.get(name)
+            || this.nodes.find(node => node.chip.name === name)?.chip;
+        // Validate the whole board before mutating existing nodes or history.
+        if (chips.some(entry => !entry?.chip || !resolveContent(entry.chip))) return false;
         this.data = data;
         this.polylines = [];
         this.texts = [];
@@ -628,25 +631,13 @@ export class BoardScene {
         this.exportView = data && isValidWorldRect(data.exportView) ? normalizeWorldRect(data.exportView) : null;
         this.syncViewportExtraBounds();
 
-        const chips = data && Array.isArray(data.chips) ? data.chips : [];
         const reusableNodes = this.nodes.slice();
         const usedNodes = new Set<ChipNode>();
-        const resolveContent = (chipName: string): ChipContent | null => {
-            if (chipContents) {
-                const provided = chipContents.get(chipName);
-                if (provided) return provided;
-            }
-            const existing = this.nodes.find(node => node.chip.name === chipName);
-            return existing ? existing.chip : null;
-        };
-
         if (chips.length > 0) {
             const nextNodes: ChipNode[] = [];
-            const singleChipMode = chips.length === 1;
             for (const entry of chips) {
                 if (!entry || !entry.chip) continue;
                 const resolved = resolveContent(entry.chip);
-                if (!resolved) continue;
                 let node = reusableNodes.find(candidate => !usedNodes.has(candidate) && candidate.chip.name === entry.chip) || null;
                 if (node) {
                     usedNodes.add(node);
@@ -654,7 +645,7 @@ export class BoardScene {
                     node = new ChipNode(resolved);
                     node.ensureTileMap(this.onTileLoaded);
                 }
-                this.applyChipEntryToNode(node, entry, singleChipMode);
+                this.applyChipEntryToNode(node, entry);
                 nextNodes.push(node);
             }
             if (nextNodes.length > 0) {
@@ -684,7 +675,7 @@ export class BoardScene {
         }
         if (this.activeNode) {
             const chipEntry = chips.find(entry => entry && entry.chip === this.activeNode.chip.name) || chips[0];
-            this.applyChipEntryToNode(this.activeNode, chipEntry, true);
+            this.applyChipEntryToNode(this.activeNode, chipEntry);
             if (this.nodes.length > 0 && !this.nodes.some(n => n.listed)) {
                 this.nodes[0].listed = true;
             }
@@ -694,7 +685,7 @@ export class BoardScene {
         return true;
     }
 
-    public saveActiveData(): AnnotationData {
+    public saveActiveData(pending?: Drawable): AnnotationData {
         const hasListed = this.nodes.some(node => node.listed !== false);
         const chips: AnnotationChipInstance[] = this.nodes.map((node, index) => {
             const instance: AnnotationChipInstance = {
@@ -710,8 +701,9 @@ export class BoardScene {
             if (node.fixed) instance.fixed = true;
             const effectiveListed = node.listed !== false || (!hasListed && index === 0);
             if (!effectiveListed) instance.listed = false;
-            if (node.masks.length > 0) {
-                instance.masks = node.masks.map(mask => ({
+            const masks = pending ? node.masks.filter(mask => mask !== pending) : node.masks;
+            if (masks.length > 0) {
+                instance.masks = masks.map(mask => ({
                     points: mask.getPoints().map(p => ({ x: p.x, y: p.y })),
                 }));
             }
@@ -725,10 +717,10 @@ export class BoardScene {
             data.exportView = { ...this.exportView };
         }
         for (const polyline of this.polylines) {
-            data.polylines.push(polyline.pack());
+            if (polyline !== pending) data.polylines.push(polyline.pack());
         }
         for (const text of this.texts) {
-            data.texts.push(text.pack());
+            if (text !== pending) data.texts.push(text.pack());
         }
         return data;
     }
@@ -814,8 +806,8 @@ export class BoardScene {
         return aligned;
     }
 
-    public syncProjections(): void {
-        this.syncMaskFitBounds();
+    public syncProjections(sceneDirty = true): void {
+        if (sceneDirty) this.syncMaskFitBounds();
         this.viewport.sync();
         for (const node of this.nodes) {
             node.syncProjection(this.viewport);
@@ -885,6 +877,8 @@ export class BoardScene {
         this.activeNode = null;
         this.data = null;
         this.camera = null;
+        this.exportView = null;
+        this.renderOptions = { ...this.renderOptions, focusedMaskNodeId: null };
         this.polylines = [];
         this.texts = [];
         this.viewport.setExtraBounds(null);

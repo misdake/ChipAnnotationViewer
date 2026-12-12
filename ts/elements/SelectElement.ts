@@ -12,6 +12,7 @@ import { render as renderTemplate } from 'lit-html';
 import { commentsPanel, CommentsTarget } from '../comments/CommentsPanel';
 import { AABB } from '../util/AABB';
 import { groupAdjacentChips } from '../util/ChipGrouping';
+import { formatRecentUpdateRow, resolveRecentUpdateChips } from '../util/RecentUpdateFormat';
 import { computeChipScale } from '../scene/ChipScale';
 
 export interface SharedChipFocus {
@@ -159,6 +160,7 @@ export class SelectElement extends LitElement {
     private sharedFocusChipName = '';
     private recentUpdatesCache: RecentUpdateEvent[] = null;
     private recentUpdatesHandle: AppModalHandle = null;
+    private recentResolveVersion = 0;
     private mobileUtilityPanel: HTMLElement = null;
     private recentUpdatesFilter: { [kind in RecentUpdateFilterKind]: boolean } = {
         'chip': true,
@@ -1438,26 +1440,25 @@ export class SelectElement extends LitElement {
             if (last && last.day === day) last.events.push(event);
             else days.push({day, events: [event]});
         }
+        const chipDisplayMap = new Map<string, string>();
+        for (const item of this.chiplist_array || []) {
+            if (item && item.name) {
+                chipDisplayMap.set(item.name, item.listname || item.name);
+            }
+        }
         return html`<div class="recentUpdatesList">${days.map(day => html`
             <div class="recentUpdatesDay">${day.day}</div>
-            ${day.events.map(event => this.renderRecentUpdateRow(event))}
+            ${day.events.map(event => this.renderRecentUpdateRow(event, chipDisplayMap))}
         `)}</div>`;
     }
 
-    private renderRecentUpdateRow(event: RecentUpdateEvent): TemplateResult {
-        const isChip = event.kind === 'chip';
-        const isComment = event.kind === 'comment';
-        const badge = isChip ? 'Chip' : isComment ? 'Comment' : event.kind === 'annotation-create' ? 'Annotation' : 'Updated';
-        const badgeClass = isChip ? 'chip' : isComment ? 'comment' : event.kind === 'annotation-create' ? 'create' : 'update';
-        const text = isChip ? (event.chipDisplay || event.chip)
-            : isComment ? `Comment on ${event.title ? `${event.title} (${event.chipDisplay || event.chip})` : (event.chipDisplay || event.chip)}${event.userName ? ` by ${event.userName}` : ''}`
-            : `${event.title || 'Untitled'} (${event.chipDisplay || event.chip})${event.userName ? ` by ${event.userName}` : ''}`;
-        const href = `?chip=${encodeURIComponent(event.chip)}${!isChip && event.aid ? `&annotation=${event.aid}` : ''}`;
+    private renderRecentUpdateRow(event: RecentUpdateEvent, chipDisplayMap: Map<string, string>): TemplateResult {
+        const row = formatRecentUpdateRow(event, name => chipDisplayMap.get(name));
         const time = new Date(event.time).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
         return html`
-            <a class="recentUpdatesRow" href="${href}" @click=${(ev: MouseEvent) => this.onRecentUpdateClick(ev, event)}>
-                <span class="recentUpdatesBadge recentUpdatesBadge-${badgeClass}">${badge}</span>
-                <span class="recentUpdatesText">${text}</span>
+            <a class="recentUpdatesRow" href="${row.href}" title="${row.title}" @click=${(ev: MouseEvent) => this.onRecentUpdateClick(ev, event)}>
+                <span class="recentUpdatesBadge recentUpdatesBadge-${row.badgeClass}">${row.badge}</span>
+                <span class="recentUpdatesText">${row.text}</span>
                 <span class="recentUpdatesTime">${time}</span>
             </a>`;
     }
@@ -1467,12 +1468,52 @@ export class SelectElement extends LitElement {
         ev.preventDefault();
         AppModal.close();
         const aid = event.kind === 'chip' ? 0 : (event.aid || 0);
-        if (event.kind === 'comment' && this.navigateFromUser(event.chip, aid)) {
-            this.openCommentsWhenReady(event.chip, aid, event.title);
+        const chips = resolveRecentUpdateChips(event);
+        const primaryChip = chips[0] || '';
+        const hasLoadedChipList = (this.chiplist_array || []).some(item => !!item);
+        const hasUsableChip = !!primaryChip
+            && (!hasLoadedChipList || (this.chiplist_array || []).some(item => !!item && item.name === primaryChip));
+        if (aid > 0 && !hasUsableChip) {
+            this.openAnnotationByIdFromRecent(aid, event.kind === 'comment' ? (event.title || '') : undefined);
+            return;
+        }
+        this.recentResolveVersion++;
+        if (event.kind === 'comment' && this.navigateFromUser(primaryChip, aid)) {
+            this.openCommentsWhenReady(primaryChip, aid, event.title);
             return;
         }
         this.cancelPendingCommentOpen();
-        this.openFromRecent(event.chip, aid);
+        this.openFromRecent(primaryChip, aid);
+    }
+
+    private openAnnotationByIdFromRecent(aid: number, commentTitle?: string) {
+        if (!this.canDiscardCurrent()) return;
+        const version = ++this.recentResolveVersion;
+        if (commentTitle === undefined) {
+            this.cancelPendingCommentOpen();
+        }
+        ClientApi.getAnnotationDetail(aid).then(detail => {
+            if (version !== this.recentResolveVersion) return;
+            const targetChip = detail && detail.aid > 0 && Array.isArray(detail.chips) && detail.chips.length > 0
+                ? detail.chips[0]
+                : '';
+            if (!targetChip) {
+                notifyToast('The linked annotation no longer exists', 'warning');
+                return;
+            }
+            this.navigateToTarget(targetChip, aid, 'push');
+            if (commentTitle !== undefined) {
+                this.openCommentsWhenReady(targetChip, aid, commentTitle);
+            }
+        }).catch(error => {
+            if (version !== this.recentResolveVersion) return;
+            const missing = error instanceof HttpError && (error.status === 400 || error.status === 404);
+            if (missing) {
+                notifyToast('The linked annotation no longer exists', 'warning');
+            } else {
+                SelectElement.warnNetwork('Could not resolve the linked annotation', error);
+            }
+        });
     }
 
     private pendingCommentOpenVersion = 0;

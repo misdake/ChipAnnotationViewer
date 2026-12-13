@@ -1,6 +1,6 @@
 {
   "name": "chip-annotation-viewer",
-  "version": "4.0.1",
+  "version": "4.1.0",
   "description": "",
   "license": "MIT",
   "main": "app.js",

@@ -265,8 +265,19 @@ export class TitleElement extends LitElement {
                 <div class="changelog" aria-label="Changes since version 3.0">
                     <details class="changelogRelease" open>
                         <summary>
-                            <span>4.0.1</span>
+                            <span>4.1.0</span>
                             <span class="changelogCurrent">Current</span>
+                            <time datetime="2026-12-13">2026-12-13</time>
+                        </summary>
+                        <ul>
+                            <li>Rotate text annotations in 90° steps (0°, 90°, 180°, 270°) in both the canvas and high-resolution exports.</li>
+                            <li>Choose a 9-point anchor for text annotations to control the pivot for rotation, resizing, and multiline alignment without shifting the current text position.</li>
+                            <li>Fixed box selection cancelling immediately when started while another item is already selected.</li>
+                        </ul>
+                    </details>
+                    <details class="changelogRelease" open>
+                        <summary>
+                            <span>4.0.1</span>
                             <time datetime="2026-12-12">2026-12-12</time>
                         </summary>
                         <ul>

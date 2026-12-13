@@ -3254,6 +3254,151 @@ button.advanced-chip-row.selected {
     stroke-linejoin: round;
 }
 
+.textLayoutSplit {
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 14px;
+}
+
+.textLayoutBlock {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.textLayoutBlockRotate {
+    flex: 0 0 auto;
+}
+
+.textLayoutBlockAnchor {
+    flex: 0 0 auto;
+}
+
+.textRotatePad {
+    display: grid;
+    grid-template-columns: 28px 54px 28px;
+    grid-template-rows: 36px 36px;
+    grid-template-areas:
+        "rot270 rot0 rot90"
+        "rot270 rot180 rot90";
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: rgba(11, 15, 22, .45);
+}
+
+.textRotateBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--panel-2);
+    color: var(--ink);
+    font: inherit;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    overflow: hidden;
+    transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+}
+
+.textRotateBtn-rot0 {
+    grid-area: rot0;
+}
+
+.textRotateBtn-rot90 {
+    grid-area: rot90;
+}
+
+.textRotateBtn-rot180 {
+    grid-area: rot180;
+}
+
+.textRotateBtn-rot270 {
+    grid-area: rot270;
+}
+
+.textRotateLabel {
+    display: inline-block;
+    line-height: 1;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.textRotateBtn:hover {
+    border-color: var(--brand-hover);
+    background: rgba(79, 140, 255, .18);
+    color: #fff;
+}
+
+.textRotateBtn.active {
+    border-color: rgba(34, 211, 238, .75);
+    background: rgba(34, 211, 238, .14);
+    color: #cffafe;
+    font-weight: 600;
+}
+
+.textAnchorGrid {
+    display: grid;
+    grid-template-columns: repeat(3, 23px);
+    grid-template-rows: repeat(3, 23px);
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: rgba(11, 15, 22, .45);
+}
+
+.textAnchorCell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 23px;
+    height: 23px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--panel-2);
+    cursor: pointer;
+    transition: border-color .15s ease, background-color .15s ease;
+}
+
+.textAnchorCell:hover {
+    border-color: var(--brand-hover);
+    background: rgba(79, 140, 255, .18);
+}
+
+.textAnchorDot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--ink-muted);
+    transition: width .15s ease, height .15s ease, background-color .15s ease;
+}
+
+.textAnchorCell:hover .textAnchorDot {
+    background: #fff;
+}
+
+.textAnchorCell.active {
+    border-color: rgba(34, 211, 238, .75);
+    background: rgba(34, 211, 238, .18);
+}
+
+.textAnchorCell.active .textAnchorDot {
+    width: 7px;
+    height: 7px;
+    background: #22d3ee;
+}
+
 #propertyPanel .configButton,
 #propertyPanel .iconButton {
     margin: 2px;

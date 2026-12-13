@@ -3,6 +3,7 @@ import { ChipContent } from "../data/Chip";
 import { Drawable } from "../editable/Drawable";
 import { createMaskPolyline, DrawablePolyline, Point } from "../editable/DrawablePolyline";
 import { DrawableText } from "../editable/DrawableText";
+import { computeTextWorldBounds } from "../editable/TextLayout";
 import {
     cloneWorldRect,
     isValidWorldRect,
@@ -848,12 +849,8 @@ export class BoardScene {
         for (const text of this.texts) {
             if (renderer) {
                 const { widthMm, heightMm } = renderer.measureTextWorldMm(text.displayText, text.fontSize);
-                bounds.push(new AABB(
-                    text.x - widthMm * 0.5,
-                    text.y - heightMm * 0.5,
-                    text.x + widthMm * 0.5,
-                    text.y + heightMm * 0.5,
-                ));
+                const box = computeTextWorldBounds(text.x, text.y, widthMm, heightMm, text.anchor, text.rotation);
+                bounds.push(new AABB(box.x1, box.y1, box.x2, box.y2));
             } else {
                 bounds.push(text.aabb());
             }

@@ -1,7 +1,5 @@
 import {Drawable} from "./Drawable";
 import {Canvas} from "../Canvas";
-import {Renderer, RenderOptions} from "../Renderer";
-import {Projection2D} from "../scene/Projection2D";
 import {packRgba, Rgba, rgbaToCss, withAlpha, withRgb} from "../util/Color";
 import {AABB} from "../util/AABB";
 import {Primitive, PrimitivePack} from "./Primitive";
@@ -673,16 +671,6 @@ export class DrawablePolyline implements EditablePick, EditableDeleteClone, Edit
         if (!this.valid) {
             this.calculator.aabb(this.canvasAABB);
             this.valid = true;
-        }
-    }
-
-    public render(renderer: Renderer, projection: Projection2D, _options?: RenderOptions): void {
-        this.validate();
-        let inScreen = projection.localAABBInScreen(this.canvasAABB);
-        if (inScreen) {
-            renderer.setFillColor(this.style.fillString);
-            renderer.setStrokeColor(this.style.strokeString);
-            renderer.renderPolyline(projection, this.points, this.style.closed, this.style.fill, this.style.stroke, this.style.lineWidth);
         }
     }
 

@@ -705,6 +705,13 @@ export class EditorSelect extends Editor {
             minX - pad, minY - pad, maxX + pad, maxY + pad,
             false, true, Renderer.cssPx(2)
         );
+        if (text.anchor !== "center") {
+            const anchorPos = proj.toScreen(text.x, text.y);
+            renderer.setColor("rgba(15, 23, 42, 0.9)");
+            renderer.drawCircle(anchorPos.x, anchorPos.y, Renderer.cssPx(3.8), true, false);
+            renderer.setColor("#22d3ee");
+            renderer.drawCircle(anchorPos.x, anchorPos.y, Renderer.cssPx(2.4), true, false);
+        }
     }
 
 }

@@ -1,7 +1,8 @@
 import type { Annotation, AnnotationChipInstance, AnnotationData, AnnotationMask, AnnotationMaskPoint } from "./Annotation";
 import { ANNOTATION_DATA_VERSION } from "./AnnotationVersion";
 import type { ChipScale } from "../scene/ChipScale";
-import { CHIP_SCALE_EPSILON, ChipTransform, normalizeChipScale, QuarterTurn } from "../scene/ChipTransform";
+import { CHIP_SCALE_EPSILON, ChipTransform, normalizeChipScale, normalizeQuarterTurns, QuarterTurn } from "../scene/ChipTransform";
+import { normalizeTextAnchor } from "../editable/TextLayout";
 import { AABB } from "../util/AABB";
 import { roundSignificant } from "../util/PhysicalUnit";
 
@@ -392,6 +393,17 @@ function normalizeScreenLineWidth(raw: unknown, refPxPerMm: number): number {
     return 0;
 }
 
+function normalizeTextEntry(text: JsonObject): JsonObject {
+    const result: JsonObject = { ...text };
+    const rotation = normalizeQuarterTurns(result.rotation);
+    if (rotation !== 0) result.rotation = rotation;
+    else delete result.rotation;
+    const anchor = normalizeTextAnchor(result.anchor);
+    if (anchor !== "center") result.anchor = anchor;
+    else delete result.anchor;
+    return result;
+}
+
 function normalizeSizesInData(data: JsonObject, context: AnnotationUpgradeContext): JsonObject {
     const polylines = Array.isArray(data.polylines) ? data.polylines : [];
     const texts = Array.isArray(data.texts) ? data.texts : [];
@@ -494,5 +506,10 @@ export function upgradeAnnotationData(
         || texts.some(t => !t || typeof t.text !== "string" || !Number.isFinite(t.x) || !Number.isFinite(t.y))) {
         throw new Error("Invalid annotation geometry");
     }
-    return normalizeSizesInData({ ...data, polylines, texts }, context) as AnnotationData;
+    const normalizedSizes = normalizeSizesInData({ ...data, polylines, texts }, context);
+    const rawTexts = Array.isArray(normalizedSizes.texts) ? normalizedSizes.texts : [];
+    return {
+        ...normalizedSizes,
+        texts: rawTexts.map((text: JsonObject) => normalizeTextEntry(text)),
+    } as AnnotationData;
 }

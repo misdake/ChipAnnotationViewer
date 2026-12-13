@@ -41,6 +41,7 @@ export class EditorSelect extends Editor {
     private rightClickStartX = 0;
     private rightClickStartY = 0;
     private isRightClickDragging = false;
+    private boxSelectAdditive = false;
     private pickCycle: {
         items: (Drawable & EditablePick)[];
         x: number;
@@ -288,6 +289,7 @@ export class EditorSelect extends Editor {
                         }
                         self.isBoxSelecting = false;
                         self.dragging = false;
+                        self.boxSelectAdditive = false;
                         self.previewSelection = [];
                         self.canvas.requestOverlayRender();
                         if (!self.measurementOnly && self.getSelectedDrawables().length > 0 && self.isPointOnSelectedDrawable(x, y)) {
@@ -340,11 +342,11 @@ export class EditorSelect extends Editor {
                     let dx = event.offsetX - self.dragStartScreenX;
                     let dy = event.offsetY - self.dragStartScreenY;
                     if (Math.hypot(dx, dy) >= Renderer.cssPx(EditorSelect.BOX_SELECT_MIN_DRAG_PX)) {
-                        if (!self.dragging && !event.ctrlKey) Selection.deselectAny();
                         self.dragging = true;
                     }
 
                     if (self.dragging) {
+                        self.boxSelectAdditive = event.ctrlKey;
                         self.dragCurrentX = x;
                         self.dragCurrentY = y;
 
@@ -422,6 +424,7 @@ export class EditorSelect extends Editor {
     private clearDrag(): void {
         this.dragging = this.isDraggingSelected = this.isBoxSelecting = false;
         this.isRightClickDragging = this.selectedDragMoved = false;
+        this.boxSelectAdditive = false;
         this.selectedEditable = null;
         this.moveTransaction = null;
         this.previewSelection = [];
@@ -621,27 +624,29 @@ export class EditorSelect extends Editor {
 
     render(env: Env, renderer: Renderer): void {
         const proj = this.canvas.getActiveProjection();
-        let { item: item, type: type } = Selection.getSelected();
-        switch (type) {
-            case SelectType.POLYLINE:
-            case SelectType.POLYLINE_CREATE:
-                this.drawPolylineHandles(<DrawablePolyline>item, renderer, proj);
-                break;
-            case SelectType.TEXT:
-                this.drawTextBounds(<DrawableText>item, renderer, proj);
-                break;
-            case SelectType.MULTIPLE:
-                for (let drawable of (<EditablePick[]><unknown>item)) {
-                    switch (drawable.pickType) {
-                        case SelectType.POLYLINE:
-                            this.drawPolylineHandles(<DrawablePolyline>drawable, renderer, proj);
-                            break;
-                        case SelectType.TEXT:
-                            this.drawTextBounds(<DrawableText>drawable, renderer, proj);
-                            break;
+        if (!this.dragging || this.boxSelectAdditive) {
+            let { item: item, type: type } = Selection.getSelected();
+            switch (type) {
+                case SelectType.POLYLINE:
+                case SelectType.POLYLINE_CREATE:
+                    this.drawPolylineHandles(<DrawablePolyline>item, renderer, proj);
+                    break;
+                case SelectType.TEXT:
+                    this.drawTextBounds(<DrawableText>item, renderer, proj);
+                    break;
+                case SelectType.MULTIPLE:
+                    for (let drawable of (<EditablePick[]><unknown>item)) {
+                        switch (drawable.pickType) {
+                            case SelectType.POLYLINE:
+                                this.drawPolylineHandles(<DrawablePolyline>drawable, renderer, proj);
+                                break;
+                            case SelectType.TEXT:
+                                this.drawTextBounds(<DrawableText>drawable, renderer, proj);
+                                break;
+                        }
                     }
-                }
-                break;
+                    break;
+            }
         }
 
         if (this.dragging) {

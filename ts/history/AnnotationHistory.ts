@@ -725,7 +725,7 @@ export function clonePolylinePack(pack: DrawablePolylinePack): DrawablePolylineP
 }
 
 export function cloneTextPack(pack: DrawableTextPack): DrawableTextPack {
-    return new DrawableTextPack(pack.text, pack.color, pack.fontSize, pack.x, pack.y, !!pack.multiline);
+    return new DrawableTextPack(pack.text, pack.color, pack.fontSize, pack.x, pack.y, !!pack.multiline, pack.rotation, pack.anchor);
 }
 
 function captureChip(node: ChipNode): ChipTransformSnapshot {

@@ -443,22 +443,6 @@ export class Renderer implements SceneRenderBackend {
         };
     }
 
-    public renderText(
-        projection: Projection2D,
-        text: string,
-        fontSize: number,
-        x: number,
-        y: number,
-        anchorX: CanvasTextAlign,
-        anchorY: CanvasTextBaseline,
-        alpha: number = 1,
-    ): void {
-        if (this.disposed || alpha <= 0) return;
-        const position = projection.toScreen(x, y);
-        const content = splitTextLines(text).join('\n');
-        this.drawTextBlock(content, fontSize, position.x, position.y, anchorX, anchorY, alpha, 0);
-    }
-
     public drawText(
         text: string,
         fontSize: number,

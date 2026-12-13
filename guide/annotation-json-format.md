@@ -33,7 +33,7 @@ This annotation shows Fiji alongside a masked G70. Only Fiji lists it. The openi
 - Each entry in `chips` is an instance. Preserve order and repeated names. `x` and `y` locate the transformed local origin. Apply `flipX` first, then `rotation` in clockwise quarter turns (0–3), uniform `scale` (default 1), and translation. Optional `w` and `h` describe the unscaled chip.
 - `fixed` locks an instance for editing. `listed` defaults to true. At least one instance must be listed.
 - Each mask contains a polygon of at least three points in **chip-local millimetres**. Multiple polygons keep their union visible. Without masks the full chip is visible.
-- `polylines` and `texts` are required arrays in **world coordinates**. A [polyline](../ts/editable/DrawablePolyline.ts) stores points, closure, fill and stroke flags, colors, and a screen-space `lineWidth`. A [text label](../ts/editable/DrawableText.ts) uses a physical `fontSize` in millimetres. Colors are unsigned packed `0xRRGGBBAA` integers.
+- `polylines` and `texts` are required arrays in **world coordinates**. A [polyline](../ts/editable/DrawablePolyline.ts) stores points, closure, fill and stroke flags, colors, and a screen-space `lineWidth`. A [text label](../ts/editable/DrawableText.ts) uses a physical `fontSize` in millimetres, optional clockwise quarter-turn `rotation` (`0`–`3`, default `0`), and optional 9-point `anchor` (`"top-left"`, `"top"`, `"top-right"`, `"left"`, `"center"`, `"right"`, `"bottom-left"`, `"bottom"`, `"bottom-right"`, default `"center"`). Colors are unsigned packed `0xRRGGBBAA` integers.
 
 ## Saving and loading
 

@@ -10,6 +10,8 @@
         "ts/data/AnnotationDataUpgrade.ts",
         "ts/data/AnnotationVersion.ts",
         "ts/data/DocumentSession.ts",
+        "ts/editable/DrawableText.ts",
+        "ts/editable/TextLayout.ts",
         "ts/editors/RectGeometry.ts",
         "ts/export/ExportEncoderSession.ts",
         "ts/export/ExportMath.ts",

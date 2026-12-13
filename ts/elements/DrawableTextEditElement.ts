@@ -12,6 +12,15 @@ import { getUnifiedValue } from "../util/MultiSelect";
 import { cloneIcon, deleteIcon, linkIcon } from "../util/Icons";
 import { DeleteConfirmation } from "../util/DeleteConfirmation";
 import { annotationHistory } from "../history/AnnotationHistory";
+import { QuarterTurn } from "../scene/ChipTransform";
+import { TEXT_ANCHORS, TextAnchor } from "../editable/TextLayout";
+
+const TEXT_ROTATIONS: ReadonlyArray<{ readonly value: QuarterTurn; readonly label: string; readonly area: string; readonly deg: number }> = [
+    { value: 0, label: "0°", area: "rot0", deg: 0 },
+    { value: 1, label: "90°", area: "rot90", deg: 90 },
+    { value: 2, label: "180°", area: "rot180", deg: 180 },
+    { value: 3, label: "270°", area: "rot270", deg: -90 },
+];
 
 @customElement('textedit-element')
 export class TextEdit extends LitElement {
@@ -26,6 +35,23 @@ export class TextEdit extends LitElement {
     showActions: boolean = true;
     @property()
     extraActions: TemplateResult;
+
+    private unsubscribeHistory: () => void = null;
+
+    connectedCallback() {
+        super.connectedCallback();
+        this.unsubscribeHistory = annotationHistory.subscribe(() => {
+            this.requestUpdate();
+        });
+    }
+
+    disconnectedCallback() {
+        if (this.unsubscribeHistory) {
+            this.unsubscribeHistory();
+            this.unsubscribeHistory = null;
+        }
+        super.disconnectedCallback();
+    }
 
     deleteText() {
         annotationHistory.removeDrawables(this.canvas, this.texts, "text.delete");
@@ -67,6 +93,12 @@ export class TextEdit extends LitElement {
     }
     private getFontSize(): number | undefined {
         return getUnifiedValue(this.texts, t => t.fontSize, (a, b) => Math.abs(a - b) <= 1e-6);
+    }
+    private getRotation(): QuarterTurn | undefined {
+        return getUnifiedValue(this.texts, t => t.rotation);
+    }
+    private getAnchor(): TextAnchor | undefined {
+        return getUnifiedValue(this.texts, t => t.anchor);
     }
 
     //the link markup (@chip[...] / @annotation[...](id) / @comment[...](id)) lives in the text but is never shown in the text box
@@ -175,10 +207,32 @@ export class TextEdit extends LitElement {
         this.requestUpdate();
     };
 
+    private setRotation = (rotation: QuarterTurn) => {
+        annotationHistory.mutateDrawables(this.canvas, this.texts, "text.rotation", (items) => {
+            for (const text of items as DrawableText[]) {
+                text.rotation = rotation;
+            }
+        });
+        this.requestUpdate();
+    };
+
+    private setAnchor = (anchor: TextAnchor) => {
+        const proj = this.canvas ? this.canvas.getActiveProjection() : undefined;
+        const renderer = this.canvas ? this.canvas.env.renderer : undefined;
+        annotationHistory.mutateDrawables(this.canvas, this.texts, "text.anchor", (items) => {
+            for (const text of items as DrawableText[]) {
+                text.setAnchorPreserveBounds(anchor, proj, renderer);
+            }
+        });
+        this.requestUpdate();
+    };
+
     render() {
         const multiline = this.getMultiline();
         const textValue = this.getText() || "";
         const link = this.getLink() || "";
+        const rotation = this.getRotation();
+        const anchor = this.getAnchor();
         const actionButtons = this.showActions || this.extraActions
             ? html`
                 <div class="toolButtonRow">
@@ -276,6 +330,49 @@ export class TextEdit extends LitElement {
                     .value=${this.getFontSize()}
                     .onChange=${this.onFontSizeInput}
                 ></size-input>
+            </div>
+
+            <div class="editorConfigSection">
+                <div class="textLayoutSplit">
+                    <div class="textLayoutBlock textLayoutBlockRotate">
+                        <div class="editorConfigTitle">Rotate</div>
+                        <div class="textRotatePad" role="group" aria-label="Text rotation">
+                            ${TEXT_ROTATIONS.map(item => {
+                                const active = rotation === item.value;
+                                return html`
+                                    <button
+                                        type="button"
+                                        class="textRotateBtn textRotateBtn-${item.area} ${active ? "active" : ""}"
+                                        aria-label="Rotate ${item.label}"
+                                        aria-pressed=${active ? "true" : "false"}
+                                        title="Rotate ${item.label}"
+                                        @click=${() => this.setRotation(item.value)}
+                                    ><span class="textRotateLabel" style="transform: rotate(${item.deg}deg)">${item.label}</span></button>
+                                `;
+                            })}
+                        </div>
+                    </div>
+                    <div class="textLayoutBlock textLayoutBlockAnchor" title="Anchor point (pivot for rotation, resizing, and multiline alignment)">
+                        <div class="editorConfigTitle">Anchor</div>
+                        <div class="textAnchorGrid" role="group" aria-label="Text anchor">
+                            ${TEXT_ANCHORS.map(item => {
+                                const active = anchor === item.value;
+                                return html`
+                                    <button
+                                        type="button"
+                                        class="textAnchorCell ${active ? "active" : ""}"
+                                        aria-label=${item.label}
+                                        aria-pressed=${active ? "true" : "false"}
+                                        title=${item.label}
+                                        @click=${() => this.setAnchor(item.value)}
+                                    >
+                                        <span class="textAnchorDot"></span>
+                                    </button>
+                                `;
+                            })}
+                        </div>
+                    </div>
+                </div>
             </div>
         `;
     }

@@ -2,10 +2,11 @@ import { ExportEncoderSession } from './ExportEncoderSession';
 import { AnnotationCameraRect } from '../data/Annotation';
 import { DrawablePolyline } from '../editable/DrawablePolyline';
 import { DrawableText } from '../editable/DrawableText';
+import { computeTextWorldBounds, getTextAnchorMetrics } from '../editable/TextLayout';
 import { CanvasViewSettings, computeGridSpec, computeScaleBar, GridLayer, GridSettings, GridSpec } from '../render/CanvasViewSettings';
 import { quarterTurnToRadians, splitTextLines } from '../render/RenderMetrics';
 import { ChipNode } from '../scene/ChipNode';
-import { QuarterTurn } from '../scene/ChipTransform';
+import { normalizeQuarterTurns, QuarterTurn } from '../scene/ChipTransform';
 import { computeVisibleTileRange, PreparedMaskPolygon, rectIntersectsAnyPolygon } from '../scene/MaskGeometry';
 import { AffineProjection2D, computeTileLevel, Projection2D } from '../scene/Projection2D';
 import { createScaleHelper } from '../scene/ScaleHelper';
@@ -936,32 +937,41 @@ export async function runTiledExport(options: TiledExportOptions): Promise<Tiled
                             if (m.width > maxLineW) maxLineW = m.width;
                         }
                         const totalTextH = fontSizePx * lines.length;
-                        const halfWmm = (maxLineW * 0.5 + fontSizePx * 0.5) / pxPerMm;
-                        const halfHmm = (totalTextH * 0.5 + fontSizePx * 0.5) / pxPerMm;
+                        const padMm = (fontSizePx * 0.5) / pxPerMm;
+                        const box = computeTextWorldBounds(
+                            text.x,
+                            text.y,
+                            maxLineW / pxPerMm,
+                            totalTextH / pxPerMm,
+                            text.anchor,
+                            text.rotation,
+                        );
                         if (
-                            text.x + halfWmm < tileWorldMinX
-                            || text.x - halfWmm > tileWorldMaxX
-                            || text.y + halfHmm < tileWorldMinY
-                            || text.y - halfHmm > tileWorldMaxY
+                            box.x2 + padMm < tileWorldMinX
+                            || box.x1 - padMm > tileWorldMaxX
+                            || box.y2 + padMm < tileWorldMinY
+                            || box.y1 - padMm > tileWorldMaxY
                         ) {
                             tileCtx.restore();
                             continue;
                         }
 
                         const pos = tileWorldProj.toScreen(text.x, text.y);
+                        const metrics = getTextAnchorMetrics(text.anchor);
                         const strokeAlpha = 0.92 * Math.pow(alpha, 1.5);
                         const strokeWidth = computeExportTextStrokeWidth(fontSizePx);
+                        const totalRotation = normalizeQuarterTurns(tileWorldProj.getRotation() + text.rotation);
 
                         tileCtx.translate(pos.x, pos.y);
-                        if (tileWorldProj.getRotation() !== 0) {
-                            tileCtx.rotate(quarterTurnToRadians(tileWorldProj.getRotation()));
+                        if (totalRotation !== 0) {
+                            tileCtx.rotate(quarterTurnToRadians(totalRotation));
                         }
-                        tileCtx.textAlign = 'center';
+                        tileCtx.textAlign = metrics.align;
                         tileCtx.textBaseline = 'middle';
                         tileCtx.lineJoin = 'round';
                         tileCtx.miterLimit = 2;
 
-                        const startY = -((lines.length - 1) * fontSizePx) * 0.5;
+                        const startY = -metrics.ay * totalTextH + fontSizePx * 0.5;
                         for (let i = 0; i < lines.length; i++) {
                             const ly = startY + i * fontSizePx;
                             if (strokeAlpha > 0.001 && strokeWidth > 0) {
@@ -974,12 +984,14 @@ export async function runTiledExport(options: TiledExportOptions): Promise<Tiled
                         }
 
                         if (text.link) {
-                            const underlineY = totalTextH * 0.5;
+                            const underlineX1 = -metrics.ax * maxLineW;
+                            const underlineX2 = (1 - metrics.ax) * maxLineW;
+                            const underlineY = (1 - metrics.ay) * totalTextH;
                             tileCtx.strokeStyle = text.colorString;
                             tileCtx.lineWidth = 2;
                             tileCtx.beginPath();
-                            tileCtx.moveTo(-maxLineW * 0.5, underlineY);
-                            tileCtx.lineTo(maxLineW * 0.5, underlineY);
+                            tileCtx.moveTo(underlineX1, underlineY);
+                            tileCtx.lineTo(underlineX2, underlineY);
                             tileCtx.stroke();
                         }
 

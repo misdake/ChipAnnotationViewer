@@ -1,6 +1,6 @@
 import { Drawable } from "./Drawable";
 import { Canvas } from "../Canvas";
-import { Renderer, RenderOptions } from "../Renderer";
+import { Renderer } from "../Renderer";
 import { Projection2D } from "../scene/Projection2D";
 import { alphaOf, Rgba, rgbaToCss, withAlpha, withRgb } from "../util/Color";
 import { coercePhysicalSize } from "../util/PhysicalUnit";
@@ -10,22 +10,47 @@ import { Primitive, PrimitivePack } from "./Primitive";
 import { EditableColor, EditableDeleteClone, EditableMove, EditablePick } from "./Editable";
 import { Selection, SelectType } from "../scene/Selection";
 import { createHistoryId, reserveHistoryId } from "../history/HistoryId";
+import { normalizeQuarterTurns, QuarterTurn } from "../scene/ChipTransform";
+import {
+    computeAnchorShiftWorldDelta,
+    computeTextUnderlineWorldSegment,
+    computeTextWorldBounds,
+    flipTextAnchorWorld,
+    normalizeTextAnchor,
+    TextAnchor,
+} from "./TextLayout";
 
 export interface DrawableTextRenderState {
     readonly screenFontSize: number;
     readonly aabb: AABB;
     readonly displayText: string;
     readonly alpha: number;
+    readonly rotation: QuarterTurn;
+    readonly anchor: TextAnchor;
+    readonly underlineSegment: { x1: number; y1: number; x2: number; y2: number } | null;
 }
 
 export class DrawableTextPack implements PrimitivePack {
-    public constructor(text: string, color: Rgba, fontSize: number, x: number, y: number, multiline: boolean = false) {
+    public constructor(
+        text: string,
+        color: Rgba,
+        fontSize: number,
+        x: number,
+        y: number,
+        multiline: boolean = false,
+        rotation?: QuarterTurn,
+        anchor?: TextAnchor,
+    ) {
         this.text = text;
         this.color = color;
         this.fontSize = fontSize;
         this.x = x;
         this.y = y;
         this.multiline = multiline;
+        const normRot = normalizeQuarterTurns(rotation);
+        if (normRot !== 0) this.rotation = normRot;
+        const normAnchor = normalizeTextAnchor(anchor);
+        if (normAnchor !== "center") this.anchor = normAnchor;
     }
     text: string = "";
     color: Rgba;
@@ -33,6 +58,8 @@ export class DrawableTextPack implements PrimitivePack {
     x: number;
     y: number;
     multiline: boolean;
+    rotation?: QuarterTurn;
+    anchor?: TextAnchor;
 }
 
 export class DrawableText implements EditablePick, EditableDeleteClone, EditableMove, EditableColor, Drawable, Primitive {
@@ -48,6 +75,8 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
     private _y: number;
     private _link: string = null;
     private _multiline: boolean = false;
+    private _rotation: QuarterTurn = 0;
+    private _anchor: TextAnchor = "center";
 
     public color: Rgba;
     public colorString: string;
@@ -63,6 +92,8 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this._x = pack.x;
         this._y = pack.y;
         this._multiline = !!pack.multiline;
+        this._rotation = normalizeQuarterTurns(pack.rotation);
+        this._anchor = normalizeTextAnchor(pack.anchor);
         this._sourceText = pack.text;
         this.text = pack.text;
     }
@@ -74,8 +105,8 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
     private sizeValid: boolean = false;
     private canvasScale: number = -1;
     private canvasDpr: number = 0;
-    private canvasWidth: number = 0;
-    private canvasHeight: number = 0;
+    private unrotatedWidth: number = 0;
+    private unrotatedHeight: number = 0;
     private screenFontSize: number = 0;
 
     get text(): string {
@@ -104,6 +135,46 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
             : this._sourceText.replace(/\r?\n/g, "^^");
         this._multiline = next;
         this.text = this._sourceText;
+    }
+    get rotation(): QuarterTurn {
+        return this._rotation;
+    }
+    set rotation(value: QuarterTurn) {
+        const next = normalizeQuarterTurns(value);
+        if (this._rotation === next) return;
+        this._rotation = next;
+        this.invalidate();
+    }
+    get anchor(): TextAnchor {
+        return this._anchor;
+    }
+    set anchor(value: TextAnchor) {
+        const next = normalizeTextAnchor(value);
+        if (this._anchor === next) return;
+        this._anchor = next;
+        this.invalidate();
+    }
+    public setAnchorPreserveBounds(anchor: TextAnchor, projection?: Projection2D, renderer?: Renderer): void {
+        const next = normalizeTextAnchor(anchor);
+        if (this._anchor === next) return;
+        if (Math.abs(this._x) < 1e8 && Math.abs(this._y) < 1e8) {
+            if (projection && renderer) {
+                this.validate(projection, renderer);
+            }
+            if (this.unrotatedWidth > 0 || this.unrotatedHeight > 0) {
+                const { dx, dy } = computeAnchorShiftWorldDelta(
+                    this.unrotatedWidth,
+                    this.unrotatedHeight,
+                    this._anchor,
+                    next,
+                    this._rotation,
+                );
+                this._x += dx;
+                this._y += dy;
+            }
+        }
+        this._anchor = next;
+        this.invalidate();
     }
     public validateCanvasAABB(projection: Projection2D, renderer: Renderer): AABB {
         this.validate(projection, renderer);
@@ -163,10 +234,12 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
     }
     public flipX(centerX: number): void {
         this._x = centerX * 2 - this._x;
+        this._anchor = flipTextAnchorWorld(this._anchor, this._rotation, "x");
         this.invalidate();
     }
     public flipY(centerY: number): void {
         this._y = centerY * 2 - this._y;
+        this._anchor = flipTextAnchorWorld(this._anchor, this._rotation, "y");
         this.invalidate();
     }
     public rotateCCW(centerX: number, centerY: number): void {
@@ -174,6 +247,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         let dy = this._y - centerY;
         this._x = centerX + dy;
         this._y = centerY - dx;
+        this._rotation = normalizeQuarterTurns(this._rotation + 3);
         this.invalidate();
     }
     public rotateCW(centerX: number, centerY: number): void {
@@ -181,6 +255,7 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         let dy = this._y - centerY;
         this._x = centerX - dy;
         this._y = centerY + dx;
+        this._rotation = normalizeQuarterTurns(this._rotation + 1);
         this.invalidate();
     }
     public setColorAlpha(rgb?: number, alpha?: number) {
@@ -202,6 +277,8 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
             this._x + offsetX,
             this._y + offsetY,
             this._multiline,
+            this._rotation,
+            this._anchor,
         )
     }
     public cloneOnCanvas(canvas: Canvas, offsetX: number, offsetY: number): Drawable {
@@ -219,6 +296,8 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
             this._x,
             this._y,
             this._multiline,
+            this._rotation,
+            this._anchor,
         )
     }
 
@@ -229,31 +308,10 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
         this._x = pack.x;
         this._y = pack.y;
         this._multiline = !!pack.multiline;
+        this._rotation = normalizeQuarterTurns(pack.rotation);
+        this._anchor = normalizeTextAnchor(pack.anchor);
         this.text = pack.text;
         this.invalidate();
-    }
-
-    public render(renderer: Renderer, projection: Projection2D, _options?: RenderOptions): void {
-        const alpha = alphaOf(this.color) / 255;
-        this.validate(projection, renderer);
-        if (this.screenFontSize < 3 || alpha <= 0) return;
-        renderer.setColor(this.colorString);
-        let inScreen = projection.localAABBInScreen(this._canvasAABB);
-        if (inScreen) {
-            renderer.renderText(projection, this.renderText, this.screenFontSize, this._x, this._y, "center", "middle", alpha);
-
-            if (this._link) { //draw underline
-                let p1 = projection.toScreen(this._canvasAABB.x1, this._canvasAABB.y1);
-                let p2 = projection.toScreen(this._canvasAABB.x2, this._canvasAABB.y2);
-                const minX = Math.min(p1.x, p2.x);
-                const maxX = Math.max(p1.x, p2.x);
-                const maxY = Math.max(p1.y, p2.y);
-                renderer.drawRect(
-                    minX, maxY, maxX, maxY,
-                    false, true, 2 * deviceScale()
-                );
-            }
-        }
     }
 
     public syncRenderState(
@@ -266,6 +324,18 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
             aabb: this._canvasAABB,
             displayText: this.renderText,
             alpha: alphaOf(this.color) / 255,
+            rotation: this._rotation,
+            anchor: this._anchor,
+            underlineSegment: this._link
+                ? computeTextUnderlineWorldSegment(
+                    this._x,
+                    this._y,
+                    this.unrotatedWidth,
+                    this.unrotatedHeight,
+                    this._anchor,
+                    this._rotation,
+                )
+                : null,
         };
     }
 
@@ -279,8 +349,8 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
             let ratio = projection.sizeToLocal(1);
             this.canvasScale = projection.getScale();
             this.canvasDpr = dpr;
-            this.canvasWidth = width * ratio / 2;
-            this.canvasHeight = totalHeight * ratio / 2;
+            this.unrotatedWidth = width * ratio;
+            this.unrotatedHeight = totalHeight * ratio;
             this.screenFontSize = fontSize;
 
             this.calcCanvasAABB();
@@ -292,16 +362,24 @@ export class DrawableText implements EditablePick, EditableDeleteClone, Editable
     }
 
     public pick(x: number, y: number, radius: number): boolean {
-        let h = (this._x - this.canvasWidth - radius <= x) && (x <= this._x + this.canvasWidth + radius);
-        let v = (this._y - this.canvasHeight - radius <= y) && (y <= this._y + this.canvasHeight + radius);
+        let h = (this._canvasAABB.x1 - radius <= x) && (x <= this._canvasAABB.x2 + radius);
+        let v = (this._canvasAABB.y1 - radius <= y) && (y <= this._canvasAABB.y2 + radius);
         return h && v;
     }
 
     private calcCanvasAABB(): AABB {
-        this._canvasAABB.x1 = this.x - this.canvasWidth;
-        this._canvasAABB.y1 = this.y - this.canvasHeight;
-        this._canvasAABB.x2 = this.x + this.canvasWidth;
-        this._canvasAABB.y2 = this.y + this.canvasHeight;
+        const b = computeTextWorldBounds(
+            this._x,
+            this._y,
+            this.unrotatedWidth,
+            this.unrotatedHeight,
+            this._anchor,
+            this._rotation,
+        );
+        this._canvasAABB.x1 = b.x1;
+        this._canvasAABB.y1 = b.y1;
+        this._canvasAABB.x2 = b.x2;
+        this._canvasAABB.y2 = b.y2;
         return this._canvasAABB;
     }
 

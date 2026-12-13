@@ -1,6 +1,7 @@
 import { Container, Graphics, Text, TextStyle, TextStyleAlign } from 'pixi.js';
 import { DrawablePolyline } from '../editable/DrawablePolyline';
 import { DrawableText } from '../editable/DrawableText';
+import { getTextAnchorMetrics } from '../editable/TextLayout';
 import type { RenderOptions, Renderer } from '../Renderer';
 import { ChipNode } from '../scene/ChipNode';
 import { Projection2D } from '../scene/Projection2D';
@@ -10,6 +11,7 @@ import { PixiLayerPool } from './PixiLayerPool';
 import {
     needsStrokeRebuild,
     quantizeStrokeAlpha,
+    quarterTurnToRadians,
     selectTextFontBucket,
     splitTextLines,
 } from './RenderMetrics';
@@ -543,7 +545,8 @@ export class RetainedScenePresenter {
             view.qSize = qSize;
             const qAlpha = quantizeStrokeAlpha(state.alpha);
             const content = splitTextLines(state.displayText).join('\n');
-            const { style, styleKey } = backend.getOrCreateTextStyle(qSize, item.colorString, qAlpha, dpr, 'center');
+            const metrics = getTextAnchorMetrics(state.anchor);
+            const { style, styleKey } = backend.getOrCreateTextStyle(qSize, item.colorString, qAlpha, dpr, metrics.align);
 
             if (view.text !== content) {
                 view.node.text = content;
@@ -554,14 +557,14 @@ export class RetainedScenePresenter {
                 view.styleKey = styleKey;
             }
 
-            const screenPos = proj.toScreen(item.x, item.y);
+            const screenPos = proj.toScreen(state.aabb.centerX, state.aabb.centerY);
             view.node.anchor.set(0.5, 0.5);
             view.node.position.set(screenPos.x, screenPos.y);
-            view.node.rotation = 0;
+            view.node.rotation = quarterTurnToRadians(state.rotation);
             const ratio = state.screenFontSize / qSize;
             view.node.scale.set(ratio, ratio);
 
-            if (item.link) {
+            if (item.link && state.underlineSegment) {
                 if (!view.underline) {
                     view.underline = new Graphics();
                     this.underlineLayer.addChild(view.underline);
@@ -570,15 +573,12 @@ export class RetainedScenePresenter {
                 ul.visible = true;
                 ul.clear();
 
-                const p1 = proj.toScreen(state.aabb.x1, state.aabb.y1);
-                const p2 = proj.toScreen(state.aabb.x2, state.aabb.y2);
-                const ux1 = Math.min(p1.x, p2.x);
-                const ux2 = Math.max(p1.x, p2.x);
-                const uy = Math.max(p1.y, p2.y);
+                const p1 = proj.toScreen(state.underlineSegment.x1, state.underlineSegment.y1);
+                const p2 = proj.toScreen(state.underlineSegment.x2, state.underlineSegment.y2);
 
                 const parsed = unpackRgba(item.color);
                 if (parsed.alpha > 0) {
-                    ul.moveTo(ux1, uy).lineTo(ux2, uy).stroke({
+                    ul.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y).stroke({
                         width: 2 * dpr,
                         color: parsed.color,
                         alpha: parsed.alpha,
